@@ -133,10 +133,15 @@ Examples:
 		switch {
 		case allFlag || dirtyFlag || cleanFlag || verboseFlag || (langExplicit && languagesFlag):
 			printProjectsSummary(ctx)
-		// Default: show all projects (no limit), unless --limit is specified
-		case !printProjectsInline(ctx, limitFlag):
-			// Asked for explicitly, so say so rather than print nothing.
-			fmt.Println("Projects: no git repositories found in ~/src")
+		default:
+			// Every project (no limit), unless --limit is specified.
+			overview := gatherProjects(ctx)
+			block := formatProjectsInline(overview, limitFlag)
+			if block == "" {
+				// Asked for explicitly, so say so rather than print nothing.
+				block = overview.Problem + "\n"
+			}
+			fmt.Print(block)
 		}
 
 		telemetry.Logger.InfoContext(ctx, "status.projects",
@@ -212,22 +217,26 @@ type CICheck struct {
 	Conclusion string `json:"conclusion"`
 }
 
-// srcRepos finds the git repositories under ~/src. problem explains, in
-// user-facing words, why there is nothing to show when repos is empty.
+// srcDirName is how the directory holding the user's projects is shown.
+const srcDirName = "~/src"
+
+// srcRepos finds the git repositories under ~/src. problem is the one-line
+// notice (see notices.go) explaining why there is nothing to show when
+// repos is empty.
 func srcRepos(ctx context.Context) (repos []string, problem string) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, fmt.Sprintf("Error getting home directory: %v", err)
+		return nil, fmt.Sprintf("%s: home directory unknown (%v)", srcDirName, err)
 	}
 
 	srcDir := filepath.Join(home, "src")
 	if _, err := os.Stat(srcDir); os.IsNotExist(err) {
-		return nil, "~/src directory does not exist"
+		return nil, srcDirName + ": no such directory"
 	}
 
 	repos = findGitRepos(ctx, srcDir)
 	if len(repos) == 0 {
-		return nil, "No git repositories found in ~/src"
+		return nil, srcDirName + ": no git repositories"
 	}
 	return repos, ""
 }
@@ -365,37 +374,55 @@ func buildSummaryLine(repos []RepoInfo, displayMode string) string {
 	return strings.Join(parts, "  ")
 }
 
-// printProjectsInline prints a summary for the status command. It reports
-// whether anything was printed (false when ~/src has no git repositories).
-// limit controls how many recently-touched projects to show; 0 means no limit
-// (show all). A cancelled ctx stops inspecting repositories.
-func printProjectsInline(ctx context.Context, limit int) bool {
-	repos, _ := srcRepos(ctx)
+// projectsOverview is what the "Projects:" block is rendered from.
+type projectsOverview struct {
+	// Total is the number of git repositories under ~/src.
+	Total int
+	// Repos describes them, most recently touched first.
+	Repos []RepoInfo
+	// Problem says why there are none, when Total is 0.
+	Problem string
+}
+
+// gatherProjects inspects the git repositories under ~/src. A cancelled ctx
+// stops inspecting repositories.
+func gatherProjects(ctx context.Context) projectsOverview {
+	repos, problem := srcRepos(ctx)
 	if len(repos) == 0 {
-		return false
+		return projectsOverview{Problem: problem}
+	}
+	return projectsOverview{Total: len(repos), Repos: getReposByModTime(ctx, repos)}
+}
+
+// formatProjectsInline renders the "Projects:" block shown by both `status`
+// and `status projects`: the totals, then the limit most recently touched
+// repositories (all of them when limit is 0). It is empty when there are no
+// repositories.
+func formatProjectsInline(overview projectsOverview, limit int) string {
+	if overview.Total == 0 {
+		return ""
 	}
 
-	repoInfos := getReposByModTime(ctx, repos)
-
+	var b strings.Builder
 	// Format: "Projects: 4 total (2 dirty)"
-	if dirtyCount := countDirtyRepos(repoInfos); dirtyCount > 0 {
-		fmt.Printf("Projects: %d total (%d dirty)\n", len(repos), dirtyCount)
+	if dirtyCount := countDirtyRepos(overview.Repos); dirtyCount > 0 {
+		fmt.Fprintf(&b, "Projects: %d total (%d dirty)\n", overview.Total, dirtyCount)
 	} else {
-		fmt.Printf("Projects: %d total\n", len(repos))
+		fmt.Fprintf(&b, "Projects: %d total\n", overview.Total)
 	}
 
-	// Show recently touched projects; limit=0 means show all
-	count := len(repoInfos)
-	if limit > 0 && limit < count {
-		count = limit
-	}
+	shown := overview.Repos
 	if limit > 0 {
-		fmt.Printf("  Last %d recently touched:\n", count)
+		shown = limitRepos(shown, limit)
+		fmt.Fprintf(&b, "  Last %d recently touched:\n", len(shown))
 	} else {
-		fmt.Printf("  Recently touched (%d):\n", count)
+		fmt.Fprintf(&b, "  Recently touched (%d):\n", len(shown))
 	}
-	printRepoTable(repoInfos[:count], "    ", false, true)
-	return true
+	pathWidth, remoteWidth := repoColumnWidths(shown)
+	for _, repo := range shown {
+		b.WriteString("    " + formatRepoRow(repo, pathWidth, remoteWidth, true) + "\n")
+	}
+	return b.String()
 }
 
 // gitRepoSearchBudget caps how long repository discovery may take.
@@ -521,11 +548,6 @@ func getRemoteCIStatus(ctx context.Context, repoPath, remoteRepo string) (string
 		conclusions[i] = c.Conclusion
 	}
 	return parseCICheckRuns(conclusions), checks
-}
-
-// isGitRepoDirty returns true if the repo has any dirty reasons
-func isGitRepoDirty(ctx context.Context, repoPath string) bool {
-	return getDirtyReasons(ctx, repoPath) != 0
 }
 
 // filterStatusLines removes noise from git status output for display:
@@ -796,29 +818,6 @@ func parseRemoteRepo(url string) string {
 	}
 
 	return ""
-}
-
-// formatRepoLine formats a repository line with path, dirty marker, remote, and date
-func formatRepoLine(repo RepoInfo) string {
-	// Format the path with dirty marker
-	path := formatRepoPath(repo.Path, repo.Dirty)
-
-	// Format the date/time (e.g., "2024-12-23 15:30 MST -0700")
-	dateTime := repo.ModTime.Format(repoTimeLayout)
-
-	// Build the line with proper spacing
-	// Format: "  ~/src/project*  user/repo  2024-12-23 15:30"
-	var parts []string
-	parts = append(parts, path)
-
-	if repo.RemoteRepo != "" {
-		parts = append(parts, repo.RemoteRepo)
-	}
-
-	parts = append(parts, dateTime)
-
-	// Join with multiple spaces for visual separation
-	return strings.Join(parts, "  ")
 }
 
 // printRepoTable prints repositories in a table format with aligned columns

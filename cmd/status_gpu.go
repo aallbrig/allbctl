@@ -2,9 +2,12 @@ package cmd
 
 import (
 	"context"
+	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -196,14 +199,41 @@ type windowsVideoController struct {
 	DriverVersion string
 }
 
+// adapterRAMCeiling is where Win32_VideoController.AdapterRAM saturates. It
+// is a 32-bit field, so every card with 4 GiB or more reports 4 GiB minus
+// 1 MiB (or the full 32 bits): at or above this value it is not the size.
+const adapterRAMCeiling = 4095 * bytesPerMiB
+
+// anyAdapterRAMCapped reports whether any controller's AdapterRAM is at the
+// 32-bit ceiling, and so needs its real size from elsewhere.
+func anyAdapterRAMCapped(controllers []windowsVideoController) bool {
+	return slices.ContainsFunc(controllers, func(controller windowsVideoController) bool {
+		return controller.AdapterRAM >= adapterRAMCeiling
+	})
+}
+
 // getWindowsGPUInfo gets GPU information on Windows: through PowerShell
 // where possible, and through wmic (removed from current Windows 11 builds)
 // only when PowerShell gave no answer.
 func getWindowsGPUInfo(ctx context.Context) []GPUInfo {
+	controllers := windowsVideoControllers(ctx)
+
+	var registryMemory map[string]uint64
+	if anyAdapterRAMCapped(controllers) {
+		// Only then is the extra PowerShell start-up worth paying for.
+		if out, ok := powershellOutput(ctx, registryGPUMemoryScript); ok {
+			registryMemory = parseRegistryGPUMemory(out)
+		}
+	}
+	return windowsGPUs(controllers, registryMemory)
+}
+
+// windowsVideoControllers lists the Win32_VideoController instances.
+func windowsVideoControllers(ctx context.Context) []windowsVideoController {
 	out, ok := cimInstancesJSON(ctx, videoControllerClass, videoControllerName, videoControllerRAM, videoControllerDriver)
 	if ok {
-		if gpus := parsePowerShellGPUs(out); len(gpus) > 0 {
-			return gpus
+		if controllers := parsePowerShellVideoControllers(out); len(controllers) > 0 {
+			return controllers
 		}
 	}
 
@@ -211,48 +241,117 @@ func getWindowsGPUInfo(ctx context.Context) []GPUInfo {
 	if err != nil {
 		return nil
 	}
-	return parseWmicGPUs(string(wmicOut))
+	return parseWmicVideoControllers(string(wmicOut))
 }
 
-// newWindowsGPU builds the GPU for one video controller. It reports false
-// for a controller without a name.
-func newWindowsGPU(name string, ramBytes int64, driver string) (GPUInfo, bool) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return GPUInfo{}, false
-	}
-
-	gpu := GPUInfo{Name: name, Vendor: detectVendor(name), Driver: strings.TrimSpace(driver)}
-	if ramBytes > 0 {
-		gpu.Memory = fmt.Sprintf("%.0f MB", float64(ramBytes)/1024/1024)
-	}
-	return gpu, true
-}
-
-// parsePowerShellGPUs parses the JSON printed by
-// `Get-CimInstance Win32_VideoController | Select-Object ... | ConvertTo-Json`.
-func parsePowerShellGPUs(output string) []GPUInfo {
-	controllers, err := decodePowerShellJSON[windowsVideoController](output)
-	if err != nil {
-		return nil
-	}
-
+// windowsGPUs builds the GPU list from the video controllers, leaving out
+// those without a name. registryMemory holds the 64-bit memory sizes found
+// in the registry, by lower-cased adapter name; it may be nil.
+//
+// A controller whose AdapterRAM is at the 32-bit ceiling gets the registry
+// size if there is one and no memory figure otherwise: "4095 MiB" for a
+// 24 GiB card is worse than nothing.
+func windowsGPUs(controllers []windowsVideoController, registryMemory map[string]uint64) []GPUInfo {
 	var gpus []GPUInfo
 	for _, controller := range controllers {
-		if gpu, ok := newWindowsGPU(controller.Name, controller.AdapterRAM, controller.DriverVersion); ok {
-			gpus = append(gpus, gpu)
+		name := strings.TrimSpace(controller.Name)
+		if name == "" {
+			continue
 		}
+
+		gpu := GPUInfo{Name: name, Vendor: detectVendor(name), Driver: strings.TrimSpace(controller.DriverVersion)}
+		switch {
+		case controller.AdapterRAM <= 0:
+			// Not reported.
+		case controller.AdapterRAM < adapterRAMCeiling:
+			gpu.Memory = formatGPUMemory(uint64(controller.AdapterRAM))
+		case registryMemory[strings.ToLower(name)] > 0:
+			gpu.Memory = formatGPUMemory(registryMemory[strings.ToLower(name)])
+		}
+		gpus = append(gpus, gpu)
 	}
 	return gpus
 }
 
-// parseWmicGPUs parses the CSV printed by
+// formatGPUMemory renders a GPU memory size in binary megabytes.
+func formatGPUMemory(sizeBytes uint64) string {
+	return fmt.Sprintf("%.0f MiB", float64(sizeBytes)/bytesPerMiB)
+}
+
+// registryGPUMemoryScript prints, for every display adapter the registry
+// knows, its name and the 64-bit memory size its driver recorded. The GUID
+// is the display adapter device class; its numbered subkeys are adapters.
+const registryGPUMemoryScript = `Get-ItemProperty ` +
+	`-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*' ` +
+	`-ErrorAction SilentlyContinue | ` +
+	`Select-Object -Property DriverDesc,@{Name='MemorySize';Expression={$_.'HardwareInformation.qwMemorySize'}} | ` +
+	`ConvertTo-Json -Compress`
+
+// registryQWORD is a registry size as PowerShell prints it in JSON: a
+// number for a REG_QWORD, or the eight little-endian bytes of a REG_BINARY.
+// Anything else decodes to zero rather than failing the whole listing.
+type registryQWORD uint64
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (q *registryQWORD) UnmarshalJSON(data []byte) error {
+	*q = 0
+
+	var number uint64
+	if err := json.Unmarshal(data, &number); err == nil {
+		*q = registryQWORD(number)
+		return nil
+	}
+
+	// A JSON array of numbers; eight of them make a QWORD.
+	var octets []byte
+	if err := json.Unmarshal(data, &octets); err == nil && len(octets) == binary.Size(number) {
+		*q = registryQWORD(binary.LittleEndian.Uint64(octets))
+	}
+	return nil
+}
+
+// registryDisplayAdapter is one display adapter class key.
+type registryDisplayAdapter struct {
+	DriverDesc string
+	MemorySize registryQWORD
+}
+
+// parseRegistryGPUMemory parses the output of registryGPUMemoryScript into
+// memory sizes in bytes by lower-cased adapter name. Adapters without a
+// name or a size are left out; unreadable output yields an empty map.
+func parseRegistryGPUMemory(output string) map[string]uint64 {
+	adapters, err := decodePowerShellJSON[registryDisplayAdapter](output)
+	if err != nil {
+		return nil
+	}
+
+	sizes := make(map[string]uint64, len(adapters))
+	for _, adapter := range adapters {
+		name := strings.ToLower(strings.TrimSpace(adapter.DriverDesc))
+		if name != "" && adapter.MemorySize > 0 {
+			sizes[name] = uint64(adapter.MemorySize)
+		}
+	}
+	return sizes
+}
+
+// parsePowerShellVideoControllers parses the JSON printed by
+// `Get-CimInstance Win32_VideoController | Select-Object ... | ConvertTo-Json`.
+func parsePowerShellVideoControllers(output string) []windowsVideoController {
+	controllers, err := decodePowerShellJSON[windowsVideoController](output)
+	if err != nil {
+		return nil
+	}
+	return controllers
+}
+
+// parseWmicVideoControllers parses the CSV printed by
 // `wmic path Win32_VideoController get Name,AdapterRAM,DriverVersion /format:csv`.
 //
 // wmic prints a blank line, then a header row, and sorts the columns
 // alphabetically whatever order was asked for, so values are looked up by
 // the name in the header rather than by position.
-func parseWmicGPUs(output string) []GPUInfo {
+func parseWmicVideoControllers(output string) []windowsVideoController {
 	lines := nonEmptyLines(output)
 	if len(lines) == 0 {
 		return nil
@@ -267,7 +366,7 @@ func parseWmicGPUs(output string) []GPUInfo {
 		return nil
 	}
 
-	var gpus []GPUInfo
+	var controllers []windowsVideoController
 	for _, line := range lines[1:] {
 		// wmic does not quote values, so a comma inside the last column
 		// must not start a new one.
@@ -287,11 +386,13 @@ func parseWmicGPUs(output string) []GPUInfo {
 		if err != nil {
 			ramBytes = 0
 		}
-		if gpu, ok := newWindowsGPU(value(videoControllerName), ramBytes, value(videoControllerDriver)); ok {
-			gpus = append(gpus, gpu)
-		}
+		controllers = append(controllers, windowsVideoController{
+			Name:          value(videoControllerName),
+			AdapterRAM:    ramBytes,
+			DriverVersion: value(videoControllerDriver),
+		})
 	}
-	return gpus
+	return controllers
 }
 
 // isAMDName reports whether a lower-cased GPU name belongs to AMD, including

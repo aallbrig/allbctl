@@ -85,9 +85,11 @@ func Test_ParseSystemProfilerGPUs(t *testing.T) {
 
 func Test_ParseWmicGPUs(t *testing.T) {
 	want := []GPUInfo{
-		{Name: "NVIDIA GeForce GTX 1650", Vendor: "NVIDIA", Memory: "4095 MB", Driver: "31.0.15.3623"},
+		// 4293918720 is where the 32-bit AdapterRAM saturates: no figure.
+		{Name: "NVIDIA GeForce GTX 1650", Vendor: "NVIDIA", Driver: "31.0.15.3623"},
 		{Name: "Microsoft Basic Display Adapter", Vendor: "Microsoft"},
 	}
+	parseWmicGPUs := func(output string) []GPUInfo { return windowsGPUs(parseWmicVideoControllers(output), nil) }
 
 	t.Run("real shape: leading blank line, columns sorted alphabetically", func(t *testing.T) {
 		// `wmic ... get Name,AdapterRAM,DriverVersion /format:csv` ignores the
@@ -116,7 +118,7 @@ func Test_ParseWmicGPUs(t *testing.T) {
 	t.Run("a comma in the last column stays in that column", func(t *testing.T) {
 		output := "Node,AdapterRAM,DriverVersion,Name\r\n" +
 			"WORKSTATION,1048576,1.0,Example Adapter, Rev. B\r\n"
-		want := []GPUInfo{{Name: "Example Adapter, Rev. B", Vendor: statusUnknown, Memory: "1 MB", Driver: "1.0"}}
+		want := []GPUInfo{{Name: "Example Adapter, Rev. B", Vendor: statusUnknown, Memory: "1 MiB", Driver: "1.0"}}
 		if got := parseWmicGPUs(output); !reflect.DeepEqual(got, want) {
 			t.Errorf("parseWmicGPUs() = %+v, want %+v", got, want)
 		}
@@ -137,9 +139,13 @@ func Test_ParseWmicGPUs(t *testing.T) {
 }
 
 func Test_ParsePowerShellGPUs(t *testing.T) {
+	parsePowerShellGPUs := func(output string) []GPUInfo {
+		return windowsGPUs(parsePowerShellVideoControllers(output), nil)
+	}
+
 	t.Run("one adapter is printed as an object", func(t *testing.T) {
 		output := `{"Name":"NVIDIA GeForce GTX 1650","AdapterRAM":4293918720,"DriverVersion":"31.0.15.3623"}`
-		want := []GPUInfo{{Name: "NVIDIA GeForce GTX 1650", Vendor: "NVIDIA", Memory: "4095 MB", Driver: "31.0.15.3623"}}
+		want := []GPUInfo{{Name: "NVIDIA GeForce GTX 1650", Vendor: "NVIDIA", Driver: "31.0.15.3623"}}
 		if got := parsePowerShellGPUs(output); !reflect.DeepEqual(got, want) {
 			t.Errorf("parsePowerShellGPUs() = %+v, want %+v", got, want)
 		}
@@ -153,8 +159,8 @@ func Test_ParsePowerShellGPUs(t *testing.T) {
 			`    {"Name":"  ","AdapterRAM":1024,"DriverVersion":"ignored"}` + "\r\n" +
 			"]\r\n"
 		want := []GPUInfo{
-			{Name: "Intel(R) UHD Graphics 630", Vendor: "Intel", Memory: "1024 MB", Driver: "31.0.101.2125"},
-			{Name: "NVIDIA GeForce RTX 3080", Vendor: "NVIDIA", Memory: "4095 MB", Driver: "32.0.15.6094"},
+			{Name: "Intel(R) UHD Graphics 630", Vendor: "Intel", Memory: "1024 MiB", Driver: "31.0.101.2125"},
+			{Name: "NVIDIA GeForce RTX 3080", Vendor: "NVIDIA", Driver: "32.0.15.6094"},
 			{Name: "Microsoft Basic Display Adapter", Vendor: "Microsoft"},
 		}
 		if got := parsePowerShellGPUs(output); !reflect.DeepEqual(got, want) {
@@ -245,6 +251,93 @@ func Test_FormatGPUInfo(t *testing.T) {
 			"  Name:      Generic Adapter\n"
 		if got := formatGPUInfo(gpus); got != want {
 			t.Errorf("formatGPUInfo() =\n%s\nwant\n%s", got, want)
+		}
+	})
+}
+
+func Test_WindowsGPUs_MemoryAtThe32BitCeiling(t *testing.T) {
+	controllers := []windowsVideoController{
+		{Name: "Intel(R) UHD Graphics 630", AdapterRAM: 1 << 30, DriverVersion: "31.0.101.2125"},
+		{Name: "NVIDIA GeForce RTX 3080", AdapterRAM: 4293918720, DriverVersion: "32.0.15.6094"},
+		{Name: "AMD Radeon RX 7900 XT", AdapterRAM: 4294967295},
+		{Name: "NVIDIA GeForce GTX 1050", AdapterRAM: 2 << 30},
+	}
+
+	t.Run("without the registry the capped figure is omitted, never shown as 4095", func(t *testing.T) {
+		got := windowsGPUs(controllers, nil)
+		want := []GPUInfo{
+			{Name: "Intel(R) UHD Graphics 630", Vendor: "Intel", Memory: "1024 MiB", Driver: "31.0.101.2125"},
+			{Name: "NVIDIA GeForce RTX 3080", Vendor: "NVIDIA", Driver: "32.0.15.6094"},
+			{Name: "AMD Radeon RX 7900 XT", Vendor: "AMD"},
+			{Name: "NVIDIA GeForce GTX 1050", Vendor: "NVIDIA", Memory: "2048 MiB"},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("windowsGPUs() = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("the 64-bit registry size replaces a capped figure only", func(t *testing.T) {
+		registry := map[string]uint64{
+			"nvidia geforce rtx 3080": 10 << 30,
+			"amd radeon rx 7900 xt":   20 << 30,
+			// Not at the ceiling: AdapterRAM is trusted as it is.
+			"nvidia geforce gtx 1050": 3 << 30,
+		}
+		got := windowsGPUs(controllers, registry)
+		want := []string{"1024 MiB", "10240 MiB", "20480 MiB", "2048 MiB"}
+		for i, gpu := range got {
+			if gpu.Memory != want[i] {
+				t.Errorf("%s: memory = %q, want %q", gpu.Name, gpu.Memory, want[i])
+			}
+		}
+	})
+
+	if !anyAdapterRAMCapped(controllers) {
+		t.Error("anyAdapterRAMCapped() = false for controllers at the ceiling")
+	}
+	if anyAdapterRAMCapped(controllers[:1]) {
+		t.Error("anyAdapterRAMCapped() = true for a 1 GiB adapter")
+	}
+}
+
+func Test_ParseRegistryGPUMemory(t *testing.T) {
+	t.Run("one entry per display adapter class key", func(t *testing.T) {
+		output := "[" +
+			`{"DriverDesc":"Intel(R) UHD Graphics 630","MemorySize":1073741824},` +
+			`{"DriverDesc":"NVIDIA GeForce RTX 3080 ","MemorySize":10737418240},` +
+			// Some drivers store the size as REG_BINARY: eight little-endian bytes (here 8 GiB).
+			`{"DriverDesc":"AMD Radeon RX 6600","MemorySize":[0,0,0,0,2,0,0,0]},` +
+			// The basic display driver has no such value.
+			`{"DriverDesc":"Microsoft Basic Display Adapter","MemorySize":null},` +
+			`{"DriverDesc":null,"MemorySize":4096},` +
+			`{"DriverDesc":"Odd Adapter","MemorySize":"not a number"}` +
+			"]\r\n"
+		want := map[string]uint64{
+			"intel(r) uhd graphics 630": 1 << 30,
+			"nvidia geforce rtx 3080":   10 << 30,
+			"amd radeon rx 6600":        8 << 30,
+		}
+		if got := parseRegistryGPUMemory(output); !reflect.DeepEqual(got, want) {
+			t.Errorf("parseRegistryGPUMemory() = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("a single adapter is printed as an object", func(t *testing.T) {
+		got := parseRegistryGPUMemory(`{"DriverDesc":"NVIDIA GeForce RTX 4090","MemorySize":25757220864}`)
+		if want := map[string]uint64{"nvidia geforce rtx 4090": 25757220864}; !reflect.DeepEqual(got, want) {
+			t.Errorf("parseRegistryGPUMemory() = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("nothing usable", func(t *testing.T) {
+		for _, output := range []string{
+			"",
+			"Get-ItemProperty : Requested registry access is not allowed.",
+			`{"DriverDesc":"x","MemorySize":[1,2,3]}`,
+		} {
+			if got := parseRegistryGPUMemory(output); len(got) != 0 {
+				t.Errorf("parseRegistryGPUMemory(%q) = %v, want empty", output, got)
+			}
 		}
 	})
 }

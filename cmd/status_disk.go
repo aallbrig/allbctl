@@ -3,7 +3,9 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/shirou/gopsutil/v4/disk"
@@ -11,7 +13,7 @@ import (
 
 // minRealDiskBytes is the size below which a filesystem is assumed to be
 // virtual and left out of the disk listing.
-const minRealDiskBytes = 50 * 1024 * 1024
+const minRealDiskBytes = 50 * bytesPerMiB
 
 // DiskInfo holds detailed disk information
 type DiskInfo struct {
@@ -24,15 +26,39 @@ type DiskInfo struct {
 	UsedPercent float64
 }
 
-// isSystemMountpoint reports whether mountpoint belongs to a virtual
-// filesystem tree of a Unix-like system.
-func isSystemMountpoint(mountpoint string) bool {
-	for _, prefix := range []string{"/dev", "/sys", "/proc", "/run"} {
-		if strings.HasPrefix(mountpoint, prefix) {
+// systemMountRoots are the virtual filesystem trees of a Unix-like system.
+var systemMountRoots = []string{"/dev", "/sys", "/proc", "/run"}
+
+// isUnderAny reports whether path is one of roots or lies below one. Only
+// whole path elements match: "/runner" is not under "/run".
+func isUnderAny(path string, roots ...string) bool {
+	for _, root := range roots {
+		if path == root || strings.HasPrefix(path, root+"/") {
 			return true
 		}
 	}
 	return false
+}
+
+// removableMediaRoot is where udisks mounts removable drives on Linux; it
+// lies under /run but holds real disks.
+const removableMediaRoot = "/run/media"
+
+// isSystemMountpoint reports whether mountpoint belongs to a virtual
+// filesystem tree of a Unix-like system.
+func isSystemMountpoint(mountpoint string) bool {
+	return isUnderAny(mountpoint, systemMountRoots...) && !isUnderAny(mountpoint, removableMediaRoot)
+}
+
+// pseudoFilesystems are filesystem types that are not backed by storage of
+// their own: memory, kernel interfaces, layered views and package images.
+var pseudoFilesystems = map[string]bool{
+	"autofs": true, "bpf": true, "cgroup": true, "cgroup2": true, "configfs": true,
+	"debugfs": true, "devfs": true, "devpts": true, "devtmpfs": true, "efivarfs": true,
+	"fuse.gvfsd-fuse": true, "fuse.portal": true, "fuse.snapfuse": true, "fusectl": true,
+	"hugetlbfs": true, "mqueue": true, "nsfs": true, "overlay": true, "overlayfs": true,
+	"proc": true, "pstore": true, "ramfs": true, "securityfs": true, "squashfs": true,
+	"sysfs": true, "tmpfs": true, "tracefs": true,
 }
 
 // isImageBackedPartition reports whether the partition is a loop device or a
@@ -42,15 +68,107 @@ func isImageBackedPartition(device, fstype string) bool {
 }
 
 // isListedPartition reports whether a partition of the given operating
-// system is worth showing in the disk listing.
+// system is storage worth showing in the disk listing, as opposed to a
+// virtual filesystem.
 func isListedPartition(goos string, partition disk.PartitionStat) bool {
 	if goos == goosWindows {
 		return true
 	}
-	return !isSystemMountpoint(partition.Mountpoint) && !isImageBackedPartition(partition.Device, partition.Fstype)
+	return !isSystemMountpoint(partition.Mountpoint) &&
+		!pseudoFilesystems[partition.Fstype] &&
+		!isImageBackedPartition(partition.Device, partition.Fstype)
 }
 
-// getDetailedDiskInfo returns detailed information about all disks/partitions
+// apfsVolumeRe matches a macOS volume device such as /dev/disk3s5 or the
+// snapshot /dev/disk3s1s1, capturing the disk (APFS container) it is on.
+var apfsVolumeRe = regexp.MustCompile(`^(/dev/disk\d+)(s\d+)+$`)
+
+// physicalStoreKey identifies the storage a device's space comes from, so
+// that mounts sharing it are listed once. Every volume of a macOS APFS
+// container reports the size and usage of the whole container, so there
+// the store is the container; elsewhere it is the device itself.
+func physicalStoreKey(goos, device string) string {
+	if goos == goosDarwin {
+		if match := apfsVolumeRe.FindStringSubmatch(device); match != nil {
+			return match[1]
+		}
+	}
+	return device
+}
+
+// Mount ranks: of the mounts of one store, the lowest rank is shown.
+const (
+	mountRankRoot = iota
+	mountRankData
+	mountRankUser
+	mountRankInternal
+)
+
+// macOSDataVolume is where macOS mounts the volume holding user data.
+const macOSDataVolume = "/System/Volumes/Data"
+
+// macOSInternalMountRoots are where macOS mounts volumes for its own use:
+// the system volume group, virtual memory and simulator runtime images.
+var macOSInternalMountRoots = []string{"/System/Volumes", "/private/var", "/Library/Developer/CoreSimulator"}
+
+// mountRank says how meaningful a mount is to the user: the root filesystem
+// first, then the macOS data volume, then any other mount, and last the
+// volumes macOS keeps for itself and hides from Finder.
+func mountRank(goos string, partition disk.PartitionStat) int {
+	switch {
+	case partition.Mountpoint == "/":
+		return mountRankRoot
+	case goos != goosDarwin:
+		return mountRankUser
+	case partition.Mountpoint == macOSDataVolume:
+		return mountRankData
+	case slices.Contains(partition.Opts, "nobrowse"), isUnderAny(partition.Mountpoint, macOSInternalMountRoots...):
+		return mountRankInternal
+	default:
+		return mountRankUser
+	}
+}
+
+// isBetterMount reports whether candidate should represent a store instead
+// of current: the more meaningful mount, and between equals the one closer
+// to the root (a bind mount or subvolume is mounted below its filesystem).
+func isBetterMount(goos string, candidate, current disk.PartitionStat) bool {
+	candidateRank, currentRank := mountRank(goos, candidate), mountRank(goos, current)
+	if candidateRank != currentRank {
+		return candidateRank < currentRank
+	}
+	return len(candidate.Mountpoint) < len(current.Mountpoint)
+}
+
+// selectDiskPartitions picks the partitions to show as disks: virtual
+// filesystems are dropped and each physical store (see physicalStoreKey)
+// appears once, at its most meaningful mount, in the order the stores first
+// appear. Stores macOS only uses internally are dropped.
+func selectDiskPartitions(goos string, partitions []disk.PartitionStat) []disk.PartitionStat {
+	var selected []disk.PartitionStat
+	position := make(map[string]int)
+	for _, partition := range partitions {
+		if !isListedPartition(goos, partition) {
+			continue
+		}
+		key := physicalStoreKey(goos, partition.Device)
+		i, seen := position[key]
+		switch {
+		case !seen:
+			position[key] = len(selected)
+			selected = append(selected, partition)
+		case isBetterMount(goos, partition, selected[i]):
+			selected[i] = partition
+		}
+	}
+
+	return slices.DeleteFunc(selected, func(partition disk.PartitionStat) bool {
+		return mountRank(goos, partition) == mountRankInternal
+	})
+}
+
+// getDetailedDiskInfo returns detailed information about the disks chosen
+// by selectDiskPartitions.
 func getDetailedDiskInfo(ctx context.Context) []DiskInfo {
 	partitions, err := disk.PartitionsWithContext(ctx, false)
 	if err != nil {
@@ -58,20 +176,12 @@ func getDetailedDiskInfo(ctx context.Context) []DiskInfo {
 	}
 
 	var disks []DiskInfo
-	// Track unique devices to avoid duplicates
-	seen := make(map[string]bool)
-
-	for _, partition := range partitions {
-		if seen[partition.Device] || !isListedPartition(runtime.GOOS, partition) {
-			continue
-		}
-
+	for _, partition := range selectDiskPartitions(runtime.GOOS, partitions) {
 		usage, err := disk.UsageWithContext(ctx, partition.Mountpoint)
 		if err != nil || usage.Total < minRealDiskBytes {
 			continue
 		}
 
-		seen[partition.Device] = true
 		disks = append(disks, DiskInfo{
 			Device:      partition.Device,
 			Mountpoint:  partition.Mountpoint,
@@ -86,9 +196,16 @@ func getDetailedDiskInfo(ctx context.Context) []DiskInfo {
 	return disks
 }
 
-// bytesToGB converts a byte count to decimal gigabytes.
-func bytesToGB(bytes uint64) float64 {
-	return float64(bytes) / 1e9
+// bytesPerGiB is the binary gigabyte every memory and disk size is shown
+// in, so that a size and its "GiB" label always agree.
+const bytesPerGiB = 1 << 30
+
+// bytesPerMiB is the binary megabyte GPU memory is shown in.
+const bytesPerMiB = 1 << 20
+
+// bytesToGiB converts a byte count to binary gigabytes (GiB).
+func bytesToGiB(bytes uint64) float64 {
+	return float64(bytes) / bytesPerGiB
 }
 
 // formatDiskInfo renders detailed disk information, one block per disk.
@@ -109,9 +226,9 @@ func formatDiskInfo(disks []DiskInfo) string {
 		if d.Filesystem != "" {
 			fmt.Fprintf(&b, "  Type:      %s\n", d.Filesystem)
 		}
-		fmt.Fprintf(&b, "  Size:      %.1f GB total\n", bytesToGB(d.Total))
-		fmt.Fprintf(&b, "  Used:      %.1f GB (%.1f%%)\n", bytesToGB(d.Used), d.UsedPercent)
-		fmt.Fprintf(&b, "  Free:      %.1f GB\n", bytesToGB(d.Free))
+		fmt.Fprintf(&b, "  Size:      %.1f GiB total\n", bytesToGiB(d.Total))
+		fmt.Fprintf(&b, "  Used:      %.1f GiB (%.1f%%)\n", bytesToGiB(d.Used), d.UsedPercent)
+		fmt.Fprintf(&b, "  Free:      %.1f GiB\n", bytesToGiB(d.Free))
 	}
 	return b.String()
 }
@@ -122,7 +239,7 @@ func formatDisksHeader(disks []DiskInfo) string {
 	for _, d := range disks {
 		total += d.Total
 	}
-	return fmt.Sprintf("Disks:     %d total (%.1f GB)\n", len(disks), bytesToGB(total))
+	return fmt.Sprintf("Disks:     %d total (%.1f GiB)\n", len(disks), bytesToGiB(total))
 }
 
 // formatDiskSummary renders the one-line disk summary, or "" when there are
@@ -132,9 +249,9 @@ func formatDiskSummary(diskCount int, totalBytes uint64) string {
 	case 0:
 		return ""
 	case 1:
-		return fmt.Sprintf("%d disk (%.1f GB)", diskCount, bytesToGB(totalBytes))
+		return fmt.Sprintf("%d disk (%.1f GiB)", diskCount, bytesToGiB(totalBytes))
 	}
-	return fmt.Sprintf("%d disks (%.1f GB total)", diskCount, bytesToGB(totalBytes))
+	return fmt.Sprintf("%d disks (%.1f GiB total)", diskCount, bytesToGiB(totalBytes))
 }
 
 // getDiskInfo returns a summary string for inline display (backward compatible)
@@ -149,7 +266,8 @@ func getDiskInfo(ctx context.Context) string {
 	seen := make(map[string]bool)
 
 	for _, partition := range partitions {
-		if isSystemMountpoint(partition.Mountpoint) {
+		store := physicalStoreKey(runtime.GOOS, partition.Device)
+		if seen[store] || isSystemMountpoint(partition.Mountpoint) {
 			continue
 		}
 
@@ -158,12 +276,9 @@ func getDiskInfo(ctx context.Context) string {
 			continue
 		}
 
-		// Track unique devices
-		if !seen[partition.Device] {
-			seen[partition.Device] = true
-			diskCount++
-		}
-
+		// Each store is counted, and its space added, once.
+		seen[store] = true
+		diskCount++
 		totalSpace += usage.Total
 	}
 

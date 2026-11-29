@@ -309,6 +309,31 @@ func TestUsageErrorsExitTwo(t *testing.T) {
 			message: `unknown command "definitely-not-a-subcommand" for "allbctl bootstrap"`,
 		},
 		{
+			name:    "help for an unknown command",
+			args:    []string{"help", "definitely-not-a-command"},
+			message: `unknown help topic "definitely-not-a-command"`,
+		},
+		{
+			name:    "help for an unknown subcommand",
+			args:    []string{"help", "status", "definitely-not-a-subcommand"},
+			message: `unknown help topic "status definitely-not-a-subcommand"`,
+		},
+		{
+			name:    "completion for an unknown shell",
+			args:    []string{"completion", "definitely-not-a-shell"},
+			message: `unknown command "definitely-not-a-shell" for "allbctl completion"`,
+		},
+		{
+			name:    "extra argument to a completion script",
+			args:    []string{"completion", "bash", "extra"},
+			message: `"allbctl completion bash" takes no arguments, got "extra"`,
+		},
+		{
+			name:    "unknown flag to a completion script",
+			args:    []string{"completion", "zsh", "--definitely-not-a-flag"},
+			message: "unknown flag: --definitely-not-a-flag",
+		},
+		{
 			name:    "conflicting --dirty and --clean",
 			args:    []string{"status", "projects", "--dirty", "--clean"},
 			message: "--clean and --dirty cannot be used together",
@@ -452,6 +477,129 @@ func TestStatusSubcommandsTerminate(t *testing.T) {
 	}
 }
 
+// withoutTools is an environment in which no external tool can be found:
+// PATH holds one empty directory.
+func withoutTools(t *testing.T) []string {
+	t.Helper()
+	return []string{"PATH=" + t.TempDir()}
+}
+
+// systemctlNotice is what `status systemctl` says where systemd cannot be
+// queried: it does not exist on macOS and Windows, and is absent from PATH
+// in the withoutTools environment on Linux.
+func systemctlNotice() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "systemctl: not available on macOS"
+	case "windows":
+		return "systemctl: not available on Windows"
+	default:
+		return "systemctl: not installed"
+	}
+}
+
+// TestMissingToolIsANoticeNotAFailure: asking about a tool that is absent is
+// answered with one line on stdout, worded the same way by every command,
+// and exit code 0. It is status information, not a failure.
+func TestMissingToolIsANoticeNotAFailure(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "git", args: []string{"status", "git"}, want: "git: not installed"},
+		{name: "systemctl", args: []string{"status", "systemctl"}, want: systemctlNotice()},
+		{name: "aws", args: []string{"status", "cloud-native", "aws"}, want: "aws: not installed"},
+		{
+			name: "every cloud CLI", args: []string{"status", "cloud-native"},
+			want: "cloud CLIs (aws, gcloud, az, kubectl): not installed",
+		},
+		// The throwaway HOME has no ~/src.
+		{name: "projects", args: []string{"status", "projects"}, want: "~/src: no such directory"},
+		{name: "projects --all", args: []string{"status", "projects", "--all"}, want: "~/src: no such directory"},
+		{name: "projects --dirty", args: []string{"status", "projects", "--dirty"}, want: "~/src: no such directory"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			res := run(t, withoutTools(t), tc.args...)
+
+			if res.exitCode != 0 {
+				t.Errorf("exit code = %d, want 0\nstderr:\n%s", res.exitCode, res.stderr)
+			}
+			if got := strings.ReplaceAll(res.stdout, "\r\n", "\n"); got != tc.want+"\n" {
+				t.Errorf("stdout = %q, want the one-line notice %q", res.stdout, tc.want)
+			}
+			if res.stderr != "" {
+				t.Errorf("a notice is not an error, but stderr has:\n%s", res.stderr)
+			}
+		})
+	}
+}
+
+// TestInvalidAWSRegionIsAUsageError: a --region that cannot be a region name
+// is rejected before the AWS CLI or API is involved. It runs without any
+// tool on PATH, so that even a regression here could not reach a real
+// account.
+func TestInvalidAWSRegionIsAUsageError(t *testing.T) {
+	t.Parallel()
+
+	for _, region := range []string{"useast1", "us-east-1a", "US-EAST-1", "us-east-1,us-west-2", ""} {
+		t.Run(region, func(t *testing.T) {
+			t.Parallel()
+			res := run(t, withoutTools(t), "status", "cloud-native", "aws", "--region="+region)
+
+			if region == "" {
+				// An empty value means "every region", like no flag at all.
+				if res.exitCode != 0 {
+					t.Errorf("exit code = %d, want 0\nstderr:\n%s", res.exitCode, res.stderr)
+				}
+				return
+			}
+			if res.exitCode != exitUsage {
+				t.Errorf("exit code = %d, want %d (usage error)\nstderr:\n%s", res.exitCode, exitUsage, res.stderr)
+			}
+			if want := "invalid --region"; strings.Count(res.stderr, want) != 1 || !strings.Contains(res.stderr, "Usage:") {
+				t.Errorf("stderr should report %q once, with the usage:\n%s", want, res.stderr)
+			}
+			if res.stdout != "" {
+				t.Errorf("a usage error printed to stdout:\n%s", res.stdout)
+			}
+		})
+	}
+}
+
+// TestStatusSubcommandsWithoutAnyTool runs every status subcommand where
+// none of the tools it would query exists. None may fail, and none may
+// leave the user looking at empty output.
+func TestStatusSubcommandsWithoutAnyTool(t *testing.T) {
+	t.Parallel()
+
+	subcommands := [][]string{
+		{"runtimes"}, {"list-packages"}, {"projects"}, {"db"}, {"network"}, {"containers"},
+		{"security"}, {"systemctl"}, {"git"}, {"ports"}, {"cloud-native"}, {"cloud-native", "aws"},
+	}
+
+	for _, sub := range subcommands {
+		t.Run(strings.Join(sub, " "), func(t *testing.T) {
+			t.Parallel()
+			res := run(t, withoutTools(t), append([]string{"status"}, sub...)...)
+			if res.exitCode != 0 {
+				t.Errorf("exit code = %d, want 0\nstderr:\n%s", res.exitCode, res.stderr)
+			}
+			if strings.TrimSpace(res.stdout) == "" {
+				t.Error("command printed nothing to stdout")
+			}
+			if strings.Contains(res.combined(), "panic:") {
+				t.Errorf("command panicked:\n%s", res.combined())
+			}
+		})
+	}
+}
+
 func TestFullStatusTerminates(t *testing.T) {
 	res := run(t, nil, "status")
 	if res.exitCode != 0 {
@@ -487,6 +635,41 @@ func TestUpdateDryRunChangesNothingAndSucceeds(t *testing.T) {
 	res := run(t, nil, "update", "--dry-run")
 	if res.exitCode != 0 {
 		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.combined())
+	}
+}
+
+// TestHelpCommandMatchesHelpFlag: `allbctl help <command>` is the same help
+// as `allbctl <command> --help`, on stdout, exit 0.
+func TestHelpCommandMatchesHelpFlag(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range [][]string{{"status"}, {"status", "projects"}, {"completion", "bash"}, {"update"}} {
+		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			t.Parallel()
+			viaCommand := run(t, nil, append([]string{"help"}, command...)...)
+			viaFlag := run(t, nil, append(command, "--help")...)
+			if viaCommand.exitCode != 0 {
+				t.Fatalf("exit code = %d, want 0\n%s", viaCommand.exitCode, viaCommand.stderr)
+			}
+			if viaCommand.stdout == "" || viaCommand.stdout != viaFlag.stdout {
+				t.Errorf("`help %[1]s` and `%[1]s --help` differ:\n%[2]s\n---\n%[3]s",
+					strings.Join(command, " "), viaCommand.stdout, viaFlag.stdout)
+			}
+		})
+	}
+}
+
+// TestBareCompletionListsShells: `allbctl completion` without a shell is a
+// request for its help, not an error.
+func TestBareCompletionListsShells(t *testing.T) {
+	res := run(t, nil, "completion")
+	if res.exitCode != 0 {
+		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.stderr)
+	}
+	for _, shell := range []string{"bash", "zsh", "fish", "powershell"} {
+		if !strings.Contains(res.stdout, shell) {
+			t.Errorf("`completion` does not list %s:\n%s", shell, res.stdout)
+		}
 	}
 }
 

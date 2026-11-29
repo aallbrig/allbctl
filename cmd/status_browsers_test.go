@@ -94,10 +94,35 @@ func Test_DetectInstalledBrowsers(t *testing.T) {
 	}
 }
 
+func Test_HighestVersion(t *testing.T) {
+	tests := []struct {
+		name  string
+		names []string
+		want  string
+	}{
+		{"single", []string{"120.0.6099.109"}, "120.0.6099.109"},
+		{"older version sorts first by name", []string{"119.0.6045.200", "120.0.6099.71"}, "120.0.6099.71"},
+		{"components compare as numbers", []string{"120.0.6099.71", "120.0.6099.109"}, "120.0.6099.109"},
+		{"more digits in the major version", []string{"99.0.4844.84", "100.0.4896.60"}, "100.0.4896.60"},
+		{"order does not matter", []string{"120.0.6099.109", "119.0.6045.200"}, "120.0.6099.109"},
+		{"names that are not versions are ignored", []string{"SetupMetrics", "Installer", "121.0.2277.83"}, "121.0.2277.83"},
+		{"nothing version-like", []string{"SetupMetrics"}, ""},
+		{"empty", nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := highestVersion(tt.names); got != tt.want {
+				t.Errorf("highestVersion(%v) = %q, want %q", tt.names, got, tt.want)
+			}
+		})
+	}
+}
+
 func Test_GetWindowsBrowserVersion(t *testing.T) {
 	// Lay out <tmp>/Google/Chrome/Application the way Chrome does on Windows.
 	appDir := filepath.Join(t.TempDir(), "Google", "Chrome", "Application")
-	for _, sub := range []string{"SetupMetrics", "120.0.6099.109"} {
+	// An update leaves the previous version's directory behind for a while.
+	for _, sub := range []string{"SetupMetrics", "119.0.6045.200", "120.0.6099.109", "120.0.6099.71"} {
 		if err := os.MkdirAll(filepath.Join(appDir, sub), 0o750); err != nil {
 			t.Fatalf("creating %s: %v", sub, err)
 		}

@@ -54,7 +54,12 @@ Examples:
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.cloud-native")
 		defer span.End()
-		printCloudNativeSummary(ctx)
+		summary := cloudNativeSummary(ctx)
+		if summary == "" {
+			// Asked for explicitly, so say so rather than print nothing.
+			summary = cloudCLIsNotInstalledNotice() + "\n"
+		}
+		fmt.Print(summary)
 	},
 }
 
@@ -75,6 +80,10 @@ Examples:
   allbctl status cloud-native aws --profile prod --region us-east-1  # Specific profile and region`,
 	Args: noArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
+		if err := validateAWSRegion(regionFlag); err != nil {
+			return err
+		}
+
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.cloud-native.aws")
 		defer span.End()
@@ -184,6 +193,16 @@ var cloudCLIs = []cloudCLI{
 		profiles:    getKubeContexts,
 		connected:   kubectlConnected,
 	},
+}
+
+// cloudCLIsNotInstalledNotice says that none of the supported cloud CLIs is
+// installed, naming them.
+func cloudCLIsNotInstalledNotice() string {
+	names := make([]string, 0, len(cloudCLIs))
+	for _, cli := range cloudCLIs {
+		names = append(names, cli.name)
+	}
+	return notInstalledNotice(fmt.Sprintf("cloud CLIs (%s)", strings.Join(names, ", ")))
 }
 
 // anyAWSProfileConnected reports whether at least one of the AWS profiles
@@ -396,36 +415,31 @@ func getKubeContexts(ctx context.Context) []string {
 	return listNames(ctx, cliKubectl, "config", "get-contexts", "-o", "name")
 }
 
-// printCloudNativeSummary prints a summary of all cloud CLIs
-func printCloudNativeSummary(ctx context.Context) {
+// cloudNativeSummary gathers the installed cloud CLIs, records what was
+// found and returns the "Cloud Native:" block (see formatCloudNativeSummary)
+// shown by both `status cloud-native` and `status`.
+func cloudNativeSummary(ctx context.Context) string {
 	clis := detectCloudCLIs(ctx)
 
-	if len(clis) == 0 {
-		telemetry.Logger.InfoContext(ctx, "status.cloud-native", "cli_count", 0)
-		// No output if no CLIs detected
-		return
-	}
-
-	fmt.Print(formatCloudNativeSummary(clis))
-
 	cliNames := make([]string, 0, len(clis))
-	for _, c := range clis {
-		cliNames = append(cliNames, c.Name)
+	for _, cli := range clis {
+		cliNames = append(cliNames, cli.Name)
 	}
-	telemetry.Logger.InfoContext(ctx, "status.cloud-native",
-		"cli_count", len(clis),
-		"clis", cliNames,
-	)
-	span := trace.SpanFromContext(ctx)
-	span.SetAttributes(
+	telemetry.Logger.InfoContext(ctx, "status.cloud-native", "cli_count", len(clis), "clis", cliNames)
+	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.Int("cloud_native.cli_count", len(clis)),
 		attribute.StringSlice("cloud_native.clis", cliNames),
 	)
+	return formatCloudNativeSummary(clis)
 }
 
 // formatCloudNativeSummary renders the "Cloud Native:" section: one line
-// per CLI with its version, profile count and connectivity mark.
+// per CLI with its version, profile count and connectivity mark. It is
+// empty when no cloud CLI is installed.
 func formatCloudNativeSummary(clis []CloudCLIInfo) string {
+	if len(clis) == 0 {
+		return ""
+	}
 	var b strings.Builder
 	b.WriteString("Cloud Native:\n")
 	for _, cli := range clis {
@@ -457,10 +471,4 @@ func formatCloudCLILine(cli CloudCLIInfo) string {
 		return line + " ✓\n"
 	}
 	return line + " ✗\n"
-}
-
-// printCloudNativeForStatus prints cloud-native summary in status command format
-func printCloudNativeForStatus(ctx context.Context) {
-	printCloudNativeSummary(ctx)
-	fmt.Println()
 }

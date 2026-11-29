@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/shirou/gopsutil/v4/cpu"
@@ -86,32 +88,188 @@ func scanFloat(s string) float64 {
 	return value
 }
 
-// applyLscpu refines details with the output of `lscpu`.
-func applyLscpu(details *CPUDetails, output string) {
+// lscpuCluster is one group of identical cores in `lscpu` output. A CPU
+// with a single kind of core has one; a big.LITTLE ARM CPU repeats the
+// per-model fields once for each kind. A zero field was not reported.
+type lscpuCluster struct {
+	Model          string
+	ThreadsPerCore int
+	CoresPerSocket int
+	Sockets        int
+	// lscpu counts clusters instead of sockets on some ARM systems.
+	CoresPerCluster int
+	Clusters        int
+	MaxMHz          float64
+}
+
+// cores is the number of physical cores in the cluster, or 0 when lscpu
+// did not report it.
+func (c lscpuCluster) cores() int {
+	if c.CoresPerCluster > 0 {
+		return c.CoresPerCluster * max(c.Clusters, 1)
+	}
+	return c.CoresPerSocket * max(c.Sockets, 1)
+}
+
+// lscpuReport is what applyLscpu reads from `lscpu` output.
+type lscpuReport struct {
+	Architecture string
+	LogicalCores int
+	Clusters     []lscpuCluster
+}
+
+// parseLscpu parses the output of `lscpu`.
+func parseLscpu(output string) lscpuReport {
+	report := lscpuReport{Clusters: []lscpuCluster{{}}}
 	for line := range strings.SplitSeq(output, "\n") {
 		key, value, found := strings.Cut(line, ":")
 		if !found {
 			continue
 		}
-
 		// util-linux 2.37 and later indents the fields of a section, so the
 		// key is matched without its leading whitespace.
-		switch strings.TrimSpace(key) {
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+
+		switch key {
 		case "Architecture":
-			details.Architecture = strings.TrimSpace(value)
-		case "Thread(s) per core":
-			scanInt(value, &details.ThreadsPerCore)
-		case "Core(s) per socket":
-			scanInt(value, &details.CoresPerSocket)
-		case "Socket(s)":
-			scanInt(value, &details.Sockets)
+			report.Architecture = value
 		case "CPU(s)":
-			scanInt(value, &details.LogicalCores)
-		case "CPU max MHz":
-			if mhz := scanFloat(value); mhz > 0 {
-				details.BaseClock = formatClockGHz(mhz / 1000.0)
+			scanInt(value, &report.LogicalCores)
+		case "Model name":
+			// Older versions print the model after the core counts; only a
+			// second model starts a new cluster.
+			if report.Clusters[len(report.Clusters)-1].Model != "" {
+				report.Clusters = append(report.Clusters, lscpuCluster{})
 			}
+			report.Clusters[len(report.Clusters)-1].Model = value
+		default:
+			setLscpuClusterField(&report.Clusters[len(report.Clusters)-1], key, value)
 		}
+	}
+	return report
+}
+
+// setLscpuClusterField stores one per-cluster field. A value that is not a
+// number (lscpu prints "-" for an unknown count) leaves the field unset.
+func setLscpuClusterField(cluster *lscpuCluster, key, value string) {
+	switch key {
+	case "Thread(s) per core":
+		scanInt(value, &cluster.ThreadsPerCore)
+	case "Core(s) per socket":
+		scanInt(value, &cluster.CoresPerSocket)
+	case "Socket(s)":
+		scanInt(value, &cluster.Sockets)
+	case "Core(s) per cluster":
+		scanInt(value, &cluster.CoresPerCluster)
+	case "Cluster(s)":
+		scanInt(value, &cluster.Clusters)
+	case "CPU max MHz":
+		cluster.MaxMHz = scanFloat(value)
+	}
+}
+
+// mergeLscpuClusters adds up the clusters that have the same model and
+// returns one entry per model, fastest first.
+func mergeLscpuClusters(clusters []lscpuCluster) []lscpuCluster {
+	var merged []lscpuCluster
+	for _, cluster := range clusters {
+		i := slices.IndexFunc(merged, func(m lscpuCluster) bool { return m.Model == cluster.Model })
+		if i < 0 {
+			merged = append(merged, lscpuCluster{
+				Model:          cluster.Model,
+				ThreadsPerCore: cluster.ThreadsPerCore,
+				CoresPerSocket: cluster.cores(),
+				Sockets:        1,
+				MaxMHz:         cluster.MaxMHz,
+			})
+			continue
+		}
+		merged[i].CoresPerSocket += cluster.cores()
+		merged[i].ThreadsPerCore = max(merged[i].ThreadsPerCore, cluster.ThreadsPerCore)
+		merged[i].MaxMHz = max(merged[i].MaxMHz, cluster.MaxMHz)
+	}
+
+	slices.SortStableFunc(merged, func(a, b lscpuCluster) int { return cmp.Compare(b.MaxMHz, a.MaxMHz) })
+	return merged
+}
+
+// applyLscpu refines details with the output of `lscpu`.
+func applyLscpu(details *CPUDetails, output string) {
+	report := parseLscpu(output)
+	if report.Architecture != "" {
+		details.Architecture = report.Architecture
+	}
+	if report.LogicalCores > 0 {
+		details.LogicalCores = report.LogicalCores
+	}
+
+	if len(report.Clusters) == 1 {
+		applyLscpuCluster(details, report.Clusters[0])
+		return
+	}
+	applyLscpuClusters(details, mergeLscpuClusters(report.Clusters))
+}
+
+// applyLscpuCluster refines details for a CPU with one kind of core.
+// Values lscpu did not report are left as they were.
+func applyLscpuCluster(details *CPUDetails, cluster lscpuCluster) {
+	if cluster.Model != "" && (details.ModelName == "" || details.ModelName == statusUnknown) {
+		details.ModelName = cluster.Model
+	}
+	if cluster.ThreadsPerCore > 0 {
+		details.ThreadsPerCore = cluster.ThreadsPerCore
+	}
+	if cluster.CoresPerCluster > 0 {
+		details.CoresPerSocket = cluster.cores()
+	}
+	if cluster.CoresPerSocket > 0 {
+		details.CoresPerSocket = cluster.CoresPerSocket
+	}
+	if cluster.Sockets > 0 {
+		details.Sockets = cluster.Sockets
+	}
+	if cluster.MaxMHz > 0 {
+		details.BaseClock = formatClockGHz(cluster.MaxMHz / 1000.0)
+	}
+}
+
+// applyLscpuClusters refines details for a CPU with several kinds of core
+// (clusters holds one entry per model, fastest first). The last cluster's
+// counts must not stand for the whole CPU: the cores are added up, the
+// clock is the fastest cluster's, and the model names every kind of core,
+// as in "4x Cortex-A76 + 4x Cortex-A55".
+func applyLscpuClusters(details *CPUDetails, clusters []lscpuCluster) {
+	physical := 0
+	names := make([]string, 0, len(clusters))
+	for _, cluster := range clusters {
+		physical += cluster.cores()
+		names = append(names, fmt.Sprintf("%dx %s", cluster.cores(), cluster.Model))
+		details.ThreadsPerCore = max(details.ThreadsPerCore, cluster.ThreadsPerCore)
+	}
+	if physical == 0 {
+		// No core counts at all: nothing better than the defaults.
+		return
+	}
+
+	details.PhysicalCores = physical
+	details.Sockets = 1
+	details.CoresPerSocket = physical
+	if fastest := clusters[0].MaxMHz; fastest > 0 {
+		details.BaseClock = formatClockGHz(fastest / 1000.0)
+	}
+
+	if len(clusters) == 1 {
+		// Several clusters of the same core.
+		if details.ModelName == "" || details.ModelName == statusUnknown {
+			details.ModelName = clusters[0].Model
+		}
+		return
+	}
+	details.ModelName = strings.Join(names, " + ")
+
+	// Exactly two kinds of core, one faster: performance and efficiency.
+	if len(clusters) == 2 && clusters[0].MaxMHz > clusters[1].MaxMHz {
+		details.PCores, details.ECores, details.HasPECores = clusters[0].cores(), clusters[1].cores(), true
 	}
 }
 
@@ -259,7 +417,7 @@ func formatCPUInfo(details CPUDetails) string {
 		fmt.Fprintf(&b, "  Cores:     %d\n", details.LogicalCores)
 	}
 
-	// Show P/E core breakdown if available (Apple Silicon)
+	// Show P/E core breakdown if available (Apple Silicon, big.LITTLE ARM)
 	if details.HasPECores && (details.PCores > 0 || details.ECores > 0) {
 		fmt.Fprintf(&b, "  P-cores:   %d (performance)\n", details.PCores)
 		fmt.Fprintf(&b, "  E-cores:   %d (efficiency)\n", details.ECores)

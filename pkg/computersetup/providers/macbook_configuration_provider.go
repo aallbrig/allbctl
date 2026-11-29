@@ -3,13 +3,16 @@ package providers
 import (
 	"log"
 
-	"github.com/aallbrig/allbctl/pkg/externalapi"
 	"github.com/aallbrig/allbctl/pkg/model"
 	"github.com/aallbrig/allbctl/pkg/osagnostic"
 )
 
 // MacbookConfigurationProvider is the bootstrap configuration for macOS.
 type MacbookConfigurationProvider struct{}
+
+// githubAuthEnvVar is the environment variable the GitHub CLI reads an
+// access token from. See https://cli.github.com/manual/gh_help_environment.
+const githubAuthEnvVar = "GITHUB_TOKEN"
 
 // GetConfiguration returns the macOS bootstrap configuration.
 func (m MacbookConfigurationProvider) GetConfiguration() []model.IMachineConfiguration {
@@ -28,7 +31,7 @@ func (m MacbookConfigurationProvider) GetConfiguration() []model.IMachineConfigu
 			GroupName: "Expected Environment Variables",
 			Configs: []model.IMachineConfiguration{
 				osagnostic.ExpectedEnvVar{
-					Key: externalapi.GithubAuthEnvVar,
+					Key: githubAuthEnvVar,
 					OnInstall: func() error {
 						log.Println("Read documentation: https://cli.github.com/manual/gh_help_environment")
 						return nil

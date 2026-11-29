@@ -128,42 +128,6 @@ func TestCountJSONArrayItems(t *testing.T) {
 	}
 }
 
-func TestCountSoftwareUpdateLabels(t *testing.T) {
-	output := "Software Update Tool\n\nFinding available software\nSoftware Update found the following new or updated software:\n" +
-		"* Label: Command Line Tools for Xcode-16.0\n" +
-		"\tTitle: Command Line Tools for Xcode, Version: 16.0, Size: 728000KiB, Recommended: YES,\n" +
-		"* Label: Safari18.0-18.0\n" +
-		"\tTitle: Safari, Version: 18.0, Size: 150000KiB, Recommended: YES,\n"
-	if got := countSoftwareUpdateLabels(output); got != 2 {
-		t.Errorf("countSoftwareUpdateLabels() = %d, want 2", got)
-	}
-	if got := countSoftwareUpdateLabels("Software Update Tool\n\nFinding available software\n"); got != 0 {
-		t.Errorf("countSoftwareUpdateLabels() with no updates = %d, want 0", got)
-	}
-}
-
-func TestLinuxDistroPackageManager(t *testing.T) {
-	tests := []struct {
-		distro string
-		want   string
-	}{
-		{"Ubuntu\n", "apt"},
-		{"Linuxmint", "apt"},
-		{"Fedora", "dnf"},
-		{"Arch", "pacman"},
-		{"ManjaroLinux", ""},
-		{"", ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.distro, func(t *testing.T) {
-			if got := linuxDistroPackageManager(tt.distro); got != tt.want {
-				t.Errorf("linuxDistroPackageManager(%q) = %q, want %q", tt.distro, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestExitedWithUpdatesAvailable(t *testing.T) {
 	if exitedWithUpdatesAvailable(nil) {
 		t.Error("exitedWithUpdatesAvailable(nil) = true")
@@ -224,15 +188,4 @@ func TestAvailableUpdateCount_NeverNegative(t *testing.T) {
 	if got := availableUpdateCount(t.Context(), "unknown-manager"); got != 0 {
 		t.Errorf("availableUpdateCount(unknown-manager) = %d, want 0", got)
 	}
-}
-
-func TestCheckOSUpdates(t *testing.T) {
-	if testing.Short() {
-		t.Skip("queries the operating system's update service")
-	}
-	count, err := checkOSUpdates(t.Context())
-	if err != nil {
-		t.Logf("checkOSUpdates() returned error (may be normal): %v", err)
-	}
-	t.Logf("OS has %d updates available", count)
 }

@@ -32,8 +32,20 @@ func Test_FormatStatusHeader(t *testing.T) {
 }
 
 func Test_FormatMemoryTotal(t *testing.T) {
-	if got, want := formatMemoryTotal(16e9), "16.0 GiB"; got != want {
-		t.Errorf("formatMemoryTotal() = %q, want %q", got, want)
+	tests := []struct {
+		bytes uint64
+		want  string
+	}{
+		{16 << 30, "16.0 GiB"},
+		{36 << 30, "36.0 GiB"},
+		// What a "16 GB" machine reports after firmware reservations.
+		{16_000_000_000, "14.9 GiB"},
+		{0, "0.0 GiB"},
+	}
+	for _, tt := range tests {
+		if got := formatMemoryTotal(tt.bytes); got != tt.want {
+			t.Errorf("formatMemoryTotal(%d) = %q, want %q", tt.bytes, got, tt.want)
+		}
 	}
 }
 

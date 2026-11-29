@@ -96,13 +96,6 @@ func TestContainersCmdRegistered(t *testing.T) {
 // db
 // ---------------------------------------------------------------------------
 
-// TestPrintDatabaseSummaryForStatus verifies the function doesn't panic.
-func TestPrintDatabaseSummaryForStatus(t *testing.T) {
-	output := captureOutput(func() { PrintDatabaseSummaryForStatus(t.Context()) })
-	// May print nothing if no databases found — just verify no panic.
-	t.Logf("PrintDatabaseSummaryForStatus() output length: %d", len(output))
-}
-
 // TestDbCmdFlags verifies --detail / -d flags exist.
 func TestDbCmdFlags(t *testing.T) {
 	flag := DbCmd.Flags().Lookup("detail")
@@ -157,8 +150,8 @@ func TestGatherPortsInfo(t *testing.T) {
 func TestPrintSystemctlInfo(t *testing.T) {
 	output := captureOutput(func() { PrintSystemctlInfo(t.Context()) })
 	if runtime.GOOS != "linux" {
-		if !strings.Contains(output, "only available on Linux") {
-			t.Errorf("PrintSystemctlInfo() on non-Linux should say 'only available on Linux'\noutput:\n%s", output)
+		if !strings.Contains(output, "systemctl: not available on") {
+			t.Errorf("PrintSystemctlInfo() on non-Linux should say it is not available\noutput:\n%s", output)
 		}
 	} else {
 		// On Linux: either shows services or "not found" — just must not be empty.
@@ -189,7 +182,7 @@ func TestGatherSystemctlInfo(t *testing.T) {
 // TestPrintGitConfigInfo verifies the function produces output without panicking.
 func TestPrintGitConfigInfo(t *testing.T) {
 	output := captureOutput(func() { PrintGitConfigInfo(t.Context()) })
-	// Either shows git config or "Git is not installed" — must produce something.
+	// Either shows git config or "git: not installed" — must produce something.
 	if output == "" {
 		t.Error("PrintGitConfigInfo() produced no output")
 	}

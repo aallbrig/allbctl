@@ -166,50 +166,6 @@ func firstLine(s string) string {
 	return s
 }
 
-func formatRuntimesOutput(runtimes []RuntimeInfo) string {
-	if len(runtimes) == 0 {
-		return "No runtimes detected."
-	}
-
-	sections := []struct {
-		title    string
-		category string
-	}{
-		{"Languages", categoryLanguage},
-		{"Version Managers", categoryVersionManager},
-		{"Gaming Platforms", categoryGaming},
-	}
-
-	var output strings.Builder
-	for _, section := range sections {
-		block := formatRuntimeSection(section.title, section.category, runtimes)
-		if block == "" {
-			continue
-		}
-		output.WriteString(block)
-		// Every section but the last is followed by a blank line.
-		if section.category != categoryGaming {
-			output.WriteString("\n")
-		}
-	}
-	return output.String()
-}
-
-// formatRuntimeSection renders the runtimes of one category under a title,
-// or "" when there are none.
-func formatRuntimeSection(title, category string, runtimes []RuntimeInfo) string {
-	var section strings.Builder
-	for _, rt := range runtimes {
-		if rt.Category == category {
-			fmt.Fprintf(&section, "  %-15s %s\n", rt.Name+":", rt.Version)
-		}
-	}
-	if section.Len() == 0 {
-		return ""
-	}
-	return title + ":\n" + section.String()
-}
-
 // detectRuntimesInline renders the detected languages on one line. A
 // cancelled ctx stops waiting on version probes.
 func detectRuntimesInline(ctx context.Context) string {

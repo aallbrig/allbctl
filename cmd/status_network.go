@@ -24,29 +24,105 @@ func renderNetworkSection(ctx context.Context) string {
 // routerIP looks up the default gateway with the operating system's tooling.
 // It returns "Unknown" when the gateway cannot be determined.
 func routerIP(ctx context.Context) string {
-	var (
-		argv  []string
-		parse func(output string) (string, bool)
-	)
 	switch runtime.GOOS {
 	case goosLinux:
-		argv, parse = []string{"ip", "route"}, parseIPRouteGateway
+		return firstGateway(commandGateway(ctx, parseIPRouteGateway, "ip", "route"))
 	case goosDarwin:
-		argv, parse = []string{"route", "-n", "get", defaultRoute}, parseRouteGetGateway
+		return firstGateway(commandGateway(ctx, parseRouteGetGateway, "route", "-n", "get", defaultRoute))
 	case goosWindows:
-		argv, parse = []string{"ipconfig"}, parseIpconfigGateway
+		// ipconfig labels its fields in the display language, so it is
+		// only asked when the routing table cannot be read.
+		return firstGateway(
+			func() (string, bool) { return netRouteGateway(ctx) },
+			commandGateway(ctx, parseIpconfigGateway, "ipconfig"),
+		)
 	default:
 		return statusUnknown
 	}
+}
 
-	out, err := proc.Output(ctx, argv[0], argv[1:]...)
-	if err != nil {
-		return statusUnknown
-	}
-	if gateway, ok := parse(string(out)); ok {
-		return gateway
+// firstGateway asks each source in turn and returns the first gateway found,
+// or "Unknown" when none has one.
+func firstGateway(sources ...func() (string, bool)) string {
+	for _, source := range sources {
+		if gateway, ok := source(); ok {
+			return gateway
+		}
 	}
 	return statusUnknown
+}
+
+// commandGateway builds a gateway source that runs a command and parses
+// its output.
+func commandGateway(ctx context.Context, parse func(output string) (string, bool), name string, args ...string) func() (string, bool) {
+	return func() (string, bool) {
+		out, err := proc.Output(ctx, name, args...)
+		if err != nil {
+			return "", false
+		}
+		return parse(string(out))
+	}
+}
+
+// netRouteScript prints the Windows default routes as JSON. Its property
+// names are the same in every display language. A missing address family
+// is not an error: the other one may still have a default route.
+const netRouteScript = "Get-NetRoute -DestinationPrefix '0.0.0.0/0','::/0' -ErrorAction SilentlyContinue | " +
+	"Select-Object -Property DestinationPrefix,NextHop,RouteMetric,InterfaceMetric | ConvertTo-Json -Compress"
+
+// netRoute is one default route as Get-NetRoute reports it.
+type netRoute struct {
+	DestinationPrefix string
+	NextHop           string
+	RouteMetric       int
+	InterfaceMetric   int
+}
+
+// netRouteGateway reads the default gateway from the Windows routing table
+// through PowerShell.
+func netRouteGateway(ctx context.Context) (string, bool) {
+	out, ok := powershellOutput(ctx, netRouteScript)
+	if !ok {
+		return "", false
+	}
+	return parseNetRouteGateway(out)
+}
+
+// parseNetRouteGateway picks the gateway out of netRouteScript's output:
+// the next hop of the default route Windows itself would use, which is the
+// one with the lowest route metric plus interface metric, IPv4 before IPv6.
+// On-link routes (next hop 0.0.0.0 or ::, as on a VPN tunnel) have no
+// gateway and are skipped.
+func parseNetRouteGateway(output string) (string, bool) {
+	routes, err := decodePowerShellJSON[netRoute](output)
+	if err != nil {
+		return "", false
+	}
+
+	var best *netRoute
+	for i := range routes {
+		route := &routes[i]
+		if route.NextHop == "" || route.NextHop == "0.0.0.0" || route.NextHop == "::" {
+			continue
+		}
+		if best == nil || isPreferredRoute(route, best) {
+			best = route
+		}
+	}
+	if best == nil {
+		return "", false
+	}
+	return best.NextHop, true
+}
+
+// isPreferredRoute reports whether Windows would use candidate rather than
+// current: an IPv4 route before an IPv6 one, then the lower total metric.
+func isPreferredRoute(candidate, current *netRoute) bool {
+	candidateIPv6, currentIPv6 := strings.Contains(candidate.NextHop, ":"), strings.Contains(current.NextHop, ":")
+	if candidateIPv6 != currentIPv6 {
+		return !candidateIPv6
+	}
+	return candidate.RouteMetric+candidate.InterfaceMetric < current.RouteMetric+current.InterfaceMetric
 }
 
 // parseIPRouteGateway reads the gateway from Linux `ip route` output: the
@@ -81,7 +157,8 @@ func parseRouteGetGateway(output string) (string, bool) {
 }
 
 // parseIpconfigGateway reads the first non-empty "Default Gateway" value from
-// Windows `ipconfig` output.
+// Windows `ipconfig` output. The label is only matched in English; see
+// netRouteGateway for the source that works in every display language.
 func parseIpconfigGateway(output string) (string, bool) {
 	for line := range strings.SplitSeq(output, "\n") {
 		if !strings.Contains(line, "Default Gateway") {

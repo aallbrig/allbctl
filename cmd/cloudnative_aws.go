@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -103,6 +104,22 @@ type awsProfileReport struct {
 	Regions []awsRegionReport
 }
 
+// awsRegionRe is the shape of an AWS region name in every partition: a
+// partition or geography prefix, one or more area words and a number, as in
+// us-east-1, ap-southeast-2, us-gov-west-1 and eusc-de-east-1.
+var awsRegionRe = regexp.MustCompile(`^[a-z]{2,4}(-[a-z]{2,12}){1,3}-[0-9]{1,2}$`)
+
+// validateAWSRegion rejects a --region value that cannot be a region name,
+// before it is handed to the AWS CLI or SDK. Whether a well-formed name is
+// a region the account can use is for AWS to say. The empty string, meaning
+// every region, is valid.
+func validateAWSRegion(region string) error {
+	if region == "" || awsRegionRe.MatchString(region) {
+		return nil
+	}
+	return usageErrorf("invalid --region %q: expected an AWS region name such as us-east-1", region)
+}
+
 // resourceTagger is the part of the Resource Groups Tagging API client
 // used to enumerate resources.
 type resourceTagger interface {
@@ -118,7 +135,7 @@ type resourceTagger interface {
 // nothing and exiting 0 would hide the typo from a script.
 func printAWSDetails(ctx context.Context, query awsQuery) error {
 	if !proc.Exists(cliAWS) {
-		fmt.Println("AWS CLI not found")
+		fmt.Println(notInstalledNotice(cliAWS))
 		telemetry.Logger.InfoContext(ctx, "status.cloud-native.aws", "available", false)
 		return nil
 	}

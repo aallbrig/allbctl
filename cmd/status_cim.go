@@ -37,19 +37,25 @@ func cimQueryScript(class string, properties ...string) string {
 		class, strings.Join(properties, ","))
 }
 
-// cimInstancesJSON asks PowerShell for the given properties of every
-// instance of a CIM class. It reports false when PowerShell is unavailable
-// or the query fails, in which case the caller falls back to wmic.
-func cimInstancesJSON(ctx context.Context, class string, properties ...string) (string, bool) {
+// powershellOutput runs a PowerShell script and returns what it printed. It
+// reports false when PowerShell is unavailable or the script fails.
+func powershellOutput(ctx context.Context, script string) (string, bool) {
 	bin := powershellExecutable()
 	if bin == "" {
 		return "", false
 	}
-	out, err := proc.Output(ctx, bin, "-NoProfile", "-NonInteractive", "-Command", cimQueryScript(class, properties...))
+	out, err := proc.Output(ctx, bin, "-NoProfile", "-NonInteractive", "-Command", script)
 	if err != nil {
 		return "", false
 	}
 	return string(out), true
+}
+
+// cimInstancesJSON asks PowerShell for the given properties of every
+// instance of a CIM class. It reports false when PowerShell is unavailable
+// or the query fails, in which case the caller falls back to wmic.
+func cimInstancesJSON(ctx context.Context, class string, properties ...string) (string, bool) {
+	return powershellOutput(ctx, cimQueryScript(class, properties...))
 }
 
 // decodePowerShellJSON decodes the output of `... | ConvertTo-Json`.

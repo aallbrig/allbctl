@@ -300,18 +300,22 @@ func storesVersionAsDirectory(browserPath string) bool {
 		strings.Contains(browserPath, filepath.Join("Microsoft", "Edge"))
 }
 
-// firstVersionDirectory returns the name of the first directory entry that
-// looks like a version number.
-func firstVersionDirectory(entries []os.DirEntry) string {
-	for _, entry := range entries {
-		if entry.IsDir() && isVersionString(entry.Name()) {
-			return entry.Name()
+// highestVersion returns the highest of the names that look like version
+// numbers, comparing their components as numbers ("120.0.6099.109" is
+// higher than "120.0.6099.71"), or "" when none does.
+func highestVersion(names []string) string {
+	highest := ""
+	for _, name := range names {
+		if isVersionString(name) && (highest == "" || compareVersions(name, highest) > 0) {
+			highest = name
 		}
 	}
-	return ""
+	return highest
 }
 
-// getWindowsBrowserVersion gets browser version on Windows
+// getWindowsBrowserVersion gets browser version on Windows: the highest
+// version-named directory next to the executable. An update leaves the
+// previous version's directory in place, so there can be several.
 func getWindowsBrowserVersion(browserPath string) string {
 	if !storesVersionAsDirectory(browserPath) {
 		return ""
@@ -320,7 +324,14 @@ func getWindowsBrowserVersion(browserPath string) string {
 	if err != nil {
 		return ""
 	}
-	return firstVersionDirectory(entries)
+
+	var directories []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			directories = append(directories, entry.Name())
+		}
+	}
+	return highestVersion(directories)
 }
 
 // formatBrowsers renders the detected browsers as one indented line, or ""

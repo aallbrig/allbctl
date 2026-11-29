@@ -105,8 +105,3 @@ func (c *FileCache) pathFor(key string) string {
 	filename := fmt.Sprintf("%x.json", hash[:16]) // 32 hex chars
 	return filepath.Clean(filepath.Join(c.dir, filename))
 }
-
-// Dir returns the cache directory path.
-func (c *FileCache) Dir() string {
-	return c.dir
-}

@@ -4,12 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"sync"
 )
-
-// statusProbeWorkers bounds how many probes (version commands, update
-// look-ups) a single status section runs at the same time.
-const statusProbeWorkers = 8
 
 // statusSection is one block of `allbctl status` output.
 type statusSection struct {
@@ -44,44 +39,26 @@ func streamSections(ctx context.Context, w io.Writer, sections []statusSection) 
 	}
 
 	for _, section := range pending {
+		interrupted := func() error {
+			return fmt.Errorf("interrupted before the %s section: %w", section.name, context.Cause(ctx))
+		}
+
 		select {
 		case text := <-section.rendered:
+			// A select with both cases ready picks one at random, so a
+			// result can arrive here after cancellation. Check explicitly:
+			// once ctx is cancelled nothing more is written, every time.
+			if ctx.Err() != nil {
+				return interrupted()
+			}
 			if _, err := io.WriteString(w, text); err != nil {
 				return fmt.Errorf("writing the %s section: %w", section.name, err)
 			}
 		case <-ctx.Done():
-			return fmt.Errorf("interrupted before the %s section: %w", section.name, context.Cause(ctx))
+			return interrupted()
 		}
 	}
 	return nil
-}
-
-// mapConcurrently returns fn(item) for every item, in the order of items,
-// running at most limit calls at the same time. Once ctx is cancelled no
-// further call is started; the items that were skipped keep the zero value.
-func mapConcurrently[T, R any](ctx context.Context, limit int, items []T, fn func(ctx context.Context, item T) R) []R {
-	results := make([]R, len(items))
-	slots := make(chan struct{}, max(limit, 1))
-
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	for i, item := range items {
-		// Checked on its own first: with a free slot and a cancelled
-		// context both ready, select would pick either.
-		if ctx.Err() != nil {
-			return results
-		}
-		select {
-		case slots <- struct{}{}:
-		case <-ctx.Done():
-			return results
-		}
-		wg.Go(func() {
-			defer func() { <-slots }()
-			results[i] = fn(ctx, item)
-		})
-	}
-	return results
 }
 
 // versionQuery names a tool and the version it currently has.

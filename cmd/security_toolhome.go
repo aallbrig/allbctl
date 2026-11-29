@@ -66,12 +66,6 @@ func (h toolHome) exists() bool {
 	return anyDirExists(h.candidates(hostGOOS, os.Getenv))
 }
 
-// gnupgHomeCandidates lists the directories gpg would use as its home:
-// $GNUPGHOME if set, else ~/.gnupg, plus %APPDATA%\gnupg on Windows.
-func gnupgHomeCandidates(goos string, getenv func(string) string) []string {
-	return gnupgHome.candidates(goos, getenv)
-}
-
 // anyDirExists reports whether at least one of the paths is an existing
 // directory.
 func anyDirExists(paths []string) bool {

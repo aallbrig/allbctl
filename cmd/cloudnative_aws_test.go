@@ -257,3 +257,52 @@ func TestFormatAWSProfileReportOmitsAccountID(t *testing.T) {
 		t.Errorf("output contains the account ID:\n%s", got)
 	}
 }
+
+func TestValidateAWSRegion(t *testing.T) {
+	valid := []string{
+		"", // not given: every region
+		"us-east-1", "eu-west-3", "ap-southeast-2", "ap-northeast-1", "sa-east-1", "me-central-1",
+		"il-central-1", "mx-central-1", "ca-west-1", "af-south-1",
+		// Partitions other than the commercial one.
+		"us-gov-west-1", "cn-northwest-1", "us-iso-east-1", "us-isob-east-1", "eu-isoe-west-1", "eusc-de-east-1",
+	}
+	for _, region := range valid {
+		if err := validateAWSRegion(region); err != nil {
+			t.Errorf("validateAWSRegion(%q) = %v, want nil", region, err)
+		}
+	}
+
+	invalid := []string{
+		"us-east", "useast1", "us_east_1", "US-EAST-1", "us-east-1a", "us-east-one", "1-east-us",
+		"us--east-1", "-us-east-1", "us-east-1-", " us-east-1", "us-east-1 ", "us east 1",
+		"us-east-1,us-west-2", "us-east-1;id", "https://us-east-1.example.test", "all", "*", "-",
+		"us-east-1.example.test/", "u-east-1", "us-east-" + strings.Repeat("1", 40),
+	}
+	for _, region := range invalid {
+		err := validateAWSRegion(region)
+		if !isUsageError(err) {
+			t.Errorf("validateAWSRegion(%q) = %v, want a usage error", region, err)
+			continue
+		}
+		if !strings.Contains(err.Error(), "invalid --region") || !strings.Contains(err.Error(), "us-east-1") {
+			t.Errorf("validateAWSRegion(%q) = %q, want it to name the flag and show an example", region, err)
+		}
+	}
+}
+
+// The region is checked before anything else happens, so a typo can never
+// reach the AWS CLI or API.
+func TestCloudNativeAWSCmd_RejectsAnInvalidRegionFirst(t *testing.T) {
+	previous := regionFlag
+	t.Cleanup(func() { regionFlag = previous })
+	regionFlag = "not-a-region"
+
+	output := captureOutput(func() {
+		if err := CloudNativeAWSCmd.RunE(CloudNativeAWSCmd, nil); !isUsageError(err) {
+			t.Errorf("RunE() = %v, want a usage error", err)
+		}
+	})
+	if output != "" {
+		t.Errorf("the command printed %q before rejecting --region", output)
+	}
+}

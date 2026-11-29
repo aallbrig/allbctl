@@ -55,48 +55,59 @@ type PackageResult struct {
 	Manager     string
 	Count       int
 	UpdateCount int
-	Index       int
 }
 
-// PackageSummaryFuture represents an ongoing package detection operation
-type PackageSummaryFuture struct {
-	resultChan chan PackageResult
-	managers   []string
+// packageProbes are the two questions asked of a package manager. They
+// are a seam: tests answer them with fixed samples instead of running the
+// managers installed on the host.
+type packageProbes struct {
+	// list returns the manager's listing of installed packages.
+	list func(ctx context.Context, manager string) string
+	// updates returns how many of them have an update pending.
+	updates func(ctx context.Context, manager string) int
 }
 
-// startPackageSummary initiates package detection in the background and
-// returns a future that can be used to retrieve results later. Cancelling
-// ctx abandons the outstanding package manager queries.
-func startPackageSummary(ctx context.Context) *PackageSummaryFuture {
-	managers := getDetectedPackageManagers()
+// hostPackageProbes asks the package managers installed on this host.
+var hostPackageProbes = packageProbes{list: getPackages, updates: availableUpdateCount}
 
-	if len(managers) == 0 {
-		return nil
-	}
-
-	resultChan := make(chan PackageResult, len(managers))
-
-	// Launch goroutines to count packages in parallel
-	for i, m := range managers {
-		go func() {
-			resultChan <- summarizePackageManager(ctx, m, i)
-		}()
-	}
-
-	return &PackageSummaryFuture{
-		resultChan: resultChan,
-		managers:   managers,
-	}
+// gatherPackageSummary counts the packages and pending updates of every
+// given manager and returns the results in the order of managers.
+// Cancelling ctx abandons the outstanding package manager queries.
+func gatherPackageSummary(ctx context.Context, managers []string) []PackageResult {
+	return summarizePackageManagers(ctx, managers, hostPackageProbes)
 }
 
-func summarizePackageManager(ctx context.Context, manager string, idx int) PackageResult {
-	result := PackageResult{Manager: manager, Index: idx}
-	pkgs := getPackages(ctx, manager)
-	if pkgs == "" {
+// summarizePackageManagers summarizes the managers concurrently, at most
+// statusProbeWorkers at a time, in the order of managers.
+func summarizePackageManagers(ctx context.Context, managers []string, probes packageProbes) []PackageResult {
+	results := mapConcurrently(ctx, statusProbeWorkers, managers, func(ctx context.Context, manager string) PackageResult {
+		return summarizePackageManager(ctx, manager, probes)
+	})
+	for i, manager := range managers {
+		// A manager skipped after a cancellation still gets its row.
+		results[i].Manager = manager
+	}
+	return results
+}
+
+// summarizePackageManager lists a manager's packages and counts its pending
+// updates at the same time: each is a slow command (or a network look-up)
+// that does not depend on the other. The update count of a manager with no
+// packages is dropped.
+func summarizePackageManager(ctx context.Context, manager string, probes packageProbes) PackageResult {
+	result := PackageResult{Manager: manager}
+
+	var updateCount int
+	var wg sync.WaitGroup
+	wg.Go(func() { updateCount = probes.updates(ctx, manager) })
+	listing := probes.list(ctx, manager)
+	wg.Wait()
+
+	if listing == "" {
 		return result
 	}
-	result.Count = countPackages(manager, pkgs)
-	result.UpdateCount = availableUpdateCount(ctx, manager)
+	result.Count = countPackages(manager, listing)
+	result.UpdateCount = updateCount
 	return result
 }
 
@@ -115,28 +126,21 @@ func availableUpdateCount(ctx context.Context, manager string) int {
 	return count
 }
 
-// PrintResults waits for all package detection to complete and prints the results
-func (f *PackageSummaryFuture) PrintResults() {
-	if f == nil {
-		fmt.Println("  No package managers detected")
-		return
+// formatPackageSummary renders one row per manager that has packages, in
+// the order of results, each prefixed with indent: the "Packages:" block of
+// `status` and the default output of `status list-packages`.
+func formatPackageSummary(results []PackageResult, indent string) string {
+	if len(results) == 0 {
+		return indent + "No package managers detected\n"
 	}
 
-	// Collect all results
-	resultMap := make(map[string]PackageResult)
-	for range f.managers {
-		result := <-f.resultChan
-		resultMap[result.Manager] = result
-	}
-	close(f.resultChan)
-
-	// Print in original order with results
-	for _, m := range f.managers {
-		result := resultMap[m]
+	var b strings.Builder
+	for _, result := range results {
 		if result.Count > 0 {
-			fmt.Println("  " + formatPackageCount(m, result.Count, result.UpdateCount))
+			b.WriteString(indent + formatPackageCount(result.Manager, result.Count, result.UpdateCount) + "\n")
 		}
 	}
+	return b.String()
 }
 
 // formatPackageCount renders one summary row, e.g.
@@ -239,24 +243,21 @@ func listPackagesForAllManagers(ctx context.Context) {
 	}
 
 	listings := collectPackages(ctx, managers)
+	results := make([]PackageResult, len(managers))
 	totalPackages := 0
 	for i, m := range managers {
-		pkgs := listings[i]
-		if pkgs == "" {
-			continue
+		results[i] = PackageResult{Manager: m}
+		if listings[i] != "" {
+			results[i].Count = countPackages(m, listings[i])
 		}
-		count := countPackages(m, pkgs)
-		totalPackages += count
-		if detailFlag {
-			fmt.Printf("Packages installed via %s:\n", m)
-			fmt.Println(pkgs)
-			fmt.Println()
-		} else {
-			// No indentation for the direct command.
-			fmt.Println(formatPackageCount(m, count, 0))
-		}
+		totalPackages += results[i].Count
 	}
-	if !detailFlag {
+
+	if detailFlag {
+		fmt.Print(formatPackageListings(managers, listings))
+	} else {
+		// No indentation for the direct command.
+		fmt.Print(formatPackageSummary(results, ""))
 		fmt.Println("\nUse --detail flag to see the full list of all installed packages.")
 		fmt.Println("Or specify a package manager: allbctl status list-packages <manager>")
 	}
@@ -272,16 +273,21 @@ func listPackagesForAllManagers(ctx context.Context) {
 	)
 }
 
-// collectPackages queries every manager concurrently and returns the
-// listings in the order of managers.
-func collectPackages(ctx context.Context, managers []string) []string {
-	listings := make([]string, len(managers))
-	var wg sync.WaitGroup
+// formatPackageListings renders the full listing of every manager that has
+// one, for --detail.
+func formatPackageListings(managers, listings []string) string {
+	var b strings.Builder
 	for i, m := range managers {
-		wg.Go(func() {
-			listings[i] = getPackages(ctx, m)
-		})
+		if listings[i] != "" {
+			fmt.Fprintf(&b, "Packages installed via %s:\n%s\n\n", m, listings[i])
+		}
 	}
-	wg.Wait()
-	return listings
+	return b.String()
+}
+
+// collectPackages queries the managers concurrently, at most
+// statusProbeWorkers at a time, and returns the listings in the order of
+// managers.
+func collectPackages(ctx context.Context, managers []string) []string {
+	return mapConcurrently(ctx, statusProbeWorkers, managers, getPackages)
 }

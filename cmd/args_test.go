@@ -19,6 +19,8 @@ func TestEveryCommandValidatesItsArguments(t *testing.T) {
 			walk(sub)
 		}
 	}
+	// Including the `help` and `completion` commands cobra adds.
+	prepareBuiltinCommands(rootCmd)
 	walk(rootCmd)
 }
 
