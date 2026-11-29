@@ -3,7 +3,6 @@ package osagnostic
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -23,8 +22,6 @@ const genericPackageKey = "generic"
 
 // subcommandInstall is the install verb most package managers share.
 const subcommandInstall = "install"
-
-var errNoPackageManager = errors.New("no supported package manager found")
 
 // packageManager describes how to install a package non-interactively.
 type packageManager struct {
@@ -164,22 +161,46 @@ func (i InstallableCommand) installOnLinux(ctx context.Context, h host, out *byt
 		}
 	}
 
-	out.WriteString("❌ No supported package manager found for Linux\n")
-	return errNoPackageManager
+	return i.cannotInstall(h, out, "Linux", linuxPackageManagers)
+}
+
+// cannotInstall reports that none of the platform's package managers can
+// install the command, as a manual step: nothing was attempted. Either no
+// manager is on PATH, or the ones that are have no package configured.
+func (i InstallableCommand) cannotInstall(h host, out *bytes.Buffer, platform string, managers []packageManager) error {
+	names := make([]string, 0, len(managers))
+	anyPresent := false
+	for _, pm := range managers {
+		names = append(names, pm.name)
+		anyPresent = anyPresent || h.lookPath(pm.name)
+	}
+	if anyPresent {
+		return i.manualStep(out, "No package configured for "+i.CommandName,
+			fmt.Sprintf("install %s yourself: allbctl does not know its %s package", i.CommandName, platform))
+	}
+	return i.manualStep(out, "No supported package manager found for "+platform,
+		fmt.Sprintf("install %s yourself: none of %s is on PATH", i.CommandName, strings.Join(names, ", ")))
+}
+
+// manualStep reports why allbctl cannot install the command and returns
+// the model.ManualStepError that tells the user what to do instead.
+func (i InstallableCommand) manualStep(out *bytes.Buffer, reason, instruction string) error {
+	fmt.Fprintf(out, "⚠️  %s; nothing was installed. To install %s, %s\n", reason, i.CommandName, instruction)
+	return model.NewManualStep(instruction)
 }
 
 func (i InstallableCommand) installOnMacOS(ctx context.Context, h host, out *bytes.Buffer) error {
 	if i.MacOSPackage == "" {
-		out.WriteString("❌ No macOS package configured\n")
-		return fmt.Errorf("no macOS package configured for %s", i.CommandName)
+		return i.manualStep(out, "No package configured for "+i.CommandName,
+			fmt.Sprintf("install %s yourself: allbctl does not know its Homebrew package", i.CommandName))
 	}
 
 	if h.lookPath(homebrew.name) {
 		return i.installWithPackageManager(ctx, h, out, homebrew, i.MacOSPackage)
 	}
 
-	out.WriteString("❌ Homebrew not found. Please install Homebrew first: https://brew.sh/\n")
-	return errors.New("homebrew not available")
+	return i.manualStep(out, "Homebrew not found",
+		"install Homebrew (https://brew.sh/), then run: "+strings.Join(append(homebrew.install, i.MacOSPackage), " "))
 }
 
 func (i InstallableCommand) installOnWindows(ctx context.Context, h host, out *bytes.Buffer) error {
@@ -189,8 +210,7 @@ func (i InstallableCommand) installOnWindows(ctx context.Context, h host, out *b
 		}
 	}
 
-	out.WriteString("❌ No supported package manager found for Windows (winget, choco, scoop)\n")
-	return errNoPackageManager
+	return i.cannotInstall(h, out, "Windows", windowsPackageManagers)
 }
 
 func (i InstallableCommand) installWithPackageManager(
@@ -199,8 +219,7 @@ func (i InstallableCommand) installWithPackageManager(
 	argv, err := h.privileged(ctx, append(append([]string{}, pm.install...), packageName))
 	if err != nil {
 		instruction, _ := model.ManualInstruction(err)
-		fmt.Fprintf(out, "⚠️  Needs root privileges; nothing was installed. To install %s, %s\n", i.CommandName, instruction)
-		return err
+		return i.manualStep(out, "Needs root privileges", instruction)
 	}
 	fmt.Fprintf(out, "Using: %s\n", strings.Join(argv, " "))
 
