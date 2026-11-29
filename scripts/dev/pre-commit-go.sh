@@ -20,9 +20,10 @@ if [ -n "$unformatted" ]; then
   exit 1
 fi
 
-# Lint each affected package once.
+# Lint each affected package once. Parallel runners are allowed so commits
+# from several worktrees at the same time do not fail on the linter lock.
 pkgs=$(printf '%s\n' "${staged[@]}" | xargs -n1 dirname | sort -u | sed 's|^|./|')
 # shellcheck disable=SC2086 # intentional word splitting: one arg per package dir
-golangci-lint run $pkgs
+golangci-lint run --allow-parallel-runners $pkgs
 go mod tidy -diff
 echo "PASS — Go format, lint and go.mod tidy"

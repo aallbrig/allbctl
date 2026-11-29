@@ -16,14 +16,15 @@ command -v jq >/dev/null 2>&1 || exit 0
 file=$(jq -r '.tool_input.file_path // empty' 2>/dev/null) || exit 0
 [ -n "$file" ] && [ -f "$file" ] || exit 0
 
-root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+# Work from the checkout that owns the file. That is usually the project
+# directory, but an agent in a git worktree edits files in a different
+# checkout, and Go tooling must run inside that one.
+root=$(git -C "$(dirname "$file")" rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$root" || exit 0
 
-# Path relative to the repo root; ignore files outside the repo.
 case "$file" in
   "$root"/*) rel="${file#"$root"/}" ;;
-  /*) exit 0 ;;
-  *) rel="$file" ;;
+  *) exit 0 ;;
 esac
 
 have() { command -v "$1" >/dev/null 2>&1; }
