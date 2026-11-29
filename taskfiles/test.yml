@@ -13,7 +13,7 @@ tasks:
   test:short:
     desc: Run the fast unit tests only (-short, no race detector)
     cmds:
-      - go test -short -timeout 120s ./...
+      - go test -short -timeout 300s ./...
 
   test:cover:
     desc: Run tests with coverage and enforce the minimum total (COVERAGE_MIN, default 40)

@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel"
 
 	"github.com/aallbrig/allbctl/pkg/cache"
+	"github.com/aallbrig/allbctl/pkg/fsscan"
 	"github.com/aallbrig/allbctl/pkg/languages"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
@@ -325,29 +326,20 @@ func printProjectsInline(limit int) bool {
 	return true
 }
 
-// findGitRepos recursively finds all git repositories in the given directory
+// gitRepoSearchBudget caps how long repository discovery may take.
+const gitRepoSearchBudget = 10 * time.Second
+
+// findGitRepos finds git repositories under rootDir. The search is bounded
+// (see fsscan.FindGitRepos): it does not descend into repositories and
+// stops at a depth and time limit rather than crawling the whole tree.
 func findGitRepos(rootDir string) []string {
-	var repos []string
+	ctx, cancel := context.WithTimeout(context.Background(), gitRepoSearchBudget)
+	defer cancel()
 
-	err := filepath.WalkDir(rootDir, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-
-		// Check if this directory is a git repo
-		if d.IsDir() && d.Name() == ".git" {
-			repoPath := filepath.Dir(path)
-			repos = append(repos, repoPath)
-			return filepath.SkipDir
-		}
-
-		return nil
-	})
-
-	if err != nil {
+	repos, _ := fsscan.FindGitRepos(ctx, rootDir, fsscan.Options{})
+	if repos == nil {
 		return []string{}
 	}
-
 	return repos
 }
 

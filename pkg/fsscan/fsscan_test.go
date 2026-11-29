@@ -118,3 +118,69 @@ func TestFindByExtensionIsDeterministic(t *testing.T) {
 		t.Errorf(".db = %v, want lexical order %v", got, want)
 	}
 }
+
+func mkdir(t *testing.T, root, rel string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(rel)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFindGitReposFindsTopLevelAndGroupedRepos(t *testing.T) {
+	root := t.TempDir()
+	mkdir(t, root, "alpha/.git")
+	mkdir(t, root, "group/beta/.git")
+	mkdir(t, root, "not-a-repo/docs")
+
+	repos, complete := fsscan.FindGitRepos(context.Background(), root, fsscan.Options{})
+
+	want := []string{filepath.Join(root, "alpha"), filepath.Join(root, "group", "beta")}
+	if !complete {
+		t.Error("search of a small tree should be complete")
+	}
+	if len(repos) != len(want) || repos[0] != want[0] || repos[1] != want[1] {
+		t.Errorf("repos = %v, want %v", repos, want)
+	}
+}
+
+func TestFindGitReposDoesNotDescendIntoARepository(t *testing.T) {
+	root := t.TempDir()
+	mkdir(t, root, "app/.git")
+	mkdir(t, root, "app/third_party/sub/.git")    // submodule-style nested repo
+	mkdir(t, root, "app/.worktrees/feature/.git") // nested checkout
+	mkdir(t, root, "app/node_modules/dep/.git")
+
+	repos, _ := fsscan.FindGitRepos(context.Background(), root, fsscan.Options{})
+
+	if len(repos) != 1 || repos[0] != filepath.Join(root, "app") {
+		t.Errorf("repos = %v, want only the outer repository", repos)
+	}
+}
+
+func TestFindGitReposTreatsGitFileAsRepository(t *testing.T) {
+	// Linked worktrees and submodules have a .git *file* pointing elsewhere.
+	root := t.TempDir()
+	touch(t, root, "linked/.git")
+
+	repos, _ := fsscan.FindGitRepos(context.Background(), root, fsscan.Options{})
+
+	if len(repos) != 1 || repos[0] != filepath.Join(root, "linked") {
+		t.Errorf("repos = %v, want the linked checkout", repos)
+	}
+}
+
+func TestFindGitReposHonorsMaxDepthAndContext(t *testing.T) {
+	root := t.TempDir()
+	mkdir(t, root, "a/b/c/deep/.git")
+
+	if repos, _ := fsscan.FindGitRepos(context.Background(), root, fsscan.Options{MaxDepth: 2}); len(repos) != 0 {
+		t.Errorf("repos = %v, want none within depth 2", repos)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	repos, complete := fsscan.FindGitRepos(ctx, root, fsscan.Options{})
+	if complete || len(repos) != 0 {
+		t.Errorf("cancelled search returned %v (complete=%v)", repos, complete)
+	}
+}

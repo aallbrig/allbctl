@@ -9,6 +9,7 @@ package fsscan
 import (
 	"context"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -114,4 +115,68 @@ func matchExtension(name string, exts []string) (string, bool) {
 
 func depth(path string) int {
 	return strings.Count(filepath.Clean(path), string(filepath.Separator))
+}
+
+// gitRepoSkipDirs are pruned while looking for repositories. The list is
+// short on purpose: the search never descends into a repository, so build
+// output inside projects is not visited anyway.
+var gitRepoSkipDirs = map[string]struct{}{
+	"node_modules": {}, ".cache": {}, ".venv": {}, "venv": {}, "__pycache__": {},
+}
+
+// FindGitRepos returns the root directories of git repositories under root,
+// in lexical order.
+//
+// A directory counts as a repository when it contains a ".git" entry (a
+// directory, or a file as used by worktrees and submodules). The search does
+// not descend into a repository once found: submodules and linked worktrees
+// are part of their parent project, and skipping repository contents is what
+// keeps the walk fast on large source trees.
+//
+// Like FindByExtension it is bounded by depth and by ctx, never fails, and
+// reports whether the search was complete.
+func FindGitRepos(ctx context.Context, root string, opts Options) ([]string, bool) {
+	maxDepth := opts.MaxDepth
+	if maxDepth <= 0 {
+		maxDepth = DefaultMaxDepth
+	}
+	skip := opts.SkipDirs
+	if skip == nil {
+		skip = gitRepoSkipDirs
+	}
+
+	var repos []string
+	complete := true
+	rootDepth := depth(root)
+
+	walkErr := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			complete = false
+			return filepath.SkipAll
+		}
+		if err != nil {
+			if entry != nil && entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !entry.IsDir() {
+			return nil
+		}
+		if isGitRepo(path) {
+			repos = append(repos, path)
+			return filepath.SkipDir
+		}
+		return visitDir(path, entry.Name(), root, rootDepth, maxDepth, skip)
+	})
+	if walkErr != nil {
+		complete = false
+	}
+
+	return repos, complete
+}
+
+func isGitRepo(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
+	return err == nil
 }
