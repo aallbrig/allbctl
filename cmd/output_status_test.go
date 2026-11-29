@@ -164,8 +164,9 @@ func deref(value *int64) any {
 func TestStatusSectionsData(t *testing.T) {
 	summary := systemSummary{
 		User: "dev", Hostname: "dev-laptop", OS: "ubuntu 24.04", Platform: "ubuntu", PlatformVersion: "24.04",
-		Shell: "/bin/bash", Terminal: statusUnknown, Memory: "32.0 GiB", MemoryBytes: 32 << 30, Hardware: "dev-laptop ubuntu",
+		Shell: "/bin/bash", Terminal: statusUnknown, Memory: "32.0 GiB", MemoryBytes: 32 << 30,
 	}
+	hardware := hardwareInfo{Vendor: "Dell Inc.", Model: "XPS 13 9310"}
 	cpu := CPUDetails{
 		ModelName: "Example CPU 9000", Architecture: "amd64", BaseClock: "3.20 GHz",
 		PhysicalCores: 8, LogicalCores: 16, ThreadsPerCore: 2, Sockets: 1, CoresPerSocket: 8,
@@ -180,7 +181,7 @@ func TestStatusSectionsData(t *testing.T) {
 	browsers := []BrowserInfo{{Name: "Firefox", Version: "133.0"}, {Name: "Chromium", Version: browserVersionInstalled}}
 
 	data := output.StatusData{
-		System:   systemData(summary),
+		System:   systemData(summary, hardware),
 		Memory:   memoryData(summary),
 		CPU:      cpuData(cpu),
 		GPUs:     gpusData(gpus),
@@ -228,7 +229,7 @@ func TestStatusDataOfAHostWithNothing(t *testing.T) {
 	}
 
 	data := output.StatusData{
-		System:      systemData(systemSummary{Hostname: statusUnknown, OS: statusUnknown, Shell: statusUnknown}),
+		System:      systemData(systemSummary{Hostname: statusUnknown, OS: statusUnknown, Shell: statusUnknown}, hardwareInfo{}),
 		CPU:         uniform,
 		GPUs:        gpusData(nil),
 		Disks:       disksData(nil),
@@ -292,7 +293,7 @@ func TestSchemaOutput(t *testing.T) {
 	}
 }
 
-func TestPendingDetailViewRejectsJSON(t *testing.T) {
+func TestLocalDetailViewRejectsJSON(t *testing.T) {
 	t.Cleanup(func() { outputFlag = outputText })
 
 	outputFlag = outputJSON
@@ -306,14 +307,6 @@ func TestPendingDetailViewRejectsJSON(t *testing.T) {
 			t.Errorf("%s --output json: err = %v, want a usage error", cmd, runErr)
 		}
 	}
-
-	outputFlag = outputText
-	printed := captureOutput(func() {
-		if err := CloudNativeGCPCmd.RunE(CloudNativeGCPCmd, nil); err != nil {
-			t.Errorf("text output failed: %v", err)
-		}
-	})
-	assertText(t, printed, "GCP detailed view: implementation todo\n")
 }
 
 func TestListingFailedError(t *testing.T) {

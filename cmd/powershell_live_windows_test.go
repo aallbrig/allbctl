@@ -101,3 +101,38 @@ func Test_Live_WindowsGPUInfo_NeverReportsTheCappedFigure(t *testing.T) {
 		}
 	}
 }
+
+func Test_Live_Win32ComputerSystem_NamesTheMachine(t *testing.T) {
+	requireHostProbes(t)
+
+	out, ok := cimInstancesJSON(t.Context(), computerSystemClass, computerSystemManufacturer, computerSystemModel)
+	if !ok {
+		explainPowerShellFailure(t, cimQueryScript(computerSystemClass, computerSystemManufacturer, computerSystemModel))
+		t.Fatal("PowerShell rejected the Win32_ComputerSystem query")
+	}
+	systems, err := decodePowerShellJSON[windowsComputerSystem](out)
+	if err != nil {
+		t.Fatalf("Win32_ComputerSystem output does not decode: %v\n%s", err, out)
+	}
+	if len(systems) != 1 {
+		t.Fatalf("got %d computer systems, want exactly one:\n%s", len(systems), out)
+	}
+
+	// Every Windows host, virtual ones included, names a manufacturer or a
+	// model, even if only with a firmware placeholder.
+	if systems[0].Manufacturer == "" && systems[0].Model == "" {
+		t.Errorf("Win32_ComputerSystem names neither a manufacturer nor a model:\n%s", out)
+	}
+	t.Logf("hardware: %s", parseWindowsComputerSystem(out).label())
+}
+
+func Test_Live_GatherHardware_OnWindows(t *testing.T) {
+	requireHostProbes(t)
+
+	// Whatever the machine reports, the label is never empty and never the
+	// raw JSON.
+	label := gatherHardware(t.Context()).label()
+	if label == "" || label[0] == '{' || label[0] == '[' {
+		t.Errorf("hardware label = %q", label)
+	}
+}

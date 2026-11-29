@@ -1,8 +1,47 @@
 # -*- mode: ruby -*-
 # vi: set ft=ruby :
 
+# Installs allbctl in a Linux guest.
+#
+# The guest gets the binary that `task build-all` cross-compiles for its own
+# architecture: allbctl_linux_amd64 or allbctl_linux_arm64 in the repository
+# root, which is synced to /vagrant. bin/allbctl is NOT used: `task build`
+# builds it for the host, so on a macOS or Windows host it is not a Linux
+# binary and cannot run in the guest.
+#
+# A missing or unusable artifact fails the provisioning instead of leaving a
+# guest without allbctl.
+INSTALL_LINUX_ALLBCTL = <<-'SHELL'.strip
+      case "$(uname -m)" in
+        x86_64|amd64)  allbctl_arch=amd64 ;;
+        aarch64|arm64) allbctl_arch=arm64 ;;
+        *)
+          echo "ERROR: no allbctl build for this guest's architecture ($(uname -m))." >&2
+          echo "  'task build-all' builds linux/amd64 and linux/arm64." >&2
+          exit 1
+          ;;
+      esac
+      allbctl_artifact="/vagrant/allbctl_linux_${allbctl_arch}"
+
+      if [ ! -f "$allbctl_artifact" ]; then
+        echo "ERROR: $allbctl_artifact not found." >&2
+        echo "  It is the Linux build of allbctl for this guest: allbctl_linux_${allbctl_arch} in the repository root." >&2
+        echo "  On the host, run 'task build-all', then provision this machine again with 'vagrant provision'." >&2
+        exit 1
+      fi
+
+      install -m 0755 "$allbctl_artifact" /usr/local/bin/allbctl
+      if ! /usr/local/bin/allbctl version; then
+        echo "ERROR: $allbctl_artifact does not run in this guest." >&2
+        echo "  Rebuild it on the host with 'task build-all'." >&2
+        exit 1
+      fi
+      echo "✓ Installed $allbctl_artifact as /usr/local/bin/allbctl"
+SHELL
+
 Vagrant.configure("2") do |config|
-  # Ubuntu 24.04 LTS Development Environment
+  # Ubuntu LTS Development Environment
+  # Prerequisites: run `task build-all` first to produce allbctl_linux_<arch>
   config.vm.define "ubuntu" do |ubuntu|
     ubuntu.vm.box = "ubuntu/jammy64"  # Ubuntu 22.04 LTS (noble64 not available yet)
     ubuntu.vm.hostname = "allbctl-ubuntu-test"
@@ -17,6 +56,7 @@ Vagrant.configure("2") do |config|
     ubuntu.vm.synced_folder ".", "/vagrant"
     
     ubuntu.vm.provision "shell", inline: <<-SHELL
+      set -e
       echo "Setting up Ubuntu test environment for allbctl..."
       
       # Update package lists
@@ -25,15 +65,7 @@ Vagrant.configure("2") do |config|
       # Install basic dependencies
       apt-get install -y git curl
       
-      # Copy allbctl binary
-      if [ -f /vagrant/bin/allbctl ]; then
-        cp /vagrant/bin/allbctl /usr/local/bin/
-        chmod +x /usr/local/bin/allbctl
-        echo "✓ Copied allbctl binary to /usr/local/bin/"
-      else
-        echo "⚠ Warning: allbctl binary not found at /vagrant/bin/allbctl"
-        echo "  Build with 'task build' before running vagrant up"
-      fi
+      #{INSTALL_LINUX_ALLBCTL}
       
       echo ""
       echo "========================================"
@@ -50,6 +82,7 @@ Vagrant.configure("2") do |config|
   end
 
   # Arch Linux Development Environment
+  # Prerequisites: run `task build-all` first to produce allbctl_linux_<arch>
   config.vm.define "arch" do |arch|
     arch.vm.box = "archlinux/archlinux"
     arch.vm.hostname = "allbctl-arch-test"
@@ -64,6 +97,7 @@ Vagrant.configure("2") do |config|
     arch.vm.synced_folder ".", "/vagrant"
     
     arch.vm.provision "shell", inline: <<-SHELL
+      set -e
       echo "Setting up Arch Linux test environment for allbctl..."
       
       # Update system
@@ -72,15 +106,7 @@ Vagrant.configure("2") do |config|
       # Install basic dependencies
       pacman -S --noconfirm --needed git curl
       
-      # Copy allbctl binary
-      if [ -f /vagrant/bin/allbctl ]; then
-        cp /vagrant/bin/allbctl /usr/local/bin/
-        chmod +x /usr/local/bin/allbctl
-        echo "✓ Copied allbctl binary to /usr/local/bin/"
-      else
-        echo "⚠ Warning: allbctl binary not found at /vagrant/bin/allbctl"
-        echo "  Build with 'task build' before running vagrant up"
-      fi
+      #{INSTALL_LINUX_ALLBCTL}
       
       echo ""
       echo "========================================"

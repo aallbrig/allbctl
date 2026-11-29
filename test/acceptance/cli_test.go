@@ -702,3 +702,87 @@ func TestCompletionScriptsGenerate(t *testing.T) {
 		})
 	}
 }
+
+// TestRefreshBypassesTheUpdateCache drives the update cache end to end with
+// a fake npm: the outdated count is asked for once, served from the cache
+// directory on the next run, and asked for again with --refresh.
+func TestRefreshBypassesTheUpdateCache(t *testing.T) {
+	home := throwawayHome(t)
+	logFile := filepath.Join(home, "fake-tools.log")
+	env := []string{
+		"PATH=" + fakeTools(t, "npm"),
+		fakeToolLogEnv + "=" + logFile,
+	}
+	outdatedChecks := func() int {
+		t.Helper()
+		logged, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Fatalf("the fake npm was not run: %v", err)
+		}
+		return strings.Count(string(logged), "npm outdated ")
+	}
+	report := func(args ...string) {
+		t.Helper()
+		res := runIn(t, home, env, append([]string{"status", "list-packages", "npm", "--output", "json"}, args...)...)
+		if res.exitCode != 0 {
+			t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.combined())
+		}
+		if !strings.Contains(res.stdout, `"updatesAvailable": 1`) {
+			t.Errorf("the document does not report the one outdated package:\n%s", res.stdout)
+		}
+	}
+
+	report()
+	if got := outdatedChecks(); got != 1 {
+		t.Fatalf("first run asked npm for outdated packages %d times, want once", got)
+	}
+
+	cacheDir := filepath.Join(home, ".cache", "allbctl", "updates")
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("no cached answer under $XDG_CACHE_HOME (%s): %v", cacheDir, err)
+	}
+
+	report()
+	if got := outdatedChecks(); got != 1 {
+		t.Errorf("second run asked npm again (%d checks so far); want the cached answer", got)
+	}
+
+	report("--refresh")
+	if got := outdatedChecks(); got != 2 {
+		t.Errorf("--refresh left npm asked %d times, want 2", got)
+	}
+}
+
+// TestCorruptUpdateCacheIsIgnored: a damaged cache file costs one fresh
+// check, never the command.
+func TestCorruptUpdateCacheIsIgnored(t *testing.T) {
+	home := throwawayHome(t)
+	env := []string{
+		"PATH=" + fakeTools(t, "npm"),
+		fakeToolLogEnv + "=" + filepath.Join(home, "fake-tools.log"),
+	}
+	args := []string{"status", "list-packages", "npm", "--output", "json"}
+
+	if res := runIn(t, home, env, args...); res.exitCode != 0 {
+		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.combined())
+	}
+	cacheDir := filepath.Join(home, ".cache", "allbctl", "updates")
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("no cached answer under %s: %v", cacheDir, err)
+	}
+	for _, entry := range entries {
+		if err := os.WriteFile(filepath.Join(cacheDir, entry.Name()), []byte("{not json"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res := runIn(t, home, env, args...)
+	if res.exitCode != 0 || res.stderr != "" {
+		t.Fatalf("with a corrupt cache: exit code = %d, stderr = %q; want 0 and nothing", res.exitCode, res.stderr)
+	}
+	if !strings.Contains(res.stdout, `"updatesAvailable": 1`) {
+		t.Errorf("the document does not report the one outdated package:\n%s", res.stdout)
+	}
+}

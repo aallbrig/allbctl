@@ -5,7 +5,9 @@ package cache
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -14,8 +16,7 @@ import (
 // Cache contents describe the user's own repositories, so the cache is
 // private to the user (and, for directories, their group).
 const (
-	dirPermission  os.FileMode = 0o750
-	filePermission os.FileMode = 0o600
+	dirPermission os.FileMode = 0o750
 )
 
 // FileCache provides a file-based cache using os.UserCacheDir for OS-agnostic storage.
@@ -31,12 +32,33 @@ type Entry struct {
 	Data    json.RawMessage `json:"data"`
 }
 
-// NewFileCache creates a new file cache in the given subdirectory under os.UserCacheDir.
-// For example, NewFileCache("allbctl", "languages") uses ~/.cache/allbctl/languages/ on Linux.
-func NewFileCache(subDirs ...string) (*FileCache, error) {
+// xdgCacheHomeEnv overrides the cache location on every operating system.
+const xdgCacheHomeEnv = "XDG_CACHE_HOME"
+
+// UserDir returns the directory the user's caches live in: $XDG_CACHE_HOME
+// when it names an absolute path, on every operating system, and otherwise
+// os.UserCacheDir (~/.cache, ~/Library/Caches, %LocalAppData%).
+func UserDir() (string, error) {
+	if dir := os.Getenv(xdgCacheHomeEnv); filepath.IsAbs(dir) {
+		return filepath.Clean(dir), nil
+	}
 	base, err := os.UserCacheDir()
 	if err != nil {
-		return nil, fmt.Errorf("cannot determine cache directory: %w", err)
+		return "", fmt.Errorf("cannot determine cache directory: %w", err)
+	}
+	if !filepath.IsAbs(base) {
+		// os.UserCacheDir passes a relative $XDG_CACHE_HOME through.
+		return "", fmt.Errorf("cache directory %q is not an absolute path", base)
+	}
+	return base, nil
+}
+
+// NewFileCache creates a new file cache in the given subdirectory under UserDir.
+// For example, NewFileCache("allbctl", "languages") uses ~/.cache/allbctl/languages/ on Linux.
+func NewFileCache(subDirs ...string) (*FileCache, error) {
+	base, err := UserDir()
+	if err != nil {
+		return nil, err
 	}
 
 	parts := append([]string{base}, subDirs...)
@@ -95,7 +117,48 @@ func (c *FileCache) Set(key, version string, data any) error {
 		return fmt.Errorf("cannot marshal cache entry: %w", err)
 	}
 
-	return os.WriteFile(c.pathFor(key), entryData, filePermission)
+	return writeFileAtomically(c.pathFor(key), entryData)
+}
+
+// Delete removes the entry for key. Deleting an entry that does not exist
+// is not an error.
+func (c *FileCache) Delete(key string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if err := os.Remove(c.pathFor(key)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("cannot remove cache entry: %w", err)
+	}
+	return nil
+}
+
+// writeFileAtomically replaces path with data in one step: the data is
+// written to a temporary file next to it, which is then renamed over it.
+// Another allbctl running at the same time therefore reads either the old
+// entry or the new one, never half of one. os.CreateTemp creates the file
+// readable by its owner only.
+func writeFileAtomically(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("cannot create temporary cache file: %w", err)
+	}
+
+	_, writeErr := tmp.Write(data)
+	if err := errors.Join(writeErr, tmp.Close()); err != nil {
+		return errors.Join(fmt.Errorf("cannot write cache entry: %w", err), removeIfPresent(tmp.Name()))
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return errors.Join(fmt.Errorf("cannot replace cache entry: %w", err), removeIfPresent(tmp.Name()))
+	}
+	return nil
+}
+
+// removeIfPresent removes a leftover temporary file.
+func removeIfPresent(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // pathFor returns the cache file path for a given key. The file name is a

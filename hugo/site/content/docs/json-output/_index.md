@@ -80,8 +80,16 @@ Every document has the same six top-level fields:
 likewise for `runtimes`, `databases`, `network`, `packages`, `cloudNative`
 and `projects`.
 
-`status cloud-native gcp`, `azure` and `kubernetes` have no detail view yet,
-so they have no document either: `--output json` is a usage error there.
+`data.system` of a `Status` document identifies the machine. `hardware` is
+the one-line description the text output prints
+(`"Apple MacBook Pro (Mac15,9)"`); `hardwareVendor`, `hardwareModel` and
+`hardwareModelId` are its parts, each `null` when the machine does not say
+(`hardwareModelId` only exists where the manufacturer's identifier differs
+from the model name: Macs and Lenovo machines).
+
+`status cloud-native gcp`, `azure` and `kubernetes` print a summary of the
+local CLI configuration as text only. They have no document yet:
+`--output json` is a usage error there.
 
 ## Conventions
 
@@ -163,6 +171,9 @@ allbctl status projects --dirty -o json | jq -r '.data.repositories[].path'
 
 # Package managers with updates waiting
 allbctl status list-packages -o json | jq -r '.data.managers[] | select(.updatesAvailable > 0) | "\(.name): \(.updatesAvailable)"'
+
+# Which machine is this?
+allbctl status -o json | jq -r '.data.system | "\(.hardwareVendor) \(.hardwareModel)"'
 
 # Disks more than 90% full, from the full report
 allbctl status -o json | jq -r '.data.disks[] | select(.usedPercent > 90) | .mountpoint'

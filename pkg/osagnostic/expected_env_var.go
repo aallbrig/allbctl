@@ -12,7 +12,7 @@ import (
 
 // ErrEnvVarMissing is returned by ExpectedEnvVar.Validate when the variable
 // is not set.
-var ErrEnvVarMissing = errors.New("envvar does not exist")
+var ErrEnvVarMissing = errors.New("is not set")
 
 // EnvVarInstall is called to set up a missing environment variable.
 type EnvVarInstall func() error

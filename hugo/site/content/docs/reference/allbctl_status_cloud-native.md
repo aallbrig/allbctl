@@ -38,12 +38,13 @@ allbctl status cloud-native [flags]
       --config string      config file (default is $HOME/.allbctl.yaml)
       --debug              Enable debug telemetry (structured logs, traces, and metrics to stderr)
   -o, --output text|json   Output format: text|json. json prints one JSON document (see 'allbctl schema') (default text)
+      --refresh            Ignore the cached update checks (outdated package counts, newest upstream versions) and ask again
 ```
 
 ### SEE ALSO
 
 * [allbctl status](allbctl_status.md)	 - Display system information (like neofetch)
 * [allbctl status cloud-native aws](allbctl_status_cloud-native_aws.md)	 - Display detailed AWS resource information
-* [allbctl status cloud-native azure](allbctl_status_cloud-native_azure.md)	 - Display detailed Azure resource information
-* [allbctl status cloud-native gcp](allbctl_status_cloud-native_gcp.md)	 - Display detailed GCP resource information
-* [allbctl status cloud-native kubernetes](allbctl_status_cloud-native_kubernetes.md)	 - Display detailed Kubernetes resource information
+* [allbctl status cloud-native azure](allbctl_status_cloud-native_azure.md)	 - Display the local Azure CLI configuration
+* [allbctl status cloud-native gcp](allbctl_status_cloud-native_gcp.md)	 - Display the local gcloud configuration
+* [allbctl status cloud-native kubernetes](allbctl_status_cloud-native_kubernetes.md)	 - Display the local kubectl configuration

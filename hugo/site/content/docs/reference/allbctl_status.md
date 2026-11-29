@@ -16,6 +16,7 @@ allbctl status [flags]
 ```
   -h, --help               help for status
   -o, --output text|json   Output format: text|json. json prints one JSON document (see 'allbctl schema') (default text)
+      --refresh            Ignore the cached update checks (outdated package counts, newest upstream versions) and ask again
 ```
 
 ### Options inherited from parent commands

@@ -15,7 +15,10 @@
       "platformVersion": null,
       "shell": null,
       "terminal": null,
-      "hardware": null
+      "hardware": null,
+      "hardwareVendor": null,
+      "hardwareModel": null,
+      "hardwareModelId": null
     },
     "cpu": {
       "model": null,

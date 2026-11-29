@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aallbrig/allbctl/pkg/telemetry"
@@ -21,28 +20,41 @@ type UpdateInfo struct {
 	IsLTS     bool
 }
 
-const (
-	// versionCheckTimeout bounds one "what is the latest release" lookup.
-	// The answer only decorates a version number, so it must never make a
-	// command noticeably slower.
-	versionCheckTimeout = 3 * time.Second
+// versionCheckTimeout bounds one "what is the latest release" lookup. The
+// answer only decorates a version number, so it must never make a command
+// noticeably slower.
+const versionCheckTimeout = 3 * time.Second
 
-	nodeReleasesURL    = "https://nodejs.org/dist/index.json"
-	pythonReleasesURL  = "https://endoflife.date/api/python.json"
-	rubyReleasesURL    = "https://endoflife.date/api/ruby.json"
-	goReleasesURL      = "https://go.dev/dl/?mode=json"
-	githubLatestURLFmt = "https://api.github.com/repos/%s/releases/latest"
+// releaseFeedURLs are the addresses the newest releases are read from.
+type releaseFeedURLs struct {
+	Node   string
+	Python string
+	Ruby   string
+	Go     string
+	// Pip is the PyPI project document. pip publishes no GitHub releases
+	// (only tags), so api.github.com/repos/pypa/pip/releases/latest is a 404.
+	Pip string
+	// GitHubLatestFmt takes an "owner/repo".
+	GitHubLatestFmt string
+}
 
-	toolCopilot = "copilot"
-)
+// publicReleaseFeeds are the real feeds.
+func publicReleaseFeeds() releaseFeedURLs {
+	return releaseFeedURLs{
+		Node:            "https://nodejs.org/dist/index.json",
+		Python:          "https://endoflife.date/api/python.json",
+		Ruby:            "https://endoflife.date/api/ruby.json",
+		Go:              "https://go.dev/dl/?mode=json",
+		Pip:             "https://pypi.org/pypi/pip/json",
+		GitHubLatestFmt: "https://api.github.com/repos/%s/releases/latest",
+	}
+}
+
+// releaseFeeds is where this process looks releases up. Tests point it at a
+// local server.
+var releaseFeeds = publicReleaseFeeds()
 
 var versionCheckClient = &http.Client{Timeout: versionCheckTimeout}
-
-// Version comparison and update checking cache
-var (
-	versionCacheMu sync.Mutex
-	versionCache   = make(map[string]*UpdateInfo)
-)
 
 // latestVersionFunc reports the newest release of a tool and whether that
 // release is a long-term-support one.
@@ -50,7 +62,8 @@ type latestVersionFunc func(ctx context.Context) (latest string, isLTS bool, err
 
 // latestVersionSources maps a lower-cased tool name to where its newest
 // release is published. Tools without an entry are looked up as a GitHub
-// "owner/repo".
+// "owner/repo" when their name is one; any other tool (GitHub Copilot CLI,
+// which updates itself, for one) has no release feed and is never looked up.
 var latestVersionSources = map[string]latestVersionFunc{
 	"node.js": latestNodeLTS,
 	"node":    latestNodeLTS,
@@ -58,60 +71,52 @@ var latestVersionSources = map[string]latestVersionFunc{
 	"go":      latestGo,
 	"ruby":    latestRuby,
 	mgrNpm:    githubLatestRelease("npm/cli"),
-	mgrPip:    githubLatestRelease("pypa/pip"),
+	mgrPip:    latestPip,
 	mgrOllama: githubLatestRelease("ollama/ollama"),
-	// GitHub Copilot CLI updates itself.
-	toolCopilot: noLatestVersion,
 }
 
-// checkVersionUpdate checks if a newer version is available for a tool
+// checkVersionUpdate checks if a newer version is available for a tool.
+// The newest upstream release comes from the update cache when it holds a
+// fresh one (see cachedLatestRelease).
 func checkVersionUpdate(ctx context.Context, name, current string) *UpdateInfo {
-	key := strings.ToLower(name)
-	cacheKey := key + ":" + current
-
-	versionCacheMu.Lock()
-	cached, ok := versionCache[cacheKey]
-	versionCacheMu.Unlock()
-	if ok {
-		return cached
-	}
-
-	update, err := lookupVersionUpdate(ctx, key, current)
+	update, err := lookupVersionUpdate(ctx, strings.ToLower(name), current)
 	if err != nil {
 		// Offline, rate-limited or an unexpected payload: show the current
 		// version without an update hint rather than fail the command.
 		telemetry.Logger.DebugContext(ctx, "version-check.failed", "tool", name, "error", err.Error())
 		return nil
 	}
-	if update != nil {
-		versionCacheMu.Lock()
-		versionCache[cacheKey] = update
-		versionCacheMu.Unlock()
-	}
 	return update
 }
 
-// lookupVersionUpdate resolves the update for a lower-cased tool name
-// without consulting the cache. A nil result means "up to date or unknown".
+// latestVersionSource returns where the newest release of a lower-cased
+// tool name is published, or nil when there is nowhere to look.
+func latestVersionSource(key string) latestVersionFunc {
+	if source, ok := latestVersionSources[key]; ok {
+		return source
+	}
+	if githubRepoRe.MatchString(key) {
+		return githubLatestRelease(key)
+	}
+	return nil
+}
+
+// lookupVersionUpdate resolves the update for a lower-cased tool name. A
+// nil result means "up to date or unknown".
 func lookupVersionUpdate(ctx context.Context, key, current string) (*UpdateInfo, error) {
 	if key == "java" {
 		return checkJavaUpdate(current), nil
 	}
 
-	source, ok := latestVersionSources[key]
-	if !ok {
-		if !githubRepoRe.MatchString(key) {
-			// Not a known tool and not an "owner/repo": nowhere to look.
-			return nil, nil
-		}
-		source = githubLatestRelease(key)
+	source := latestVersionSource(key)
+	if source == nil {
+		return nil, nil
 	}
-
-	latest, isLTS, err := source(ctx)
+	latest, err := cachedLatestRelease(ctx, key, source)
 	if err != nil {
 		return nil, err
 	}
-	return newerVersion(current, latest, isLTS), nil
+	return newerVersion(current, latest.Version, latest.LTS), nil
 }
 
 // newerVersion returns an UpdateInfo when latest is newer than current.
@@ -150,10 +155,6 @@ func fetchJSON(ctx context.Context, url string, target any) (err error) {
 	return nil
 }
 
-func noLatestVersion(context.Context) (string, bool, error) {
-	return "", false, nil
-}
-
 // nodeRelease is one entry of nodejs.org's release index. LTS is false for
 // current releases and the codename string for LTS ones.
 type nodeRelease struct {
@@ -163,7 +164,7 @@ type nodeRelease struct {
 
 func latestNodeLTS(ctx context.Context) (string, bool, error) {
 	var releases []nodeRelease
-	if err := fetchJSON(ctx, nodeReleasesURL, &releases); err != nil {
+	if err := fetchJSON(ctx, releaseFeeds.Node, &releases); err != nil {
 		return "", false, err
 	}
 	return pickNodeLTS(releases), true, nil
@@ -190,7 +191,7 @@ type endOfLifeCycle struct {
 
 func latestPython(ctx context.Context) (string, bool, error) {
 	var cycles []endOfLifeCycle
-	if err := fetchJSON(ctx, pythonReleasesURL, &cycles); err != nil {
+	if err := fetchJSON(ctx, releaseFeeds.Python, &cycles); err != nil {
 		return "", false, err
 	}
 	latest, isLTS := pickLatestCycle(cycles)
@@ -199,7 +200,7 @@ func latestPython(ctx context.Context) (string, bool, error) {
 
 func latestRuby(ctx context.Context) (string, bool, error) {
 	var cycles []endOfLifeCycle
-	if err := fetchJSON(ctx, rubyReleasesURL, &cycles); err != nil {
+	if err := fetchJSON(ctx, releaseFeeds.Ruby, &cycles); err != nil {
 		return "", false, err
 	}
 	latest, _ := pickLatestCycle(cycles)
@@ -224,7 +225,7 @@ type goRelease struct {
 
 func latestGo(ctx context.Context) (string, bool, error) {
 	var releases []goRelease
-	if err := fetchJSON(ctx, goReleasesURL, &releases); err != nil {
+	if err := fetchJSON(ctx, releaseFeeds.Go, &releases); err != nil {
 		return "", false, err
 	}
 	return pickStableGo(releases), false, nil
@@ -238,6 +239,32 @@ func pickStableGo(releases []goRelease) string {
 		}
 	}
 	return ""
+}
+
+// pypiProject is the part of a PyPI project document that names its newest
+// release. PyPI leaves pre-releases out of info.version.
+type pypiProject struct {
+	Info struct {
+		Version string `json:"version"`
+		Yanked  bool   `json:"yanked"`
+	} `json:"info"`
+}
+
+func latestPip(ctx context.Context) (string, bool, error) {
+	var project pypiProject
+	if err := fetchJSON(ctx, releaseFeeds.Pip, &project); err != nil {
+		return "", false, err
+	}
+	return pickPyPIVersion(project), false, nil
+}
+
+// pickPyPIVersion returns the project's newest release, or "" when that
+// release was withdrawn.
+func pickPyPIVersion(project pypiProject) string {
+	if project.Info.Yanked {
+		return ""
+	}
+	return project.Info.Version
 }
 
 // javaLTSVersions lists Java LTS feature releases, newest first.
@@ -264,7 +291,7 @@ func githubLatestRelease(repo string) latestVersionFunc {
 		var release struct {
 			TagName string `json:"tag_name"`
 		}
-		if err := fetchJSON(ctx, fmt.Sprintf(githubLatestURLFmt, repo), &release); err != nil {
+		if err := fetchJSON(ctx, fmt.Sprintf(releaseFeeds.GitHubLatestFmt, repo), &release); err != nil {
 			return "", false, err
 		}
 		return strings.TrimPrefix(release.TagName, "v"), false, nil

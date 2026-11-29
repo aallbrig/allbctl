@@ -14,6 +14,8 @@ import (
 	"os"
 
 	"github.com/fatih/color"
+
+	"github.com/aallbrig/allbctl/pkg/model"
 )
 
 // defaultDirectoryPermission is deliberately world-readable: the expected
@@ -21,9 +23,14 @@ import (
 // the process umask still applies.
 const defaultDirectoryPermission os.FileMode = 0o755
 
-// ErrDirectoryMissing is returned (wrapped) by ExpectedDirectory.Validate
-// when the directory does not exist yet.
-var ErrDirectoryMissing = errors.New("directory does not exist")
+// ErrDirectoryMissing is returned by ExpectedDirectory.Validate when the
+// directory does not exist yet. It is read after the step's name, which
+// carries the path: "Expected Directory /home/dev/src: does not exist".
+var ErrDirectoryMissing = errors.New("does not exist")
+
+// errDirectoryIsFile is returned by ExpectedDirectory.Validate when
+// something that is not a directory has the directory's name.
+var errDirectoryIsFile = errors.New("is a file, not a directory")
 
 // ExpectedDirectory is a directory that should exist on the machine.
 type ExpectedDirectory struct {
@@ -52,13 +59,13 @@ func (e ExpectedDirectory) Validate(_ context.Context) (*bytes.Buffer, error) {
 	switch {
 	case errors.Is(statErr, fs.ErrNotExist):
 		paint(out, color.FgRed, "NOT FOUND")
-		err = fmt.Errorf("%w: %s", ErrDirectoryMissing, e.Path)
+		err = ErrDirectoryMissing
 	case statErr != nil:
 		paint(out, color.FgRed, "stat error")
-		err = statErr
+		err = model.Explain("cannot be inspected: "+model.SystemReason(statErr), statErr)
 	case !stat.IsDir():
 		paint(out, color.FgRed, "expected directory is file")
-		err = fmt.Errorf("directory %s cannot be created due to conflict", e.Path)
+		err = errDirectoryIsFile
 	default:
 		paint(out, color.FgGreen, "PRESENT")
 	}

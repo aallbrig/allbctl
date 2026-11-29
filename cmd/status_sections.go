@@ -4,7 +4,18 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
+
+// sectionTimingMessage is the debug log record written for every section of
+// `allbctl status`: which section it was and how long it took to gather.
+const sectionTimingMessage = "status.section"
 
 // statusSection is one block of `allbctl status` output.
 type statusSection struct {
@@ -35,7 +46,7 @@ func streamSections(ctx context.Context, w io.Writer, sections []statusSection) 
 		// not block forever.
 		rendered := make(chan string, 1)
 		pending = append(pending, pendingSection{name: section.Name, rendered: rendered})
-		go func() { rendered <- section.Render(ctx) }()
+		go func() { rendered <- renderTimed(ctx, section) }()
 	}
 
 	for _, section := range pending {
@@ -59,6 +70,24 @@ func streamSections(ctx context.Context, w io.Writer, sections []statusSection) 
 		}
 	}
 	return nil
+}
+
+// renderTimed renders one section inside a span of its own and logs how long
+// it took. With --debug both reach stderr, which is how a slow section is
+// found; without it they cost nothing.
+func renderTimed(ctx context.Context, section statusSection) string {
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "status.section."+section.Name,
+		trace.WithAttributes(attribute.String("section", section.Name)),
+	)
+	defer span.End()
+
+	start := time.Now()
+	text := section.Render(ctx)
+	telemetry.Logger.DebugContext(ctx, sectionTimingMessage,
+		"section", section.Name,
+		"duration_ms", time.Since(start).Milliseconds(),
+	)
+	return text
 }
 
 // versionQuery names a tool and the version it currently has.

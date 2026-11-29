@@ -32,10 +32,6 @@ const (
 	dbStatusRunning    = "running"
 )
 
-// dbSummaryVersionWidth is the longest version string shown in the
-// one-line-per-database summary before it is truncated.
-const dbSummaryVersionWidth = 60
-
 var (
 	dbDetailFlag bool
 )
@@ -415,21 +411,21 @@ func formatDatabaseSummary(info *DatabaseInfo) string {
 		fileCount = ", " + quantity(len(info.DatabaseFiles), ".db file")
 	}
 
-	return fmt.Sprintf("%-12s %-10s %s%s\n", info.Name+":", status, summaryVersion(info.ClientVersion), fileCount)
+	return fmt.Sprintf("%-12s %-10s %s%s\n", info.Name+":", status, summaryVersion(info), fileCount)
 }
 
-// summaryVersion shortens version output to its first line, truncated to
-// fit the summary column.
-func summaryVersion(version string) string {
-	if version == "" {
-		return "unknown"
+// dbVersionUnknown is shown in the summary for a client whose version
+// output holds no version number.
+const dbVersionUnknown = "version unknown"
+
+// summaryVersion is the version number shown for a database in the summary
+// list: the same one as on the "Databases:" line of `allbctl status` (see
+// extractDatabaseVersion), not the client's whole banner.
+func summaryVersion(info *DatabaseInfo) string {
+	if version := extractDatabaseVersion(info.Name, info.ClientVersion); version != "" {
+		return version
 	}
-	firstLine, _, _ := strings.Cut(version, "\n")
-	firstLine = strings.TrimSpace(firstLine)
-	if len(firstLine) > dbSummaryVersionWidth {
-		return firstLine[:dbSummaryVersionWidth-3] + "..."
-	}
-	return firstLine
+	return dbVersionUnknown
 }
 
 // formatDatabaseInfo renders the full block for one database. homeDir, when
@@ -526,24 +522,31 @@ func formatDatabaseStatusLine(databases []*DatabaseInfo, describeVersion func(na
 	return fmt.Sprintf("Databases: %s\n", strings.Join(entries, ", "))
 }
 
-// databaseVersionExtractors pull the bare version number out of each
-// client's version output.
+// databaseVersionExtractors pull the bare version number out of the version
+// output of the clients whose banner needs more than "the first word that
+// looks like a version" (see extractDatabaseVersion).
 var databaseVersionExtractors = map[string]func(output string) string{
-	"sqlite3":  firstField,           // "3.45.1 2024-01-30 16:01:20 ..." -> "3.45.1"
 	"mysql":    mysqlClientVersion,   // "mysql  Ver 8.0.39 for Linux..." -> "8.0.39"
-	"mariadb":  mysqlClientVersion,   // same banner format as mysql
-	dbPostgres: psqlVersion,          // "psql (PostgreSQL) 16.6" -> "16.6"
-	"mongodb":  firstVersionLikeWord, // "2.3.7" or similar
-	"redis":    secondWord,           // "redis-cli 7.0.15" -> "7.0.15"
+	"mariadb":  mariadbClientVersion, // "... Distrib 10.11.6-MariaDB, ..." -> "10.11.6"
+	dbPostgres: psqlVersion,          // "psql (PostgreSQL) 16.6 (Ubuntu ...)" -> "16.6"
+	"oracle":   versionAfterVersion,  // "SQL*Plus: Release 21.0.0.0.0 ...\nVersion 21.3.0.0.0" -> "21.3.0.0.0"
 }
 
-// extractDatabaseVersion extracts version number from database version output
+// extractDatabaseVersion extracts the version number from a database
+// client's version output, or "" when it holds none. It is the one place
+// that decides which version of a database is shown: the summary list of
+// `status db`, the "Databases:" line of `status` and the JSON documents all
+// go through it.
 func extractDatabaseVersion(dbName, versionOutput string) string {
-	extract, known := databaseVersionExtractors[dbName]
-	if !known {
-		return ""
+	versionOutput = strings.TrimSpace(versionOutput)
+	if extract, special := databaseVersionExtractors[dbName]; special {
+		if version := extract(versionOutput); isVersionLike(version) {
+			return version
+		}
 	}
-	return extract(strings.TrimSpace(versionOutput))
+	// "3.45.1 2024-01-30 ..." (sqlite3), "redis-cli 7.0.15", "cqlsh 6.1.0",
+	// "2.3.7" (mongosh), "Version 16.0.1000.6 Linux" (sqlcmd).
+	return firstVersionLikeWord(versionOutput)
 }
 
 func firstField(output string) string {
@@ -553,29 +556,51 @@ func firstField(output string) string {
 	return ""
 }
 
-func secondWord(output string) string {
-	if fields := strings.Fields(output); len(fields) >= 2 {
-		return fields[1]
-	}
-	return ""
-}
-
-// mysqlClientVersion returns the word after "Ver " in a mysql/mariadb banner.
-func mysqlClientVersion(output string) string {
-	_, afterVer, found := strings.Cut(output, "Ver ")
+// wordAfter returns the first word following marker, or "" when output
+// does not contain marker.
+func wordAfter(output, marker string) string {
+	_, after, found := strings.Cut(output, marker)
 	if !found {
 		return ""
 	}
-	return firstField(afterVer)
+	return firstField(after)
 }
 
-// psqlVersion returns what follows "(PostgreSQL)" in psql's banner.
-func psqlVersion(output string) string {
-	parts := strings.Split(output, "(PostgreSQL)")
-	if len(parts) < 2 {
-		return ""
+// mysqlClientVersion returns the word after "Ver " in a mysql banner.
+func mysqlClientVersion(output string) string {
+	return wordAfter(output, "Ver ")
+}
+
+// mariadbClientVersion returns the release a MariaDB client belongs to. Its
+// banner also carries the client protocol version ("Ver 15.1", "client
+// 15.2"), which is not what anyone calls the MariaDB version:
+//
+//	mariadb  Ver 15.1 Distrib 10.11.6-MariaDB, for debian-linux-gnu (x86_64)
+//	mariadb from 11.4.2-MariaDB, client 15.2 for osx10.19 (arm64)
+func mariadbClientVersion(output string) string {
+	for _, marker := range []string{"Distrib ", "from "} {
+		if release := wordAfter(output, marker); release != "" {
+			release = strings.TrimRight(release, ",")
+			return strings.TrimSuffix(release, "-MariaDB")
+		}
 	}
-	return strings.Trim(strings.TrimSpace(parts[1]), "()")
+	return mysqlClientVersion(output)
+}
+
+// psqlVersion returns the word following "(PostgreSQL)" in psql's banner;
+// distributions append their own package version in parentheses after it.
+func psqlVersion(output string) string {
+	return wordAfter(output, "(PostgreSQL)")
+}
+
+// versionAfterVersion returns the word after a line's leading "Version ".
+func versionAfterVersion(output string) string {
+	for line := range strings.SplitSeq(output, "\n") {
+		if version, found := strings.CutPrefix(strings.TrimSpace(line), "Version "); found {
+			return firstField(version)
+		}
+	}
+	return ""
 }
 
 // firstVersionLikeWord returns the first word that starts with a digit and

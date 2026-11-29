@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/fatih/color"
+
+	"github.com/aallbrig/allbctl/pkg/model"
 )
 
 const (
@@ -63,7 +65,7 @@ func (s SSHKeyGitHubRegistration) Validate(ctx context.Context) (*bytes.Buffer, 
 	if _, statErr := os.Stat(s.KeyPath); errors.Is(statErr, fs.ErrNotExist) {
 		paint(out, color.FgRed, "SSH KEY NOT FOUND")
 		fmt.Fprintf(out, " %s", s.KeyPath)
-		return out, statErr
+		return out, model.Explain("no public key at "+s.KeyPath, statErr)
 	}
 
 	if !h.lookPath("gh") {

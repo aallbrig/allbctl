@@ -125,6 +125,28 @@ func TestStdinIsEmpty(t *testing.T) {
 	}
 }
 
+func TestOutputEnvAddsAndOverridesVariables(t *testing.T) {
+	exe := helper(t, "env")
+	t.Setenv("ALLBCTL_KEEP", "inherited")
+
+	out, err := proc.OutputEnv(t.Context(), []string{"ALLBCTL_KEEP=overridden"}, exe)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := string(out); got != "||overridden" {
+		t.Errorf("helper saw %q, want the overriding value", got)
+	}
+
+	// Without an override the inherited environment is passed on.
+	out, err = proc.OutputEnv(t.Context(), nil, exe)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := string(out); got != "||inherited" {
+		t.Errorf("helper saw %q, want the inherited value", got)
+	}
+}
+
 func TestMissingCommand(t *testing.T) {
 	const name = "allbctl-definitely-not-a-real-command"
 	if proc.Exists(name) {

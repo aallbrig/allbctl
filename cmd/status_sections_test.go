@@ -3,14 +3,23 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
 // testDeadlock is how long a test waits for something that happens at once
@@ -369,5 +378,121 @@ func Test_StatusSections_NamesAreUniqueAndOrdered(t *testing.T) {
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("status sections are %v, want %v", got, want)
+	}
+}
+
+// captureDebugLogs points the telemetry logger at a buffer for the rest of
+// the test and returns it. Records are JSON, one per line, as with --debug.
+func captureDebugLogs(t *testing.T) *syncBuffer {
+	t.Helper()
+	previous := telemetry.Logger
+	t.Cleanup(func() { telemetry.Logger = previous })
+
+	logs := &syncBuffer{}
+	telemetry.Logger = slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	return logs
+}
+
+// syncBuffer is a bytes.Buffer that concurrent sections can log to.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// debugRecords decodes the records with the given message.
+func debugRecords(t *testing.T, logs *syncBuffer, message string) []map[string]any {
+	t.Helper()
+	var records []map[string]any
+	for line := range strings.SplitSeq(strings.TrimSpace(logs.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("log line %q is not JSON: %v", line, err)
+		}
+		if record[slog.MessageKey] == message {
+			records = append(records, record)
+		}
+	}
+	return records
+}
+
+func Test_StreamSections_LogsHowLongEverySectionTook(t *testing.T) {
+	logs := captureDebugLogs(t)
+	const slowFor = 30 * time.Millisecond
+	sections := []statusSection{
+		fixedSection("quick", "quick\n"),
+		{Name: "slow", Render: func(context.Context) string {
+			time.Sleep(slowFor)
+			return "slow\n"
+		}},
+		fixedSection("empty", ""),
+	}
+
+	var out bytes.Buffer
+	if err := streamSections(t.Context(), &out, sections); err != nil {
+		t.Fatalf("streamSections() error: %v", err)
+	}
+
+	durations := map[string]float64{}
+	for _, record := range debugRecords(t, logs, sectionTimingMessage) {
+		name, ok := record["section"].(string)
+		if !ok {
+			t.Fatalf("record %v has no section name", record)
+		}
+		duration, ok := record["duration_ms"].(float64)
+		if !ok {
+			t.Fatalf("record %v has no numeric duration_ms", record)
+		}
+		if _, repeated := durations[name]; repeated {
+			t.Errorf("section %q was timed more than once", name)
+		}
+		durations[name] = duration
+	}
+
+	for _, section := range sections {
+		if _, timed := durations[section.Name]; !timed {
+			t.Errorf("no %s record for section %q; got %v", sectionTimingMessage, section.Name, durations)
+		}
+	}
+	if got := durations["slow"]; got < float64(slowFor.Milliseconds()) {
+		t.Errorf("the slow section was timed at %vms, want at least %dms", got, slowFor.Milliseconds())
+	}
+}
+
+func Test_StreamSections_StartsOneSpanPerSection(t *testing.T) {
+	spans := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+
+	sections := []statusSection{fixedSection("first", "1\n"), fixedSection("second", "2\n")}
+	var out bytes.Buffer
+	if err := streamSections(t.Context(), &out, sections); err != nil {
+		t.Fatalf("streamSections() error: %v", err)
+	}
+
+	ended := spans.Ended()
+	names := make([]string, 0, len(ended))
+	for _, span := range ended {
+		names = append(names, span.Name())
+	}
+	slices.Sort(names)
+	if want := []string{"status.section.first", "status.section.second"}; !slices.Equal(names, want) {
+		t.Errorf("ended spans = %v, want %v", names, want)
 	}
 }

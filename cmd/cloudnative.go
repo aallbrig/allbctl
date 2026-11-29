@@ -105,51 +105,58 @@ Examples:
 	},
 }
 
+// localDetailNote is shared by the help of the gcp, azure and kubernetes
+// views.
+const localDetailNote = `
+Only local configuration is read: no API or cluster is contacted, no
+credential store is opened, and account, project, subscription and tenant
+identifiers are shown masked. To see whether the CLI can actually reach its
+service, use 'allbctl status cloud-native'.
+
+This view has no JSON document yet, so --output json is a usage error.`
+
 // CloudNativeGCPCmd represents the GCP-specific command
 var CloudNativeGCPCmd = &cobra.Command{
 	Use:   "gcp",
-	Short: "Display detailed GCP resource information",
-	Long: `Display detailed GCP resource information (implementation pending).
-
-There is nothing to report yet, so --output json is rejected as a usage error.`,
+	Short: "Display the local gcloud configuration",
+	Long: `Display what the gcloud CLI on this machine is set up to use:
+- CLI version
+- Configuration directory
+- Active configuration, and how many there are
+- Active account and project (masked), default region and zone
+` + localDetailNote,
 	Args: noArgs,
-	RunE: pendingDetailView("GCP"),
-}
-
-// pendingDetailView is the body of a cloud subcommand that is not
-// implemented yet. It has no data, so it cannot honour --output json: that
-// is a usage error rather than a document that says nothing.
-func pendingDetailView(provider string) func(cmd *cobra.Command, _ []string) error {
-	return func(cmd *cobra.Command, _ []string) error {
-		if jsonRequested() {
-			return errNoJSONOutput(cmd)
-		}
-		fmt.Println(provider + " detailed view: implementation todo")
-		return nil
-	}
+	RunE: localDetailView(renderGCPDetail),
 }
 
 // CloudNativeAzureCmd represents the Azure-specific command
 var CloudNativeAzureCmd = &cobra.Command{
 	Use:   "azure",
-	Short: "Display detailed Azure resource information",
-	Long: `Display detailed Azure resource information (implementation pending).
-
-There is nothing to report yet, so --output json is rejected as a usage error.`,
+	Short: "Display the local Azure CLI configuration",
+	Long: `Display what the Azure CLI (az) on this machine is set up to use:
+- CLI version
+- Configuration directory
+- Default subscription, and how many there are
+- Subscription ID, tenant ID and signed-in account (masked), cloud and state
+` + localDetailNote,
 	Args: noArgs,
-	RunE: pendingDetailView("Azure"),
+	RunE: localDetailView(renderAzureDetail),
 }
 
 // CloudNativeK8sCmd represents the Kubernetes-specific command
 var CloudNativeK8sCmd = &cobra.Command{
 	Use:     "kubernetes",
 	Aliases: []string{"k8s"},
-	Short:   "Display detailed Kubernetes resource information",
-	Long: `Display detailed Kubernetes resource information (implementation pending).
-
-There is nothing to report yet, so --output json is rejected as a usage error.`,
+	Short:   "Display the local kubectl configuration",
+	Long: `Display what kubectl on this machine is set up to use:
+- kubectl and bundled kustomize versions
+- Where the kubeconfig is read from
+- Current context with its cluster and namespace (generated names that embed
+  an account or project ID are masked)
+- Number of contexts and clusters
+` + localDetailNote,
 	Args: noArgs,
-	RunE: pendingDetailView("Kubernetes"),
+	RunE: localDetailView(renderKubernetesDetail),
 }
 
 func init() {
