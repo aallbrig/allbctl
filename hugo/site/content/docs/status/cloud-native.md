@@ -39,10 +39,12 @@ The summary command shows:
 Example:
 ```
 Cloud Native:
-  kubectl (1.34.2) [kustomize: 5.7.1] - 0 contexts ✗
   aws (2.33.1) - 1 profile ✓
   gcloud (478.0.0) - 2 profiles ✓
+  kubectl (1.34.2) [kustomize: 5.7.1] - 0 contexts ✗
 ```
+
+Only the CLIs that are installed are listed.
 
 ### Connectivity Status
 
@@ -145,7 +147,8 @@ When no `--profile` flag is provided:
 
 When `--profile` flag is provided:
 - Only the specified profile is queried
-- If the profile doesn't exist, an error message shows available profiles
+- If the profile doesn't exist, the command fails (exit code 1) and the
+  error names the available profiles
 
 #### Combined Filtering
 

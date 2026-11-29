@@ -1,15 +1,18 @@
 ## allbctl
 
-`allbctl` is short for allbrightctl and represents a command line interface for computer operations that I (Andrew Allbright) do. This is meant to be a CLI that is used by myself.
+`allbctl` is short for allbrightctl: a command line interface for the computer
+operations that I (Andrew Allbright) do. It inspects a developer machine
+(`status`), brings a fresh one up to my baseline (`bootstrap`) and updates its
+package managers (`update`). It runs on Linux, macOS, WSL and Windows.
 
-**📚 [Full Documentation](https://aallbrig.github.io/allbctl/)** - Complete guide with installation, commands, and examples
+**[Full documentation](https://aallbrig.github.io/allbctl/)**: installation,
+every command, and the JSON output contract.
 
-### Quick Start
+### Install
 
 **macOS / Linux via Homebrew:**
 ```bash
-brew tap aallbrig/tap
-brew install allbctl
+brew install aallbrig/tap/allbctl
 ```
 
 **Debian / Ubuntu via APT:**
@@ -23,379 +26,295 @@ sudo apt update && sudo apt install allbctl
 ```powershell
 choco install allbctl
 ```
+The Chocolatey community repository moderates every version by hand, so the
+version it offers can lag behind the latest release. Use a release archive
+when you need the newest one.
 
-Or download the latest release for your platform:
-- **Linux**: [allbctl-linux-amd64](https://github.com/aallbrig/allbctl/releases/latest/download/allbctl-linux-amd64)
-- **macOS**: [allbctl-darwin-amd64](https://github.com/aallbrig/allbctl/releases/latest/download/allbctl-darwin-amd64) | [allbctl-darwin-arm64](https://github.com/aallbrig/allbctl/releases/latest/download/allbctl-darwin-arm64)
-- **Windows**: [allbctl-windows-amd64.exe](https://github.com/aallbrig/allbctl/releases/latest/download/allbctl-windows-amd64.exe)
-
-Or build from source (requires Go 1.20+):
+**Container image** (GitHub Container Registry, tagged per release and `latest`):
 ```bash
-make build
+docker run --rm ghcr.io/aallbrig/allbctl:latest version
+```
+A container only sees itself. To report on the host it runs on, share the
+host's namespaces and mount its files read-only:
+```bash
+docker run --rm --pid=host --net=host \
+  -v /proc:/proc:ro -v /sys:/sys:ro -v /etc:/etc:ro -v "$HOME:$HOME:ro" \
+  ghcr.io/aallbrig/allbctl:latest status
 ```
 
-### Docs
+**Release archives.** Every [release](https://github.com/aallbrig/allbctl/releases/latest)
+has one archive per platform, a `SHA256SUMS` file and signed build provenance:
+
+| Platform | Archive | Binary inside |
+|---|---|---|
+| Linux x86-64 / arm64 | `allbctl-linux-amd64.tar.gz`, `allbctl-linux-arm64.tar.gz` | `allbctl_linux_<arch>` |
+| macOS Intel / Apple Silicon | `allbctl-darwin-amd64.tar.gz`, `allbctl-darwin-arm64.tar.gz` | `allbctl_darwin_<arch>` |
+| Windows x86-64 / arm64 | `allbctl-windows-amd64.zip`, `allbctl-windows-arm64.zip` | `allbctl_windows_<arch>.exe` |
+
 ```bash
-# Help
+curl -LO https://github.com/aallbrig/allbctl/releases/latest/download/allbctl-linux-amd64.tar.gz
+gh attestation verify allbctl-linux-amd64.tar.gz --repo aallbrig/allbctl   # optional: check provenance
+tar -xzf allbctl-linux-amd64.tar.gz
+sudo install allbctl_linux_amd64 /usr/local/bin/allbctl
+allbctl version
+```
+
+**From source** (needs the Go version named in `go.mod` and [Task](https://taskfile.dev/installation/)):
+```bash
+task build      # bin/allbctl, with version info embedded
+task install    # go install, with version info embedded
+```
+
+### Commands
+
+```bash
 allbctl --help
 
-# System status (like neofetch, but better!)
-allbctl status                     # Shows comprehensive system information:
-allbctl cs status                  # Same as above (alias)
-                                   # - User@hostname header with separator
-                                   # - OS, kernel, uptime, host/virtualization info
-                                   # - Package counts (dpkg, rpm, flatpak, snap, brew, etc.)
-                                   # - Shell, terminal, detailed CPU and GPU info, memory
-                                   # - Disks (count and total space)
-                                   # - Network interfaces and connection type
-                                   # - Ports (listening TCP/UDP ports count)
-                                   # - Installed browsers (Chrome, Firefox, Edge, Safari, Brave, etc.)
-                                   # - Computer setup status (dotfiles, directories, tools)
-
-# Status subcommands (show specific sections from status output)
-allbctl status runtimes            # Shows detected development runtimes with versions:
-                                   # Example: Python (3.12.3), Node.js (24.11.1), Go (1.25.5)
-
-allbctl status projects            # Shows summary: count and last 5 recently touched repos
-allbctl status projects --all      # Shows all git repos in ~/src
-allbctl status projects --dirty    # Shows only repos with uncommitted changes
-allbctl status projects --clean    # Shows only clean repos
-                                   # Dirty repos are marked with * (e.g., "~/src/myproject*")
-
-allbctl status list-packages       # Summary: just show counts per package manager (default)
-allbctl status list-packages --detail  # Full listing of all packages
-allbctl status list-packages -d    # Short version of --detail
-allbctl status list-packages apt   # List only apt packages (shows command for copy/paste)
-allbctl status list-packages apt --detail  # List apt packages + last 5 installed with timestamps
-allbctl status list-packages npm   # List only npm packages (shows command for copy/paste)
-allbctl status list-packages npm --detail  # List npm packages + last 5 installed with timestamps
-allbctl status list-packages pip --detail  # List pip packages + last 5 installed with timestamps
-allbctl status list-packages flatpak # List only flatpak packages (shows command for copy/paste)
-allbctl status list-packages vagrant # List only vagrant VMs (shows command for copy/paste)
-
-allbctl status network             # Enhanced network information with VPN detection
-                                    # Shows primary interface, WiFi details, VPN status, DNS, 
-                                    # connectivity check, and public IP
-
-allbctl status db                  # Shows detected database systems (SQLite, MySQL, PostgreSQL, etc.)
-allbctl status db postgres --detail # Show detailed PostgreSQL info with files and env vars
-
-allbctl status containers          # Shows container runtime info (Docker, Podman) and virtualization status
-
-allbctl status security            # Shows SSH keys, GPG keys, and kernel keyring info
-
-allbctl status systemctl           # Shows systemd service counts (running, failed)
-
-allbctl status git                 # Shows git global configuration (user.name, user.email, core.editor)
-
-allbctl status ports               # Shows listening TCP/UDP ports with details
-
-allbctl status cloud-native        # Shows cloud CLI versions and configured profiles
-allbctl status cn                  # Short alias for cloud-native
-allbctl status cloud-native aws    # Show AWS resources across all regions (only regions with resources shown)
-allbctl status cn aws --region us-east-1  # AWS resources in specific region (all profiles)
-allbctl status cn aws --profile production  # AWS resources for specific profile (all regions)
-allbctl status cn aws --profile prod --region us-west-2  # Specific profile and region
-allbctl status cloud-native gcp    # Google Cloud detailed view (implementation pending)
-allbctl status cloud-native azure  # Azure detailed view (implementation pending)
-allbctl status cloud-native k8s    # Kubernetes detailed view (implementation pending)
-                                   # Detects: AWS CLI, gcloud, Azure CLI (az), kubectl
-                                   # Shows: CLI version, profile/account counts, connectivity status
-                                   # kubectl shows: version, kustomize version, contexts (not profiles), connectivity
-                                   # AWS detailed: Uses AWS Resource Groups Tagging API to discover all resources
-                                   # Only regions with resources (>=1) are displayed
-
-# Computer setup (bootstrap development environment)
-allbctl computer-setup status      # Check what's set up and what's missing
-allbctl computer-setup install     # Install/configure dev environment automatically
-allbctl cs status                  # Short alias for status
-allbctl cs install                 # Short alias for install
-
-# What computer-setup does:
-# ✅ Ensures ~/src directory exists
-# ✅ **Automatically installs git** (cross-platform: apt/dnf/yum/pacman/zypper/apk on Linux, brew on macOS, winget/choco/scoop on Windows)
-# ✅ **Automatically installs GitHub CLI (gh)** (cross-platform package manager support)
-# ✅ **Generates SSH keys** (if missing) and **registers them with GitHub** automatically
-# ✅ **Clones dotfiles** from https://github.com/aallbrig/dotfiles to ~/src/dotfiles
-# ✅ Runs dotfiles install script (./fresh.sh) which sets up:
-#    - oh-my-zsh
-#    - Symlinks for .zshrc, .gitconfig, .vimrc, .tmux.conf, .ssh/config
-#    - zsh as default shell (on Linux)
-# ✅ Checks tools referenced in shell config files (.zshrc, .bashrc, etc.)
-#    - Detects commands in $(command), source <(command), which/command -v, eval patterns
-#    - Shows which tools are INSTALLED (green) vs MISSING (red)
-#    - Groups by config file with $HOME path notation
-# ✅ **Fully cross-platform** - Works on Linux, macOS, and Windows
-# ✅ **Idempotent** - Safe to run multiple times, only installs what's missing
-
-```
-
-### Features
-
-#### System Status
-The `status` and `cs status` commands provide a neofetch-inspired view of your system:
-- **Version Header**: Shows allbctl version and commit hash at the top
-- **User@Hostname Header**: Shows current user and machine name with separator line
-- **OS Information**: Platform, version, architecture, kernel version
-- **System Details**: Host/virtualization info, uptime
-- **Shell & Terminal**: Detects your shell and terminal emulator
-  - **Windows**: Windows Terminal, PowerShell Core, PowerShell, Command Prompt (cmd.exe), Git Bash, ConEmu
-  - **Unix-like**: tmux, iTerm2, kitty, alacritty, konsole, gnome-terminal, and more
-- **Package Counts**: Inline display of packages from detected package managers (dpkg, rpm, pacman, snap, flatpak, brew, choco, winget)
-- **CPU Information**: Detailed CPU details including:
-  - Model name and architecture (x86_64, arm64, etc.)
-  - Base clock speed (when available)
-  - Physical vs logical cores with threads per core
-  - Cores per socket and socket count
-  - P-cores and E-cores for Apple Silicon (when available)
-- **GPU Information**: Detailed GPU information including:
-  - GPU name and vendor (NVIDIA, AMD, Intel, Apple, Microsoft)
-  - Memory size (when available)
-  - Driver version (when available)
-  - Compute capability for NVIDIA GPUs
-  - Clock speeds (graphics and memory) for NVIDIA GPUs
-  - Supports nvidia-smi for NVIDIA GPUs and fallback to platform-specific detection (lspci on Linux, system_profiler on macOS, wmic on Windows)
-- **Memory**: Total installed memory (e.g., "33.3 GiB")
-- **Runtimes**: Detected programming languages with versions (e.g., "Python (3.12.3), Node.js (24.11.1), Go (1.25.5)")
-  - **NEW**: Shows available updates with arrow notation (e.g., "Node.js (24.11.1 → 24.12.0 (LTS))")
-  - **NEW**: Highlights LTS versions for Node.js and Java
-- **Databases**: Detected databases with versions (e.g., "sqlite3 (3.45.1)")
-  - **NEW**: Shows version information with update arrows
-- **Network**: Network interfaces, router IP, connection type, and VPN status
-  - **NEW**: Enhanced formatting with colons for readability
-  - **NEW**: VPN detection and status (e.g., "VPN: ✓ Active (tun0)")
-  - **NEW**: Available as enhanced subcommand: `allbctl status network`
-    - **Primary Interface**: Shows main interface with WiFi details (SSID, frequency, signal strength, speed)
-    - **VPN Status**: Prominently displays active VPN tunnels with gateway info
-    - **DNS Configuration**: System and VPN DNS servers separately
-    - **Connectivity**: Internet check and public IP address
-    - **WiFi Quality**: Signal strength with quality rating (Excellent/Good/Fair/Poor)
-    - **Other Interfaces**: All other network interfaces with status
-- **Browsers**: Detected web browsers with versions (e.g., "Chrome (143.0.7499.109), Firefox (146.0), Edge (143.0.3650.80)")
-  - Supports Chrome, Chromium, Firefox, Edge, Safari, Brave, Opera, Vivaldi
-  - Cross-platform detection for Linux, macOS, and Windows
-  - Only displays browsers that are actually installed
-- **AI Agents**: Detected AI coding assistants with versions (e.g., "copilot (0.0.365), claude (2.0.76)")
-  - Infrastructure ready for update detection
-- **Package Managers**: 
-  - **System**: System package managers with versions (e.g., "apt (2.8.3), flatpak (1.14.6)")
-  - **Language**: Language version managers with versions (e.g., "nvm (0.40.3), pyenv (2.3.0)")
-  - **Runtime**: Runtime package managers with versions (e.g., "npm (11.6.2 → 11.7.0), pip (24.0)")
-  - **NEW**: Shows available updates with arrow notation where applicable
-- **Packages**: Summary of installed packages per package manager with update information
-  - Shows package counts and available updates (e.g., "apt: 1969 packages (34 want updates)")
-  - Supported package managers: apt, flatpak, snap, dnf, yum, pacman, brew, choco, winget, npm, pip, pipx
-  - Only displays update counts when updates are available
-  - **NEW**: Parallelized package detection - results stream in as they're counted for a snappier experience
-  - **NEW**: Package counts and update checks run concurrently for faster performance
-- **Projects**: Git repositories in ~/src shown as `X total (Y dirty)` with:
-  - Last 5 recently touched repos in a table format
-  - Three aligned columns: path (with `*` for dirty), remote origin (user/repo), and last modified date/time
-- **Computer Setup Status**: Dotfiles location, required directories, installed tools, SSH configuration
-
-##### Supported Browsers
-The `status` command detects the following web browsers:
-- **Chrome** (`google-chrome`, `chromium`)
-- **Firefox** (`firefox`)
-- **Edge** (`microsoft-edge`)
-- **Safari** (macOS only, via `/Applications/Safari.app`)
-- **Brave** (`brave-browser`)
-- **Opera** (`opera`)
-- **Vivaldi** (`vivaldi`)
-
-Browser detection works across all platforms (Linux, macOS, Windows) and only displays browsers that are actually installed on your system.
-
-##### Supported AI Agents
-The `status` command detects the following AI coding assistants:
-- **GitHub Copilot CLI** (`copilot`)
-- **Claude Code** (`claude`)
-- **Cursor AI** (`cursor`)
-- **Aider** (`aider`)
-- **Continue.dev** (`continue`)
-- **Cody** (Sourcegraph) (`cody`)
-- **Tabby** (`tabby`)
-- **Ollama** (`ollama`)
-- **Amazon CodeWhisperer** (`codewhisperer`)
-
-##### Supported Language Version Managers
-The `status` command detects the following language version managers:
-- **NVM** (Node Version Manager) (`nvm`)
-- **pyenv** (Python) (`pyenv`)
-- **rbenv** (Ruby) (`rbenv`)
-- **jenv** (Java) (`jenv`)
-- **rustup** (Rust) (`rustup`)
-- **asdf** (Universal version manager) (`asdf`)
-- **SDKMAN** (Software Development Kit Manager) (`sdkman`)
-
-#### Package Management
-Multi-platform package detection supporting:
-- **Linux**: dpkg, rpm, apt, dnf, yum, pacman, snap, flatpak, zypper, apk, nix, homebrew
-- **macOS**: homebrew, macports, nix
-- **Windows**: chocolatey, winget, scoop, plus WSL package managers
-- **Runtime**: npm, pip, pipx, gem, cargo, composer, maven, gradle, go (all platforms)
-- **Virtualization**: vagrant (cross-platform VM management)
-
-##### Supported Package Managers
-
-| Package Manager | Linux | macOS | Windows | Type |
-|----------------|-------|-------|---------|------|
-| **apt** | ✅ | ❌ | ❌ | System |
-| **dpkg** | ✅ | ❌ | ❌ | System |
-| **rpm** | ✅ | ❌ | ❌ | System |
-| **dnf** | ✅ | ❌ | ❌ | System |
-| **yum** | ✅ | ❌ | ❌ | System |
-| **pacman** | ✅ | ❌ | ❌ | System |
-| **snap** | ✅ | ❌ | ❌ | System |
-| **flatpak** | ✅ | ❌ | ❌ | System |
-| **brew** | ✅ | ✅ | ❌ | System |
-| **choco** | ❌ | ❌ | ✅ | System |
-| **winget** | ❌ | ❌ | ✅ | System |
-| **scoop** | ❌ | ❌ | ✅ | System |
-| **npm** | ✅ | ✅ | ✅ | Runtime |
-| **pip** | ✅ | ✅ | ✅ | Runtime |
-| **pipx** | ✅ | ✅ | ✅ | Runtime |
-| **gem** | ✅ | ✅ | ✅ | Runtime |
-| **cargo** | ✅ | ✅ | ✅ | Runtime |
-| **go** | ✅ | ✅ | ✅ | Runtime |
-| **vagrant** | ✅ | ✅ | ✅ | Virtualization |
-
-**Usage:**
-- `allbctl list-packages` - Summary of all detected package managers
-- `allbctl list-packages <manager>` - List packages for a specific manager (e.g., `apt`, `npm`, `flatpak`, `vagrant`)
-  - Displays the underlying command for easy copy/paste (e.g., "Command: apt-mark showmanual")
-- `allbctl list-packages --detail` - Full listing of all packages from all managers
-
-#### Computer Setup Automation
-Fully automate bootstrapping a new development machine with dotfiles and essential tools.
-
-**Features:**
-- **Cross-platform tool installation**: Automatically installs git and GitHub CLI using native package managers
-  - **Linux**: apt, dnf, yum, pacman, zypper, apk
-  - **macOS**: Homebrew
-  - **Windows**: winget, chocolatey, scoop
-- **SSH key management**: Generates SSH keys if missing and automatically registers them with GitHub
-- Creates required directories (`~/src`, `~/bin`)
-- **Dotfiles integration**: Clones your dotfiles repo to `~/src/dotfiles` and runs install script
-- **Shell Config Tool Detection**: Automatically scans your shell configuration files (.zshrc, .bashrc, .bash_profile, .profile) to find tool dependencies
-  - Extracts commands from: `$(command)`, `` `command` ``, `source <(command)`, `which command`, `command -v`, `eval "$(command)"`
-  - Reports which tools are INSTALLED (green) vs MISSING (red)
-  - Groups output by config file with `$HOME` paths for portability
-  - Filters out common shell builtins to focus on external tools
-  - OS-agnostic: works on Linux, macOS, and Windows
-- **Idempotent operations**: Safe to run multiple times, only installs what's missing
-
-### Bootstrapping a New Machine
-
-On a fresh machine (Linux, macOS, or Windows), you can bootstrap your dev environment:
-
-```bash
-# 1. Download the latest release from GitHub
-# Visit https://github.com/aallbrig/allbctl/releases/latest
-# Download the appropriate binary for your platform:
-#   - allbctl-linux-amd64 for Linux
-#   - allbctl-darwin-amd64 for macOS (Intel)
-#   - allbctl-darwin-arm64 for macOS (Apple Silicon)
-#   - allbctl-windows-amd64.exe for Windows
-# Make it executable (Linux/macOS): chmod +x allbctl-*
-# Move to your PATH (e.g., ~/bin or /usr/local/bin)
-
-# 2. Check your system status
+# The whole machine at a glance
 allbctl status
 
-# 3. Check what needs to be set up
-allbctl cs status
+# One section at a time
+allbctl status runtimes                  # languages with versions and available updates
+allbctl status projects                  # git repositories under ~/src, most recent first
+allbctl status projects --dirty          # only repos with uncommitted or unpushed work
+allbctl status projects --clean          # only repos with nothing outstanding
+allbctl status projects --limit 5 -v     # five repos, with changed files, CI checks and languages
+allbctl status list-packages             # package count per package manager
+allbctl status list-packages --detail    # every package of every manager
+allbctl status list-packages npm         # one manager's packages and the command that lists them
+allbctl status db                        # detected databases
+allbctl status db sqlite3 --detail       # one database: binaries, files under ~/src, environment
+allbctl status network                   # interfaces, gateway, DNS, VPN, connectivity, public IP
+allbctl status ports                     # listening TCP/UDP sockets and their processes
+allbctl status containers                # Docker / Podman usage, virtualization
+allbctl status security                  # SSH agent keys, GPG keys, kernel keyring (Linux)
+allbctl status systemctl                 # running and failed systemd services (Linux)
+allbctl status git                       # global git user.name, user.email, core.editor
+allbctl status cloud-native              # aws, gcloud, az, kubectl: version, profiles, connectivity
+allbctl status cn aws --profile dev --region us-east-1   # AWS resource counts by region
 
-# 4. Run the automated setup
-allbctl cs install
+# Bring a machine up to the baseline (alias: bs)
+allbctl bootstrap status                 # a check: exits 1 while something is missing
+allbctl bootstrap install                # apply what is missing
+allbctl bootstrap install --register-ssh-keys
+allbctl bootstrap reset                  # undo what can safely be undone
 
-# The tool will automatically:
-# - Install git if not present (using your system's package manager)
-# - Install GitHub CLI if not present
-# - Generate SSH keys if missing
-# - Register your SSH keys with GitHub (requires 'gh auth login' first)
-# - Create ~/src directory if needed
-# - Clone your dotfiles repo to ~/src/dotfiles
-# - Run the dotfiles install script (./fresh.sh)
-# - All operations are idempotent - safe to run multiple times
+# Update every detected package manager (aliases: up, upgrade)
+allbctl update --dry-run                 # show the commands without running them
+allbctl update --managers brew,npm
+
+# Machine-readable output and its schemas
+allbctl status ports --output json
+allbctl schema StatusPorts
+
+allbctl version
+allbctl completion zsh                   # also bash, fish, powershell
 ```
 
-### Additional Commands
+Global flags: `--config <file>` (default `$HOME/.allbctl.yaml`) and `--debug`
+(structured logs, traces and metrics on stderr).
 
-#### Runtimes Detection
-The `runtimes` command detects programming languages, databases, cloud tools, and gaming platforms installed on your system:
+### `allbctl status`
+
+Every section is gathered at the same time and printed in a fixed order as
+soon as it and the sections before it are ready. Lines with nothing to report
+(for example Runtimes, Databases or Browsers on a machine that has none) are
+left out.
+
+```
+dev@dev-laptop
+allbctl v0.0.43 (commit abc1234)
+
+OS:        ubuntu 24.04
+Hostname:  dev-laptop
+Shell:     /usr/bin/zsh
+Terminal:  tmux
+CPU:
+  Model:     13th Gen Intel(R) Core(TM) i7-1360P
+  Arch:      x86_64
+  Clock:     5.00 GHz
+  Cores:     12 physical, 16 logical (2 threads/core)
+GPU(s):
+  Name:      NVIDIA RTX A500 Laptop GPU
+  Vendor:    NVIDIA
+  Memory:    4096 MiB
+Memory:    31.2 GiB
+Disks:     2 total (1383.7 GiB)
+  Mount:     /
+  Device:    /dev/nvme0n1p2
+  Type:      ext4
+  Size:      467.9 GiB total
+  Used:      211.3 GiB (45.2%)
+  Free:      256.6 GiB
+
+  Mount:     /home
+  Device:    /dev/sda1
+  Type:      ext4
+  Size:      915.8 GiB total
+  Used:      402.1 GiB (43.9%)
+  Free:      513.7 GiB
+Hardware:  dev-laptop ubuntu
+Runtimes:  Python (3.12.3), Node.js (22.11.0 → 24.11.1 (LTS)), Go (1.25.5)
+Databases: sqlite3 (3.45.1), postgres (16.6) [running]
+
+Network:
+  Primary Interface: wlp0s20f3 (192.0.2.10/24)
+    WiFi: example-wifi @ 5.24 GHz (802.11ac/ax)
+    Speed: 866.7 Mbps | Signal: -56 dBm (Good)
+    Gateway: 192.0.2.1
+
+  DNS:
+    System: 192.0.2.1
+
+  Connectivity:
+    Public IP: 203.0.113.10
+    Internet: ✓ Connected
+
+  Other Interfaces:
+    lo: 127.0.0.1/8
+    docker0: 172.17.0.1/16
+
+Ports:     24 listening (TCP: 18, UDP: 6)
+
+Browsers:
+  Chromium (145.0.7632.45), Firefox (147.0.3)
+
+AI Agents:
+  copilot (0.0.365), claude (2.0.76)
+
+Package Managers:
+  System:         apt (2.8.3), flatpak (1.14.6)
+  Language:       nvm (0.40.3)
+  Runtime:        npm (11.6.2 → 11.7.0), pip (24.0), go (1.25.5)
+
+Packages:
+  dpkg:           2166 packages
+  apt:            1991 packages (34 want updates)
+  npm:            10 packages (5 want updates)
+  pip:            110 packages
+
+Cloud Native:
+  aws (2.33.1) - 1 profile ✓
+  kubectl (1.34.2) [kustomize: 5.7.1] - 0 contexts ✗
+
+Projects: 12 total (7 dirty)
+  Last 5 recently touched:
+    ~/src/allbctl*       dev/allbctl       2026-03-07 16:19 EST -0500  [uncommitted changes]
+    ~/src/dotfiles       dev/dotfiles      2026-03-07 11:40 EST -0500  ✓
+    ~/src/notes*         dev/notes         2026-03-06 15:41 EST -0500  [unpushed commits]
+    ~/src/scratch*       -                 2026-03-05 14:49 EST -0500  [uncommitted changes, no upstream]
+    ~/src/website        dev/website       2026-03-04 14:30 EST -0500
+```
+
+What the sections mean:
+
+- **Memory and disk sizes** are binary units (GiB, MiB). Memory is what the
+  operating system sees: for example `31.2 GiB` on a 32 GB machine.
+- **Disks** lists each physical store once, at its most meaningful mount.
+  Virtual filesystems, snap and loop images, bind mounts of a store already
+  listed, and the volumes macOS keeps for itself are not disks: an Apple
+  Silicon Mac shows its APFS container once, at `/`. In a container, files
+  bind-mounted from the host (`/etc/hosts`, `/etc/resolv.conf`) are not listed
+  either.
+- **CPU** adds `P-cores` / `E-cores` on Apple Silicon and a `Layout` line on
+  multi-socket machines. **GPU** details come from `nvidia-smi` when it is
+  installed, otherwise from `lspci` (Linux), `system_profiler` (macOS) or
+  PowerShell CIM queries (Windows).
+- **Runtimes, Databases, AI Agents, Package Managers** show `current → newer`
+  when a newer release is known, with `(LTS)` for Node.js and Java.
+- **Network**: the gateway is the default gateway, the IPv4 one when the
+  interface has both. `VPN Active` appears
+  when a tunnel interface (`tun*`, `tap*`, `wg*`, `ppp*`, `vpn*`) is up. The
+  public IP is looked up with `curl`, and the connectivity check is a TCP
+  connection to a public DNS server.
+- **Packages** counts explicitly installed system packages and globally
+  installed language packages, with `(N want updates)` when updates are
+  pending. `allbctl status list-packages` prints the same counts without the
+  update hints, because the update check is the slow part.
+- **Projects** are the git repositories under `~/src`. `*` marks a dirty
+  repo and the labels say why: `uncommitted changes`, `unpushed commits`,
+  `no upstream`, `ci failed` or `ci pending`. `✓` means its CI checks passed.
+
+Sections that have their own subcommand but are not part of `allbctl status`:
+`containers`, `security`, `systemctl` and `git`.
+
+A subcommand asked about a tool that is absent says so in one line and exits
+0, because that is the status that was asked for:
+
+```
+$ allbctl status git
+git: not installed
+
+$ allbctl status systemctl
+systemctl: not available on macOS
+```
+
+#### What is detected
+
+- **Languages**: Python, Node.js, Go, Java, Ruby, Rust, PHP, Perl, R, Scala,
+  Kotlin, Swift, Elixir, Erlang, Haskell, Lua, Dart, Zig, C#.
+- **Version managers**: nvm, pyenv, rbenv, jenv, rustup, asdf, SDKMAN.
+- **Databases**: SQLite, MySQL, MariaDB, PostgreSQL, MongoDB, Redis,
+  Cassandra, Oracle, SQL Server.
+- **Browsers**: Chrome, Chromium, Firefox, Edge, Safari, Brave, Opera, Vivaldi.
+- **AI agents**: `copilot`, `claude`, `cursor`, `aider`, `continue`, `cody`,
+  `tabby`, `codewhisperer`, `ollama`.
+- **Cloud CLIs**: `aws`, `gcloud`, `az`, `kubectl`.
+- **Package managers**:
+
+| Package manager | Linux | macOS | Windows | Counts |
+|---|---|---|---|---|
+| `dpkg`, `rpm`, `apt`, `snap`, `flatpak`, `dnf`, `yum`, `pacman` | ✅ | ❌ | ❌ | packages |
+| `brew` | ✅ | ✅ | ❌ | packages |
+| `choco`, `winget`, `scoop` | ❌ | ❌ | ✅ | packages |
+| `npm`, `pip`, `pipx`, `gem`, `cargo`, `go` | ✅ | ✅ | ✅ | global packages |
+| `ollama` | ✅ | ✅ | ✅ | models |
+| `vagrant`, `vboxmanage` | ✅ | ✅ | ✅ | VMs |
+
+`allbctl status list-packages <manager>` also prints the command it ran
+(for example `Command: apt-mark showmanual`), and with `--detail` the five
+most recently installed packages where the manager can tell.
+
+### `allbctl bootstrap`
+
+`bootstrap` describes the baseline of a workstation and checks or applies it:
+
+- the directories `~/src` (and `~/bin` on macOS);
+- `git` and the GitHub CLI `gh`, installed with the platform's package
+  manager (apt, dnf, yum, pacman, zypper or apk on Linux; Homebrew on macOS;
+  winget, Chocolatey or Scoop on Windows). The package manager is not run
+  through `sudo`, so on Linux installing them needs root;
+- an SSH key registered with GitHub (applied only with
+  `--register-ssh-keys`, which needs `gh auth login` first);
+- on macOS, a `GITHUB_TOKEN` environment variable (checked, never set);
+- the dotfiles repository cloned to `~/src/dotfiles` and its `./fresh.sh`
+  install script run;
+- the tools that the shell configuration files (`.zshrc`, `.bashrc`,
+  `.bash_profile`, `.profile`) refer to, reported as `INSTALLED` or `MISSING`.
 
 ```bash
-allbctl runtimes
+allbctl bootstrap status || allbctl bootstrap install
 ```
 
-**Detects:**
-- **Programming Languages**: Node.js, Go, PHP, Java, Python, Ruby, Rust, Perl, R, Scala, Kotlin, Swift, Elixir, Erlang, Haskell, Lua, Dart, Zig, C#
-- **Version Managers**: nvm, pyenv, rbenv, jenv, rustup, sdkman, asdf
-- **Gaming Platforms**: Steam (cross-platform detection for Linux, macOS, and Windows)
-- **SQL Databases**: MySQL, PostgreSQL, SQLite, MariaDB, SQL Server, Oracle
-- **NoSQL Databases**: MongoDB, Redis, Cassandra
-- **Kubernetes & Cloud**: kubectl, AWS CLI, Azure CLI, Google Cloud SDK
-- **HashiCorp Tools**: Terraform, Vault, Consul, Nomad
+`bootstrap status` changes nothing. It is a check: it exits 0 only when
+everything is in place, and otherwise lists what is missing on stderr and
+exits 1. `bootstrap install` attempts every step even when an earlier one
+fails, and is safe to run again.
 
-**Gaming Platform Detection:**
-Steam is detected across platforms by checking:
-- Linux: Command-line `steam` in PATH, `~/.steam/steam.sh`, `~/.local/share/Steam/steam.sh`, `/usr/bin/steam`, `/usr/games/steam`
-- macOS: `/Applications/Steam.app`, `~/Applications/Steam.app`
-- Windows: Windows Registry (`HKCU\Software\Valve\Steam`), `C:\Program Files (x86)\Steam\steam.exe`, `C:\Program Files\Steam\steam.exe`
-
-#### Projects Management
-The `projects` command helps you track git repositories in your `~/src` directory:
-
-```bash
-allbctl projects              # Summary: count + last 5 recently touched repos
-allbctl projects --all        # Show all repos
-allbctl projects --dirty      # Show only repos with uncommitted changes
-allbctl projects --clean      # Show only clean repos
-```
-
-**Features:**
-- **Recursive discovery**: Finds all git repositories in `~/src`, including nested repos
-- **Dirty status tracking**: Repos with uncommitted changes are marked with `*`
-- **Remote origin display**: Shows the user/repo from git remote (e.g., `aallbrig/allbctl`)
-- **Last modified timestamp**: Displays when each repo was last touched
-- **Recent activity**: Sorted by modification time (most recent first)
-- **Integrated into status**: The `allbctl status` command includes a Projects section showing:
-  - Total repo count and number of dirty repos
-  - Last 5 recently touched repos with dirty indicators, remote origin, and timestamps
-  - Helps catch uncommitted work that might be forgotten
-
-**Example output:**
-```
-Total repos: 4 (3 dirty)
-
-Last 5 recently touched:
-  ~/src/allbctl*           aallbrig/allbctl           2025-12-22 17:09
-  ~/src/dice-gnome-redux*  aallbrig/dice-gnome-redux  2025-12-21 11:50
-  ~/src/godot-mcp          Coding-Solo/godot-mcp      2025-12-20 11:19
-  ~/src/dotfiles*          aallbrig/dotfiles          2025-12-16 21:18
-```
-
-The output is formatted as a table with three aligned columns:
-- **Column 1**: Repository path with `*` for uncommitted changes
-- **Column 2**: Remote origin (user/repo) extracted from git remote URL
-- **Column 3**: Last modified date and time
-
-The summary shows total repos with dirty count in parentheses: `4 (3 dirty)`
-
-This feature is particularly useful for developers juggling multiple projects to quickly see which repos have uncommitted work.
-
-#### Reset Configuration
-The `bootstrap reset` command undoes what `bootstrap install` set up:
-
-```bash
-allbctl bootstrap reset
-```
-
-This displays system information and resets the computer setup configuration.
-A directory that still has contents (for example `~/src`) is **never deleted**:
-it is reported as `left untouched (not empty)`. That is the safety working, not
-a failure, so it does not affect the exit code. Any other step that cannot be
+`bootstrap reset` undoes what can be undone safely. A directory that still has
+contents (for example `~/src`) is **never deleted**: it is reported as
+`left untouched (not empty)`. That is the safety working, not a failure, so it
+does not affect the exit code. Tools, the SSH key registration and the
+dotfiles are left for you to remove by hand. Any other step that cannot be
 undone is listed on stderr and the command exits 1.
+
+### `allbctl update`
+
+Runs the update and upgrade commands of every detected package manager, one
+after another: apt, flatpak, snap, dnf, yum, pacman, brew, choco, winget, npm,
+pipx and gem. pip, cargo and go are skipped on purpose. `--dry-run` prints the
+commands without running anything; `--managers apt,npm` limits the run. A
+manager that fails does not stop the others.
 
 ### Exit Codes
 
@@ -418,8 +337,7 @@ What counts as a failure (`1`):
   were skipped is printed. A manager named in `--managers` that is supported
   but not installed on this machine is skipped, which is not a failure;
   `--dry-run` executes nothing and so never fails for this reason.
-- `allbctl bootstrap status` — the machine is not fully configured (it is a
-  check, so it can gate a script: `allbctl bootstrap status || allbctl bootstrap install`).
+- `allbctl bootstrap status` — the machine is not fully configured.
 - `allbctl bootstrap install` / `allbctl bootstrap reset` — any step failed;
   the failed steps are listed.
 - `allbctl status db <database>` / `allbctl status list-packages <manager>` /
@@ -430,8 +348,8 @@ What counts as a failure (`1`):
 What counts as a usage error (`2`), in addition to unknown commands and flags:
 extra positional arguments, an unknown name for `update --managers`,
 `status db` or `status list-packages`, combining `--all`, `--dirty` and
-`--clean` on `status projects`, a negative `--limit`, and a `--config` file
-that does not exist.
+`--clean` on `status projects`, a negative `--limit`, an `--output` other than
+`text` or `json`, and a `--config` file that does not exist.
 
 ### Scripting / JSON output
 
@@ -483,7 +401,8 @@ allbctl bootstrap status -o json | jq -r '.data.sections[].notInPlace[].step'
 ```
 
 Each kind of document has a JSON Schema (draft 2020-12), shipped in the binary
-and published with the docs site under `/schemas/v1/`:
+and published with the docs site under
+<https://aallbrig.github.io/allbctl/schemas/v1/>:
 
 ```bash
 allbctl schema                  # list the kinds
@@ -495,31 +414,40 @@ Within `apiVersion: allbctl/v1` changes are additive only; a breaking change
 gets a new `apiVersion`. See the "JSON Output" page of the docs for the list
 of kinds, the conventions and the stability policy.
 
-### Testing
+### Development
 
-#### Windows VM Testing
-To test allbctl on Windows 10 using Vagrant:
+[Task](https://taskfile.dev/installation/) is the single entry point; the
+Makefile only forwards to it. `CONTRIBUTING.md` has the full gate table.
 
 ```bash
-# Build Windows binary
-make build-windows
+task tools:install   # pinned golangci-lint, govulncheck, gitleaks, actionlint
+task setup           # install the git hooks, check the toolchain
 
-# Start Windows 10 VM
-vagrant up windows10
-
-# The VM will boot with GUI - log in and open PowerShell
-# Test the bootstrap sequence:
-cd C:\allbctl-test
-.\allbctl.exe bootstrap status    # Check initial state
-.\allbctl.exe bootstrap install   # Install components
-.\allbctl.exe bootstrap status    # Verify installation
-
-# Cleanup
-vagrant halt windows10      # Stop VM
-vagrant destroy windows10   # Remove VM
+task build           # bin/allbctl
+task test:short      # fast unit tests; skips the ones that probe this machine
+task test            # every test, with the race detector
+task ci              # every gate CI runs, in order
+task dev             # tmux session with one live pane per gate (tmuxinator)
 ```
 
-See [test/windows-vm-test.md](test/windows-vm-test.md) for detailed testing instructions.
+- **Git hooks** (`task setup`): `pre-commit` checks the staged files (secrets,
+  formatting, strict lint, `go mod tidy`), `commit-msg` enforces Conventional
+  Commits and `pre-push` runs `task ci:fast`.
+- **`task dev`** starts the tmuxinator session in `.tmuxinator/allbctl.yml`:
+  a local Grafana LGTM stack for telemetry and a `watchers` window that
+  re-runs each gate as files change. It needs tmux, tmuxinator, watchexec and
+  Docker, and runs on macOS, Linux and WSL.
+- **Docs**: the CLI reference pages and the published schemas are generated
+  (`task gen-docs`, `task gen-schemas`); `task docs-check` fails when they are
+  stale.
+
+#### Windows VM testing
+
+```bash
+task vagrant-test-windows   # boot the Windows 10 Vagrant VM and run the smoke tests
+```
+
+See [test/windows-vm-test.md](test/windows-vm-test.md) for the manual steps.
 
 ### Contributing
 Please reference the `CONTRIBUTING.md` file.

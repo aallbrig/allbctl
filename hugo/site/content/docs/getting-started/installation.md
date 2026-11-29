@@ -5,50 +5,24 @@ title: "Installation"
 
 # Installation
 
+allbctl is a single binary for Linux, macOS and Windows, on x86-64 and arm64.
+
 ## Homebrew (macOS and Linux)
 
-The easiest way to install allbctl on macOS or Linux:
+```bash
+brew install aallbrig/tap/allbctl
+```
+
+or, in two steps:
 
 ```bash
 brew tap aallbrig/tap
 brew install allbctl
 ```
 
-Or in one step:
-
-```bash
-brew install aallbrig/tap/allbctl
-```
-
-To update:
-
-```bash
-brew upgrade allbctl
-```
-
-## Chocolatey (Windows)
-
-The easiest way to install allbctl on Windows:
-
-```powershell
-choco install allbctl
-```
-
-To update:
-
-```powershell
-choco upgrade allbctl
-```
-
-To uninstall:
-
-```powershell
-choco uninstall allbctl
-```
+To update: `brew upgrade allbctl`.
 
 ## APT (Debian / Ubuntu)
-
-Install allbctl from the official APT repository:
 
 ```bash
 # Add the GPG key
@@ -62,138 +36,133 @@ sudo apt update
 sudo apt install allbctl
 ```
 
-To update:
+To update: `sudo apt update && sudo apt install --only-upgrade allbctl`.
+To uninstall: `sudo apt remove allbctl`.
 
-```bash
-sudo apt update && sudo apt upgrade allbctl
+## Chocolatey (Windows)
+
+```powershell
+choco install allbctl
 ```
 
-To uninstall:
+To update: `choco upgrade allbctl`. To uninstall: `choco uninstall allbctl`.
+
+> [!NOTE]
+> The Chocolatey community repository reviews every package version by hand
+> before listing it, and does not accept a new version while an earlier one is
+> still waiting. The version `choco` offers can therefore be behind the latest
+> release. When you need the newest one, use a release archive.
+
+## Container image
+
+Every release is published to the GitHub Container Registry as
+`ghcr.io/aallbrig/allbctl`, tagged with the version (without the leading `v`)
+and `latest`.
 
 ```bash
-sudo apt remove allbctl
+docker run --rm ghcr.io/aallbrig/allbctl:latest version
 ```
 
-## Download Latest Release
-
-The easiest way to install allbctl is to download a pre-built binary from the releases page.
-
-### Linux
+A container only sees itself. To report on the machine it runs on, share the
+host's namespaces and mount its files read-only:
 
 ```bash
-# Download latest release for Linux
-curl -LO https://github.com/aallbrig/allbctl/releases/latest/download/allbctl-linux-amd64
-
-# Make executable
-chmod +x allbctl-linux-amd64
-
-# Move to PATH
-sudo mv allbctl-linux-amd64 /usr/local/bin/allbctl
-
-# Verify installation
-allbctl --version
+docker run --rm --pid=host --net=host \
+  -v /proc:/proc:ro -v /sys:/sys:ro -v /etc:/etc:ro -v "$HOME:$HOME:ro" \
+  ghcr.io/aallbrig/allbctl:latest status
 ```
 
-### macOS
+The image runs as an unprivileged user and contains `git` and `curl`; tools
+that are not in the image (package managers, cloud CLIs, `docker`) are
+reported as not installed.
+
+## Release archives
+
+Each [release](https://github.com/aallbrig/allbctl/releases/latest) has one
+archive per platform, a `SHA256SUMS` file, and signed build provenance.
+
+| Platform | Archive | Binary inside |
+|---|---|---|
+| Linux x86-64 | `allbctl-linux-amd64.tar.gz` | `allbctl_linux_amd64` |
+| Linux arm64 | `allbctl-linux-arm64.tar.gz` | `allbctl_linux_arm64` |
+| macOS Intel | `allbctl-darwin-amd64.tar.gz` | `allbctl_darwin_amd64` |
+| macOS Apple Silicon | `allbctl-darwin-arm64.tar.gz` | `allbctl_darwin_arm64` |
+| Windows x86-64 | `allbctl-windows-amd64.zip` | `allbctl_windows_amd64.exe` |
+| Windows arm64 | `allbctl-windows-arm64.zip` | `allbctl_windows_arm64.exe` |
+
+### Linux and macOS
 
 ```bash
-# Download latest release for macOS (Intel)
-curl -LO https://github.com/aallbrig/allbctl/releases/latest/download/allbctl-darwin-amd64
+# Pick the archive for your platform from the table above
+ARCHIVE=allbctl-linux-amd64.tar.gz
 
-# Or for Apple Silicon
-curl -LO https://github.com/aallbrig/allbctl/releases/latest/download/allbctl-darwin-arm64
+curl -LO "https://github.com/aallbrig/allbctl/releases/latest/download/$ARCHIVE"
+curl -LO https://github.com/aallbrig/allbctl/releases/latest/download/SHA256SUMS
 
-# Make executable
-chmod +x allbctl-darwin-*
+# Check the download (on macOS: shasum -a 256 --check --ignore-missing SHA256SUMS)
+sha256sum --check --ignore-missing SHA256SUMS
 
-# Move to PATH
-sudo mv allbctl-darwin-* /usr/local/bin/allbctl
+tar -xzf "$ARCHIVE"
+sudo install allbctl_linux_amd64 /usr/local/bin/allbctl
 
-# Verify installation
-allbctl --version
+allbctl version
 ```
 
 ### Windows
 
 ```powershell
-# Download latest release for Windows
-# Visit: https://github.com/aallbrig/allbctl/releases/latest
-# Download: allbctl-windows-amd64.exe
+Invoke-WebRequest -Uri "https://github.com/aallbrig/allbctl/releases/latest/download/allbctl-windows-amd64.zip" -OutFile allbctl.zip
+Expand-Archive allbctl.zip -DestinationPath .
 
-# Or use PowerShell
-Invoke-WebRequest -Uri "https://github.com/aallbrig/allbctl/releases/latest/download/allbctl-windows-amd64.exe" -OutFile "allbctl.exe"
+# Put it in a directory that is on your PATH, under the name allbctl.exe
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\allbctl" | Out-Null
+Move-Item allbctl_windows_amd64.exe "$env:LOCALAPPDATA\Programs\allbctl\allbctl.exe"
 
-# Add to PATH or move to desired location
-Move-Item allbctl.exe C:\Windows\System32\
-
-# Verify installation
-allbctl --version
+allbctl version
 ```
 
-## Prerequisites for Building from Source
+### Verify the provenance
 
-- Go 1.20+ (for building from source)
-- Git (for cloning repository)
-
-## Install from Source
+The archives are attested by the release workflow. With the
+[GitHub CLI](https://cli.github.com/) you can check that an archive was built
+from this repository:
 
 ```bash
-# Clone the repository
+gh attestation verify allbctl-linux-amd64.tar.gz --repo aallbrig/allbctl
+```
+
+## From source
+
+You need the Go version named in `go.mod`, Git, and
+[Task](https://taskfile.dev/installation/).
+
+```bash
 git clone https://github.com/aallbrig/allbctl.git
 cd allbctl
 
-# Build the binary
-make build
-
-# Install to /usr/local/bin (optional)
-sudo cp bin/allbctl /usr/local/bin/
-
-# Or add to PATH
-export PATH=$PATH:$(pwd)/bin
+task build       # bin/allbctl, with the version and commit embedded
+task install     # or: go install into $GOBIN, with the same information
 ```
 
-## Build for Different Platforms
+`make build` still works; the Makefile only forwards to Task. To build the
+release binaries for every platform, run `task build-all`.
+
+## Verify the installation
 
 ```bash
-# Linux (default)
-make build
-
-# Windows
-GOOS=windows GOARCH=amd64 go build -o allbctl.exe .
-
-# macOS (Intel)
-GOOS=darwin GOARCH=amd64 go build -o allbctl .
-
-# macOS Apple Silicon
-GOOS=darwin GOARCH=arm64 go build -o allbctl .
-```
-
-## Verify Installation
-
-```bash
-allbctl --version
+allbctl version
 allbctl --help
 ```
 
-## Update
+## Shell completion
 
-### From Release
-Simply download and replace the binary with the latest version from [releases](https://github.com/aallbrig/allbctl/releases/latest).
-
-### From Source
 ```bash
-cd allbctl
-git pull
-make build
+allbctl completion bash        # also: zsh, fish, powershell
+allbctl completion zsh --help  # how to load it in your shell
 ```
 
 ## Uninstall
 
-```bash
-# If installed to /usr/local/bin
-sudo rm /usr/local/bin/allbctl
-
-# Or just remove the repository
-rm -rf ~/path/to/allbctl
-```
-
+Use the package manager you installed with (`brew uninstall allbctl`,
+`sudo apt remove allbctl`, `choco uninstall allbctl`), or delete the binary
+you copied onto your `PATH`.

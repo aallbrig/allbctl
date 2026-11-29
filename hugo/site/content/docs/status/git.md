@@ -11,6 +11,7 @@ Display git global configuration including user name, email, and default editor.
 
 ```bash
 allbctl status git
+allbctl status git --output json
 ```
 
 ## Output
@@ -18,8 +19,8 @@ allbctl status git
 ```
 Git Global Configuration:
 
-  User Name:  Jane Developer
-  User Email: jane@example.com
+  User Name:  Dev Eloper
+  User Email: dev@example.test
   Editor:     vim
 ```
 
@@ -30,6 +31,11 @@ Git Global Configuration:
   User Name:  (not set)
   User Email: (not set)
   Editor:     (not set)
+```
+
+If git is not installed, the command says so in one line and exits 0:
+```
+git: not installed
 ```
 
 ## Configuration Shown
@@ -48,4 +54,5 @@ Git Global Configuration:
 
 ## Integration
 
-Git configuration is shown inline in the `allbctl status` output. Run this subcommand to see it in isolation.
+Git configuration is not part of the `allbctl status` report; run the
+subcommand to see it.

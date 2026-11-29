@@ -30,9 +30,15 @@ Shows detected databases with status and version:
 
 ```
 sqlite3:     installed  3.45.1 2024-01-30 16:01:20 e876e51a0ed5c5b3126f52e5320443..., 8 .db files
-postgres:    running PostgreSQL 14.5
-mysql:       installed mysql Ver 8.0.36
-redis:       running Redis server v=6.0.16
+postgres:    running    psql (PostgreSQL) 16.6
+mysql:       installed  mysql  Ver 8.0.39 for Linux on x86_64 (MySQL Community Server - GPL)
+redis:       running    redis-cli 7.2.4
+```
+
+When no database client is installed:
+
+```
+No databases detected
 ```
 
 ### Detailed Mode
@@ -48,7 +54,7 @@ Sqlite3:
     - ~/src/test-project/test.sqlite
     - ~/src/test-project/app.sqlite3
   Environment Variables:
-    SQLITE_HISTORY=/home/user/.sqlite_history
+    SQLITE_HISTORY=/home/dev/.sqlite_history
 
 Postgres:
 ----------------------------------------
@@ -71,11 +77,15 @@ Shows information for one database only:
 allbctl status db sqlite3 --detail
 ```
 
-If the database is not detected:
+If the database is known but not installed on this machine (exit code 1):
 ```
-Database 'mongodb' not detected on this system
+Error: database "mongodb" not detected on this system
 ```
-(exit code 1)
+
+A name allbctl does not know is a usage error (exit code 2):
+```
+Error: unknown database "bogus" (known: cassandra, mariadb, mongodb, mysql, oracle, postgres, redis, sqlite3, sqlserver)
+```
 
 ## Supported Databases
 
@@ -130,13 +140,15 @@ Database 'mongodb' not detected on this system
 - Server version (if different from client)
 - Server running status (RUNNING / not running)
 - Database files with full paths (file-based DBs)
-- Environment variables (filtered by database-specific prefixes)
+- Environment variables (filtered by database-specific prefixes); values
+  that look like credentials (passwords, tokens, connection strings) are
+  redacted
 - Summary line listing all detected databases
 
 ## Detection Logic
 
 ### Client Detection
-- Checks if client binary exists in PATH (`which <binary>`)
+- Checks if client binary exists in PATH
 - Gets version using standard version flags
 - Only shows database if client is installed
 
@@ -168,16 +180,8 @@ Collects variables with known prefixes:
 ```bash
 $ allbctl status db
 sqlite3:     installed  3.45.1 2024-01-30 16:01:20 e876e51a0ed5c5b3126f52e5320443..., 8 .db files
-postgres:    running PostgreSQL 14.5
-redis:       running Redis server v=6.0.16
-```
-
-### Production Server
-```bash
-$ allbctl status db
-postgres:    running PostgreSQL 14.5
-mongodb:     running db version v5.0.9
-redis:       running Redis server v=6.2.7
+postgres:    running    psql (PostgreSQL) 16.6
+redis:       running    redis-cli 7.2.4
 ```
 
 ### SQLite Project Details
@@ -200,10 +204,12 @@ The main `allbctl status` command includes a one-line database summary:
 
 ```
 Runtimes:  Python (3.12.3), Go (1.25.5)
-Databases: sqlite3, postgres (running), redis (running)
+Databases: sqlite3 (3.45.1), postgres (16.6) [running], redis (7.2.4) [running]
 ```
 
-Shows detected databases with "(running)" indicator for active servers.
+Each database is shown with its client version (and `current → newer` when a
+newer release is known); `[running]` marks a server that is up. The line is
+left out when no database is detected.
 
 ## Notes
 

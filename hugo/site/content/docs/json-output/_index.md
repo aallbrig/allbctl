@@ -112,7 +112,7 @@ allbctl schema --all            # all of them as one self-contained bundle
 ```
 
 The same files are published with this site under
-[`/schemas/v1/`](/schemas/v1/bundle.schema.json): `<Kind>.schema.json`,
+[`/schemas/v1/`](https://aallbrig.github.io/allbctl/schemas/v1/bundle.schema.json): `<Kind>.schema.json`,
 `envelope.schema.json` and `bundle.schema.json`. A kind's schema refers to
 `envelope.schema.json` by a relative `$ref`; the bundle needs no other file.
 

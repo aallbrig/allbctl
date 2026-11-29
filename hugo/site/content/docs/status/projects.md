@@ -19,12 +19,15 @@ allbctl status projects --limit 5
 # Show all repositories explicitly
 allbctl status projects --all
 
-# Show only dirty repos (with uncommitted changes)
+# Show only dirty repos
 allbctl status projects --dirty
 
 # Show only clean repos
 allbctl status projects --clean
 ```
+
+`--all`, `--dirty` and `--clean` cannot be combined, and `--limit` must not be
+negative; either is a usage error (exit code 2).
 
 ## Flags
 
@@ -32,8 +35,8 @@ allbctl status projects --clean
 |------|-------------|
 | `--limit int` | Limit the number of projects shown (0 = no limit, show all) |
 | `--all` | Show all detected git repos |
-| `--dirty` | Show only repos with uncommitted changes |
-| `--clean` | Show only repos with no uncommitted changes |
+| `--dirty` | Show only dirty repos |
+| `--clean` | Show only clean repos |
 | `-v, --verbose` | Show detailed information including changed files, CI status, and language breakdown |
 | `--languages` | Show language breakdown for each repo (default `true`; use `--languages=false` to hide) |
 
@@ -45,15 +48,34 @@ Shows all repositories sorted by most recently modified:
 ```
 Projects: 12 total (7 dirty)
   Recently touched (12):
-    ~/src/allbctl*                  aallbrig/allbctl                   2026-03-07 16:19 EST
-    ~/src/stock-market-words        aallbrig/stock-market-words        2026-03-07 11:40 EST
-    ~/src/dice-gnome-redux          aallbrig/dice-gnome-redux          2025-12-21 11:50 EST
-    ~/src/godot-mcp                 Coding-Solo/godot-mcp              2025-12-20 11:19 EST
-    ~/src/dotfiles                  aallbrig/dotfiles                  2025-12-16 21:18 EST
+    ~/src/allbctl*   dev/allbctl        2026-03-07 16:19 EST -0500  [uncommitted changes]
+    ~/src/dotfiles   dev/dotfiles       2026-03-07 11:40 EST -0500  ✓
+    ~/src/notes*     dev/notes          2026-03-06 15:41 EST -0500  [unpushed commits]
+    ~/src/scratch*   -                  2026-03-05 14:49 EST -0500  [uncommitted changes, no upstream]
+    ~/src/website*   dev/website        2026-03-04 14:30 EST -0500  [ci failed]
+    ~/src/tools      example/tools      2026-03-01 09:02 EST -0500
     ...
 ```
 
-Repositories with uncommitted changes are marked with an asterisk (*).
+The columns are the path, the `owner/repo` of the `origin` remote (`-` when
+there is none) and when the repository was last touched.
+
+### Dirty repositories
+
+A dirty repository is marked with an asterisk (`*`) and followed by the
+reasons, in brackets:
+
+| Label | Meaning |
+|---|---|
+| `uncommitted changes` | staged, unstaged or untracked files |
+| `unpushed commits` | commits that are not on the upstream branch |
+| `no upstream` | the current branch tracks no remote branch |
+| `ci failed` | a CI check of the current branch failed |
+| `ci pending` | a CI check of the current branch is still running |
+
+A trailing `✓` means the CI checks of the current branch passed. CI status is
+read with the GitHub CLI (`gh`); without it, or for a repository that is not
+on GitHub, there is simply no CI information.
 
 ### Verbose Mode (`-v`)
 
@@ -64,7 +86,7 @@ allbctl status projects -v
 ```
 
 ```
-  ~/src/allbctl*  aallbrig/allbctl  2026-03-29 11:09 EDT -0400  [uncommitted changes]  ✓
+  ~/src/allbctl*  dev/allbctl  2026-03-29 11:09 EDT -0400  [uncommitted changes]  ✓
       Languages: Go: 330.8 KB (74%) | Markdown: 83.7 KB (18%) | YAML: 8.4 KB (1%) | Shell: 7.8 KB (1%)
       ✓ test (ubuntu-latest)
       ✓ lint
@@ -102,29 +124,42 @@ allbctl status projects --limit 5
 
 ```
 Projects: 12 total (7 dirty)
-  Recently touched (5):
-    ~/src/allbctl*                  aallbrig/allbctl                   2026-03-07 16:19 EST
-    ~/src/stock-market-words        aallbrig/stock-market-words        2026-03-07 11:40 EST
-    ~/src/dice-gnome-redux          aallbrig/dice-gnome-redux          2025-12-21 11:50 EST
-    ~/src/godot-mcp                 Coding-Solo/godot-mcp              2025-12-20 11:19 EST
-    ~/src/dotfiles                  aallbrig/dotfiles                  2025-12-16 21:18 EST
+  Last 5 recently touched:
+    ~/src/allbctl*   dev/allbctl        2026-03-07 16:19 EST -0500  [uncommitted changes]
+    ~/src/dotfiles   dev/dotfiles       2026-03-07 11:40 EST -0500  ✓
+    ~/src/notes*     dev/notes          2026-03-06 15:41 EST -0500  [unpushed commits]
+    ~/src/scratch*   -                  2026-03-05 14:49 EST -0500  [uncommitted changes, no upstream]
+    ~/src/website*   dev/website        2026-03-04 14:30 EST -0500  [ci failed]
+```
+
+### All (`--all`)
+
+The same repositories under a line of totals (a total that is zero is left
+out):
+
+```
+Total projects: 12  Total dirty: 7  Total clean: 5  Total unpushed commits: 3  Total modified files: 14  Total untracked files: 6  Total CI failed: 1
+
+  ~/src/allbctl*   dev/allbctl        2026-03-07 16:19 EST -0500  [uncommitted changes]
+  ~/src/dotfiles   dev/dotfiles       2026-03-07 11:40 EST -0500  ✓
+  ...
 ```
 
 ### Dirty only (`--dirty`)
 ```
-Projects: 7 total (7 dirty)
+Total dirty: 7  Total unpushed commits: 3  Total modified files: 14  Total untracked files: 6  Total CI failed: 1
 
-  ~/src/allbctl*             aallbrig/allbctl             2026-03-07 16:19 EST
-  ~/src/dotfiles*            aallbrig/dotfiles            2025-12-16 21:18 EST
+  ~/src/allbctl*   dev/allbctl        2026-03-07 16:19 EST -0500  [uncommitted changes]
+  ~/src/notes*     dev/notes          2026-03-06 15:41 EST -0500  [unpushed commits]
   ...
 ```
 
 ### Clean only (`--clean`)
 ```
-Projects: 5 total
+Total clean: 5
 
-  ~/src/stock-market-words   aallbrig/stock-market-words  2026-03-07 11:40 EST
-  ~/src/godot-mcp            Coding-Solo/godot-mcp        2025-12-20 11:19 EST
+  ~/src/dotfiles   dev/dotfiles       2026-03-07 11:40 EST -0500  ✓
+  ~/src/tools      example/tools      2026-03-01 09:02 EST -0500
   ...
 ```
 
@@ -132,7 +167,7 @@ Projects: 5 total
 
 - Automatically finds all git repositories in ~/src
 - Shows repository path, origin remote, and last modification time
-- Marks dirty repositories (uncommitted changes) with *
+- Marks dirty repositories with * and says why
 - Sorts by modification time (most recent first)
 - Supports filtering by dirty/clean status
 - Verbose mode shows language breakdown, CI check status, and changed files
@@ -145,7 +180,7 @@ The `allbctl status` command includes a projects section limited to 5 repos:
 
 ```
 Projects: 12 total (7 dirty)
-  Recently touched (5):
+  Last 5 recently touched:
     ~/src/allbctl*  ...
     ...
 ```

@@ -5,7 +5,7 @@ title: "Bootstrap Reset"
 
 # Bootstrap Reset
 
-Reset your bootstrap configuration by removing installed components.
+Undo what `bootstrap install` set up, as far as that can be done safely.
 
 ## Usage
 
@@ -13,61 +13,43 @@ Reset your bootstrap configuration by removing installed components.
 allbctl bootstrap reset
 ```
 
+There is no confirmation prompt and no dry run.
+
 ## What It Does
 
-Removes bootstrap components in **reverse order** of installation:
+For each part of the baseline:
 
-1. **Shell Config Tools** - (tracking only, not removed)
-2. **Dotfiles** - (manual removal recommended)
-3. **SSH Configuration** - (manual removal recommended)
-4. **Required Tools** - (manual removal recommended)
-5. **Expected Directories** - (manual removal recommended)
+| Part | What reset does |
+|---|---|
+| Expected directories (`~/src`, `~/bin` on macOS) | Removes the directory **only if it is empty** |
+| Required tools (`git`, `gh`) | Nothing: `❌ Cannot auto-uninstall git - please uninstall manually` |
+| SSH key registration | Nothing: `❌ Cannot auto-uninstall SSH key registration - please remove manually from GitHub` |
+| `GITHUB_TOKEN` (macOS) | Nothing: the variable is yours to unset |
+| Dotfiles | Nothing: `❌ Cannot auto-uninstall dotfiles from <path> - please remove manually` |
+| Shell config tools | Nothing: `Shell config tools checker does not support uninstall` |
 
-## Important Notes
+### Directories with contents are never deleted
 
-### Manual Removal Recommended
-
-For safety, most components show instructions for manual removal rather than auto-removing:
-
-```
-❌ Cannot auto-uninstall SSH key registration - please remove manually from GitHub
-❌ Cannot auto-uninstall dotfiles - please remove manually
-```
-
-This prevents accidental data loss.
-
-### What Gets Auto-Removed
-
-Currently, reset is primarily for testing and shows status but requires manual cleanup.
-
-## Example Output
-
-```bash
-$ allbctl bootstrap reset
-```
+A directory that still has anything in it, such as a `~/src` full of
+repositories, is left exactly as it is and reported:
 
 ```
-System Info
------
-OS: ubuntu 22.04
-Hostname: workstation
-
-Uninstalling: Shell Config Tools
-❌ Cannot auto-uninstall shell config tracking
-
-Uninstalling: Dotfiles
-❌ Cannot auto-uninstall dotfiles from ~/src/dotfiles - please remove manually
-
-Uninstalling: SSH Configuration
-❌ Cannot auto-uninstall SSH key registration - please remove manually from GitHub
-
-Uninstalling: Required Tools
-❌ Cannot auto-uninstall gh - please remove manually
-❌ Cannot auto-uninstall git - please remove manually
-
-Uninstalling: Expected Directories
-❌ Cannot auto-uninstall ~/src - please remove manually
+Expected Directory /home/dev/src: left untouched (not empty)
 ```
+
+That is the safety working, not a failure, so it does not affect the exit
+code.
+
+## Output and Exit Code
+
+The command first prints a short `System Info` block, then one block per part
+of the baseline with what was (or was not) undone, then the
+`left untouched` notices.
+
+- Exit code 0: nothing failed. Directories that were left untouched and the
+  parts that are yours to remove by hand do not count as failures.
+- Exit code 1: a step that should have been undone could not be; the failed
+  steps are listed on stderr.
 
 ## Manual Cleanup
 
@@ -111,113 +93,30 @@ winget uninstall Git.Git
 
 ### Remove Directories
 ```bash
-# Only if empty or you're sure
+# Only when you are sure nothing in it is needed
 rm -rf ~/src
 ```
 
-## Why Manual Removal?
+## Why So Little Is Removed
 
-Bootstrap reset doesn't auto-remove components because:
-
-1. **Data Safety** - Prevents accidental deletion of code in ~/src
-2. **SSH Keys** - Removing from GitHub requires API access
-3. **System Tools** - git/gh might be used by other applications
-4. **Dotfiles** - May contain important customizations
+1. **Data safety** - `~/src` holds your code
+2. **SSH keys** - removing one from GitHub changes your account
+3. **System tools** - git and gh are used by other software
+4. **Dotfiles** - they may contain changes you have not pushed
 
 ## Testing Workflow
 
-For testing bootstrap in a clean environment:
+Reset is mostly useful when testing bootstrap in a throwaway VM or container:
 
 ```bash
-# Install
 allbctl bootstrap install
-
-# Check status
 allbctl bootstrap status
-
-# Reset (shows what to remove)
 allbctl bootstrap reset
-
-# Manual cleanup
-rm -rf ~/src/dotfiles
-# ... other manual steps
-
-# Verify clean state
+# ... remove the rest by hand
 allbctl bootstrap status
-```
-
-## Use Cases
-
-### Testing Bootstrap
-Test installation in a VM:
-```bash
-# Install
-allbctl bootstrap install
-
-# Test
-allbctl bootstrap status
-
-# Clean up for next test
-allbctl bootstrap reset
-# Then manually remove components
-```
-
-### Troubleshooting Installation
-If installation goes wrong:
-```bash
-# Reset to see what was installed
-allbctl bootstrap reset
-
-# Manually clean up problem components
-# Then try again
-allbctl bootstrap install
-```
-
-### Moving to Clean Slate
-Before switching dotfiles repositories or major changes:
-```bash
-allbctl bootstrap reset
-# Manually remove old setup
-# Configure new setup
-allbctl bootstrap install
-```
-
-## Future Enhancement
-
-A future version might include:
-- `--force` flag for actual removal
-- Selective component removal
-- Backup before removal
-- More automated cleanup
-
-## Alternatives
-
-Instead of reset, you can:
-
-### Selectively Remove Components
-```bash
-# Just remove dotfiles
-rm -rf ~/src/dotfiles
-
-# Just uninstall gh
-sudo apt remove gh  # or brew uninstall gh
-```
-
-### Fresh OS Install
-For complete clean slate:
-- Reinstall operating system
-- Or use a new VM/container
-
-### Check and Reinstall
-```bash
-# Check what's there
-allbctl bootstrap status
-
-# Reinstall over existing (idempotent)
-allbctl bootstrap install
 ```
 
 ## Related Commands
 
 - [Bootstrap Status](status) - Check current state
-- [Bootstrap Install](install) - Install components
+- [Bootstrap Install](install) - Apply the baseline
