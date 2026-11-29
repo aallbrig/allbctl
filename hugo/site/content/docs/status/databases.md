@@ -29,10 +29,10 @@ allbctl status db sqlite3 --detail
 Shows detected databases with status and version:
 
 ```
-sqlite3:     installed  3.45.1 2024-01-30 16:01:20 e876e51a0ed5c5b3126f52e5320443..., 8 .db files
-postgres:    running    psql (PostgreSQL) 16.6
-mysql:       installed  mysql  Ver 8.0.39 for Linux on x86_64 (MySQL Community Server - GPL)
-redis:       running    redis-cli 7.2.4
+sqlite3:     installed  3.45.1, 8 .db files
+postgres:    running    16.6
+mysql:       installed  8.0.39
+redis:       running    7.2.4
 ```
 
 When no database client is installed:
@@ -179,9 +179,9 @@ Collects variables with known prefixes:
 ### Development Machine
 ```bash
 $ allbctl status db
-sqlite3:     installed  3.45.1 2024-01-30 16:01:20 e876e51a0ed5c5b3126f52e5320443..., 8 .db files
-postgres:    running    psql (PostgreSQL) 16.6
-redis:       running    redis-cli 7.2.4
+sqlite3:     installed  3.45.1, 8 .db files
+postgres:    running    16.6
+redis:       running    7.2.4
 ```
 
 ### SQLite Project Details

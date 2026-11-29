@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -61,26 +62,102 @@ func TestEnvVarsWithPrefixes(t *testing.T) {
 	}
 }
 
-func TestSummaryVersion(t *testing.T) {
-	long := strings.Repeat("x", dbSummaryVersionWidth+5)
+// databaseVersionSamples is what each client prints for its version flag,
+// and the version number that is shown for it.
+var databaseVersionSamples = []struct {
+	name     string
+	database string
+	output   string
+	want     string
+}{
+	{
+		"sqlite3 prints a date and a source hash after the version", "sqlite3",
+		"3.45.1 2024-01-30 16:01:20 e876e51a0ed5c5b3126f52e532044363a014bc594cfefa87ffb5b82257cc467a (64-bit)", "3.45.1",
+	},
+	{
+		"mysql", "mysql",
+		"mysql  Ver 8.0.39 for Linux on x86_64 (MySQL Community Server - GPL)", "8.0.39",
+	},
+	{
+		"mysql with a distribution suffix", "mysql",
+		"mysql  Ver 8.0.39-0ubuntu0.24.04.2 for Linux on x86_64 ((Ubuntu))", "8.0.39-0ubuntu0.24.04.2",
+	},
+	{
+		"mysql from Homebrew", "mysql",
+		"mysql  Ver 9.0.1 for macos14.4 on arm64 (Homebrew)", "9.0.1",
+	},
+	{
+		"mariadb: Ver is the client protocol, Distrib the release", "mariadb",
+		"mariadb  Ver 15.1 Distrib 10.11.6-MariaDB, for debian-linux-gnu (x86_64) using  EditLine wrapper", "10.11.6",
+	},
+	{
+		"mariadb 11", "mariadb",
+		"mariadb from 11.4.2-MariaDB, client 15.2 for osx10.19 (arm64) using  EditLine wrapper", "11.4.2",
+	},
+	{"postgres", dbPostgres, "psql (PostgreSQL) 16.6", "16.6"},
+	{
+		"postgres with a distribution suffix", dbPostgres,
+		"psql (PostgreSQL) 16.6 (Ubuntu 16.6-0ubuntu0.24.04.1)", "16.6",
+	},
+	{"postgres from Homebrew", dbPostgres, "psql (PostgreSQL) 17.2 (Homebrew)", "17.2"},
+	{"mongodb", "mongodb", "2.3.7", "2.3.7"},
+	{"redis", "redis", "redis-cli 7.0.15", "7.0.15"},
+	{"cassandra", "cassandra", "cqlsh 6.1.0", "6.1.0"},
+	{
+		"oracle prints the release and then the exact version", "oracle",
+		"\nSQL*Plus: Release 21.0.0.0.0 - Production\nVersion 21.3.0.0.0\n", "21.3.0.0.0",
+	},
+	{
+		"sqlserver", "sqlserver",
+		"Microsoft (R) SQL Server Command Line Tool\nVersion 16.0.1000.6 Linux\nCopyright (C) 2017 Microsoft Corporation.\n", "16.0.1000.6",
+	},
+	{"a banner without a version", "redis", "redis-cli", ""},
+	{"an error instead of a version", dbPostgres, "psql: error: could not find own program executable", ""},
+	{"no output", "mysql", "", ""},
+}
 
-	tests := []struct {
-		name    string
-		version string
-		want    string
-	}{
-		{"missing", "", "unknown"},
-		{"short", "psql (PostgreSQL) 16.6", "psql (PostgreSQL) 16.6"},
-		{"first line only", "mongosh 2.3.7\nbuilt with care\n", "mongosh 2.3.7"},
-		{"exactly at the limit", strings.Repeat("y", dbSummaryVersionWidth), strings.Repeat("y", dbSummaryVersionWidth)},
-		{"too long is truncated", long, strings.Repeat("x", dbSummaryVersionWidth-3) + "..."},
-	}
-
-	for _, tt := range tests {
+func TestExtractDatabaseVersion_PerDatabase(t *testing.T) {
+	for _, tt := range databaseVersionSamples {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := summaryVersion(tt.version); got != tt.want {
-				t.Errorf("summaryVersion() = %q, want %q", got, tt.want)
+			if got := extractDatabaseVersion(tt.database, tt.output); got != tt.want {
+				t.Errorf("extractDatabaseVersion(%s, %q) = %q, want %q", tt.database, tt.output, got, tt.want)
 			}
+		})
+	}
+}
+
+func TestEveryDatabaseHasAVersionSample(t *testing.T) {
+	sampled := map[string]bool{}
+	for _, sample := range databaseVersionSamples {
+		sampled[sample.database] = true
+	}
+	for _, name := range knownDatabaseNames() {
+		if !sampled[name] {
+			t.Errorf("no version sample for %s", name)
+		}
+	}
+}
+
+// `status db` and the "Databases:" line of `status` must show the same
+// version for the same client output.
+func TestDatabaseSummaryAndStatusLineShowTheSameVersion(t *testing.T) {
+	verbatim := func(_, version string) string { return version }
+
+	for _, tt := range databaseVersionSamples {
+		t.Run(tt.name, func(t *testing.T) {
+			info := &DatabaseInfo{Name: tt.database, ClientVersion: tt.output}
+
+			summary := formatDatabaseSummary(info)
+			statusLine := formatDatabaseStatusLine([]*DatabaseInfo{info}, verbatim)
+
+			wantSummary := fmt.Sprintf("%-12s %-10s %s\n", tt.database+":", "installed", tt.want)
+			wantStatusLine := fmt.Sprintf("Databases: %s (%s)\n", tt.database, tt.want)
+			if tt.want == "" {
+				wantSummary = fmt.Sprintf("%-12s %-10s %s\n", tt.database+":", "installed", "version unknown")
+				wantStatusLine = fmt.Sprintf("Databases: %s\n", tt.database)
+			}
+			assertText(t, summary, wantSummary)
+			assertText(t, statusLine, wantStatusLine)
 		})
 	}
 }
@@ -93,18 +170,27 @@ func TestFormatDatabaseSummary(t *testing.T) {
 	}{
 		{
 			name: "installed file database",
-			info: &DatabaseInfo{Name: "sqlite3", ClientVersion: "3.45.1 2024-01-30", DatabaseFiles: []string{"a.db", "b.db"}},
-			want: "sqlite3:     installed  3.45.1 2024-01-30, 2 .db files\n",
+			info: &DatabaseInfo{
+				Name:          "sqlite3",
+				ClientVersion: "3.45.1 2024-01-30 16:01:20 e876e51a0ed5c5b3126f52e532044363a014bc594cfefa87ffb5b82257cc467a",
+				DatabaseFiles: []string{"a.db", "b.db"},
+			},
+			want: "sqlite3:     installed  3.45.1, 2 .db files\n",
 		},
 		{
 			name: "running server",
 			info: &DatabaseInfo{Name: "redis", ClientVersion: "redis-cli 7.0.15", IsRunning: true},
-			want: "redis:       running    redis-cli 7.0.15\n",
+			want: "redis:       running    7.0.15\n",
+		},
+		{
+			name: "mysql banner",
+			info: &DatabaseInfo{Name: "mysql", ClientVersion: "mysql  Ver 8.0.39 for Linux on x86_64 (MySQL Community Server - GPL)"},
+			want: "mysql:       installed  8.0.39\n",
 		},
 		{
 			name: "no version output",
 			info: &DatabaseInfo{Name: "sqlserver"},
-			want: "sqlserver:   installed  unknown\n",
+			want: "sqlserver:   installed  version unknown\n",
 		},
 	}
 
@@ -255,7 +341,7 @@ func TestFormatAllDatabases(t *testing.T) {
 	})
 
 	t.Run("summary lines", func(t *testing.T) {
-		want := "redis:       installed  redis-cli 7.0.15\n" +
+		want := "redis:       installed  7.0.15\n" +
 			"sqlite3:     installed  3.45.1\n"
 		assertText(t, formatAllDatabases([]*DatabaseInfo{redis, sqlite}, false), want)
 	})
@@ -306,13 +392,15 @@ func TestExtractDatabaseVersionEdgeCases(t *testing.T) {
 		output string
 		want   string
 	}{
-		{"mariadb shares the mysql banner", "mariadb", "mariadb  Ver 15.1 Distrib 10.11.6-MariaDB, for debian-linux-gnu", "15.1"},
-		{"mysql banner without Ver", "mysql", "mysql from 8.0", ""},
-		{"psql without the marker", "postgres", "psql 16.6", ""},
+		{"mariadb without a release falls back to the mysql banner", "mariadb", "mariadb  Ver 15.1 for debian-linux-gnu", "15.1"},
+		{"mysql banner without Ver falls back to the first version-like word", "mysql", "mysql from 8.0", "8.0"},
+		{"psql without the marker falls back to the first version-like word", "postgres", "psql 16.6", "16.6"},
 		{"mongosh skips non-version words", "mongodb", "mongosh v-next 2.3.7", "2.3.7"},
 		{"redis with only one word", "redis", "redis-cli", ""},
 		{"empty output", "sqlite3", "   ", ""},
-		{"database without an extractor", "oracle", "SQL*Plus: Release 21.0.0.0.0", ""},
+		{"oracle without a Version line shows the release", "oracle", "SQL*Plus: Release 21.0.0.0.0", "21.0.0.0.0"},
+		{"a word after the marker that is no version is not shown", "mysql", "mysql  Ver unknown for Linux", ""},
+		{"a database without a rule of its own gets the generic one", "not-a-database", "tool 1.2.3", "1.2.3"},
 	}
 
 	for _, tt := range tests {
