@@ -44,18 +44,29 @@ type SystemctlInfo struct {
 	UserFailed    int
 }
 
+// systemctlBinary is the systemd control tool.
+const systemctlBinary = "systemctl"
+
+// systemctlNotice explains why there are no systemd services to report: the
+// operating system has no systemd, or systemctl is not installed (as in most
+// containers). It is empty when systemd can be queried.
+func systemctlNotice(goos string, installed bool) string {
+	switch {
+	case goos != goosLinux:
+		return notAvailableNotice(systemctlBinary, goos)
+	case !installed:
+		return notInstalledNotice(systemctlBinary)
+	default:
+		return ""
+	}
+}
+
 // PrintSystemctlInfo prints the systemd service counts, or a one-line
 // explanation when systemd is not available on this host.
 func PrintSystemctlInfo(ctx context.Context) {
-	if runtime.GOOS != goosLinux {
-		fmt.Println("Systemctl is only available on Linux systems")
-		telemetry.Logger.InfoContext(ctx, "status.systemctl", "available", false, "reason", "non-linux")
-		return
-	}
-
-	if !proc.Exists("systemctl") {
-		fmt.Println("Systemctl not found on this system")
-		telemetry.Logger.InfoContext(ctx, "status.systemctl", "available", false, "reason", "not-installed")
+	if notice := systemctlNotice(runtime.GOOS, proc.Exists(systemctlBinary)); notice != "" {
+		fmt.Println(notice)
+		telemetry.Logger.InfoContext(ctx, "status.systemctl", "available", false, "reason", notice)
 		return
 	}
 
@@ -111,7 +122,7 @@ func gatherSystemctlInfo(ctx context.Context) *SystemctlInfo {
 // countServiceUnits counts the service units in the given state, for the
 // user manager when user is set and the system manager otherwise.
 func countServiceUnits(ctx context.Context, user bool, state string) int {
-	out, err := proc.OutputString(ctx, "systemctl", listUnitsArgs(user, state)...)
+	out, err := proc.OutputString(ctx, systemctlBinary, listUnitsArgs(user, state)...)
 	if err != nil {
 		return 0
 	}

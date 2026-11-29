@@ -477,6 +477,97 @@ func TestStatusSubcommandsTerminate(t *testing.T) {
 	}
 }
 
+// withoutTools is an environment in which no external tool can be found:
+// PATH holds one empty directory.
+func withoutTools(t *testing.T) []string {
+	t.Helper()
+	return []string{"PATH=" + t.TempDir()}
+}
+
+// systemctlNotice is what `status systemctl` says where systemd cannot be
+// queried: it does not exist on macOS and Windows, and is absent from PATH
+// in the withoutTools environment on Linux.
+func systemctlNotice() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "systemctl: not available on macOS"
+	case "windows":
+		return "systemctl: not available on Windows"
+	default:
+		return "systemctl: not installed"
+	}
+}
+
+// TestMissingToolIsANoticeNotAFailure: asking about a tool that is absent is
+// answered with one line on stdout, worded the same way by every command,
+// and exit code 0. It is status information, not a failure.
+func TestMissingToolIsANoticeNotAFailure(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "git", args: []string{"status", "git"}, want: "git: not installed"},
+		{name: "systemctl", args: []string{"status", "systemctl"}, want: systemctlNotice()},
+		{name: "aws", args: []string{"status", "cloud-native", "aws"}, want: "aws: not installed"},
+		{
+			name: "every cloud CLI", args: []string{"status", "cloud-native"},
+			want: "cloud CLIs (aws, gcloud, az, kubectl): not installed",
+		},
+		// The throwaway HOME has no ~/src.
+		{name: "projects", args: []string{"status", "projects"}, want: "~/src: no such directory"},
+		{name: "projects --all", args: []string{"status", "projects", "--all"}, want: "~/src: no such directory"},
+		{name: "projects --dirty", args: []string{"status", "projects", "--dirty"}, want: "~/src: no such directory"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			res := run(t, withoutTools(t), tc.args...)
+
+			if res.exitCode != 0 {
+				t.Errorf("exit code = %d, want 0\nstderr:\n%s", res.exitCode, res.stderr)
+			}
+			if got := strings.ReplaceAll(res.stdout, "\r\n", "\n"); got != tc.want+"\n" {
+				t.Errorf("stdout = %q, want the one-line notice %q", res.stdout, tc.want)
+			}
+			if res.stderr != "" {
+				t.Errorf("a notice is not an error, but stderr has:\n%s", res.stderr)
+			}
+		})
+	}
+}
+
+// TestStatusSubcommandsWithoutAnyTool runs every status subcommand where
+// none of the tools it would query exists. None may fail, and none may
+// leave the user looking at empty output.
+func TestStatusSubcommandsWithoutAnyTool(t *testing.T) {
+	t.Parallel()
+
+	subcommands := [][]string{
+		{"runtimes"}, {"list-packages"}, {"projects"}, {"db"}, {"network"}, {"containers"},
+		{"security"}, {"systemctl"}, {"git"}, {"ports"}, {"cloud-native"}, {"cloud-native", "aws"},
+	}
+
+	for _, sub := range subcommands {
+		t.Run(strings.Join(sub, " "), func(t *testing.T) {
+			t.Parallel()
+			res := run(t, withoutTools(t), append([]string{"status"}, sub...)...)
+			if res.exitCode != 0 {
+				t.Errorf("exit code = %d, want 0\nstderr:\n%s", res.exitCode, res.stderr)
+			}
+			if strings.TrimSpace(res.stdout) == "" {
+				t.Error("command printed nothing to stdout")
+			}
+			if strings.Contains(res.combined(), "panic:") {
+				t.Errorf("command panicked:\n%s", res.combined())
+			}
+		})
+	}
+}
+
 func TestFullStatusTerminates(t *testing.T) {
 	res := run(t, nil, "status")
 	if res.exitCode != 0 {

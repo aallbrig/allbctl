@@ -135,10 +135,11 @@ Examples:
 			printProjectsSummary(ctx)
 		default:
 			// Every project (no limit), unless --limit is specified.
-			block := formatProjectsInline(gatherProjects(ctx), limitFlag)
+			overview := gatherProjects(ctx)
+			block := formatProjectsInline(overview, limitFlag)
 			if block == "" {
 				// Asked for explicitly, so say so rather than print nothing.
-				block = "Projects: no git repositories found in ~/src\n"
+				block = overview.Problem + "\n"
 			}
 			fmt.Print(block)
 		}
@@ -216,22 +217,26 @@ type CICheck struct {
 	Conclusion string `json:"conclusion"`
 }
 
-// srcRepos finds the git repositories under ~/src. problem explains, in
-// user-facing words, why there is nothing to show when repos is empty.
+// srcDirName is how the directory holding the user's projects is shown.
+const srcDirName = "~/src"
+
+// srcRepos finds the git repositories under ~/src. problem is the one-line
+// notice (see notices.go) explaining why there is nothing to show when
+// repos is empty.
 func srcRepos(ctx context.Context) (repos []string, problem string) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, fmt.Sprintf("Error getting home directory: %v", err)
+		return nil, fmt.Sprintf("%s: home directory unknown (%v)", srcDirName, err)
 	}
 
 	srcDir := filepath.Join(home, "src")
 	if _, err := os.Stat(srcDir); os.IsNotExist(err) {
-		return nil, "~/src directory does not exist"
+		return nil, srcDirName + ": no such directory"
 	}
 
 	repos = findGitRepos(ctx, srcDir)
 	if len(repos) == 0 {
-		return nil, "No git repositories found in ~/src"
+		return nil, srcDirName + ": no git repositories"
 	}
 	return repos, ""
 }
@@ -375,14 +380,16 @@ type projectsOverview struct {
 	Total int
 	// Repos describes them, most recently touched first.
 	Repos []RepoInfo
+	// Problem says why there are none, when Total is 0.
+	Problem string
 }
 
 // gatherProjects inspects the git repositories under ~/src. A cancelled ctx
 // stops inspecting repositories.
 func gatherProjects(ctx context.Context) projectsOverview {
-	repos, _ := srcRepos(ctx)
+	repos, problem := srcRepos(ctx)
 	if len(repos) == 0 {
-		return projectsOverview{}
+		return projectsOverview{Problem: problem}
 	}
 	return projectsOverview{Total: len(repos), Repos: getReposByModTime(ctx, repos)}
 }

@@ -42,8 +42,8 @@ type GitConfigInfo struct {
 // PrintGitConfigInfo prints the global git identity and editor, or a
 // one-line notice when git is not installed.
 func PrintGitConfigInfo(ctx context.Context) {
-	if !proc.Exists("git") {
-		fmt.Println("Git is not installed")
+	if !proc.Exists(gitBinary) {
+		fmt.Println(notInstalledNotice(gitBinary))
 		telemetry.Logger.InfoContext(ctx, "status.git", "installed", false)
 		return
 	}

@@ -118,7 +118,7 @@ type resourceTagger interface {
 // nothing and exiting 0 would hide the typo from a script.
 func printAWSDetails(ctx context.Context, query awsQuery) error {
 	if !proc.Exists(cliAWS) {
-		fmt.Println("AWS CLI not found")
+		fmt.Println(notInstalledNotice(cliAWS))
 		telemetry.Logger.InfoContext(ctx, "status.cloud-native.aws", "available", false)
 		return nil
 	}

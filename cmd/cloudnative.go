@@ -54,7 +54,12 @@ Examples:
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.cloud-native")
 		defer span.End()
-		fmt.Print(cloudNativeSummary(ctx))
+		summary := cloudNativeSummary(ctx)
+		if summary == "" {
+			// Asked for explicitly, so say so rather than print nothing.
+			summary = cloudCLIsNotInstalledNotice() + "\n"
+		}
+		fmt.Print(summary)
 	},
 }
 
@@ -184,6 +189,16 @@ var cloudCLIs = []cloudCLI{
 		profiles:    getKubeContexts,
 		connected:   kubectlConnected,
 	},
+}
+
+// cloudCLIsNotInstalledNotice says that none of the supported cloud CLIs is
+// installed, naming them.
+func cloudCLIsNotInstalledNotice() string {
+	names := make([]string, 0, len(cloudCLIs))
+	for _, cli := range cloudCLIs {
+		names = append(names, cli.name)
+	}
+	return notInstalledNotice(fmt.Sprintf("cloud CLIs (%s)", strings.Join(names, ", ")))
 }
 
 // anyAWSProfileConnected reports whether at least one of the AWS profiles
