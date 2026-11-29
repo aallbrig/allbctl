@@ -1,7 +1,11 @@
 package cmd
 
 import (
+	"cmp"
 	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -90,37 +94,120 @@ func (p *PortInfo) addSocketTable(output string, layout socketTableLayout) {
 		if colon < 0 {
 			continue
 		}
-		entry := proto + ":" + addr[colon+1:]
 		listener := portListener{Proto: proto, Local: addr}
 		if len(fields) > layout.processField && fields[layout.processField] != "" {
-			entry += fmt.Sprintf(" (%s)", fields[layout.processField])
 			listener.Owner = fields[layout.processField]
 		} else if last := fields[len(fields)-1]; netstatOwnerPattern.MatchString(last) {
 			// netstat leaves the State column of a UDP row empty, which
 			// shifts "PID/Program name" one column to the left.
 			listener.Owner = last
 		}
-		p.Ports = append(p.Ports, entry)
-		p.Listeners = append(p.Listeners, listener)
+		p.add(proto+":"+addr[colon+1:], listener)
 	}
 }
 
-// addLsofListeners records the sockets in macOS `lsof -i<PROTO> -P -n`
+// add records one listener and its display line, "<socket> (<process>, pid
+// <pid>)" with whatever of the owner the tool reported.
+func (p *PortInfo) add(socket string, listener portListener) {
+	p.Ports = append(p.Ports, socket+ownerSuffix(listener))
+	p.Listeners = append(p.Listeners, listener)
+}
+
+// ownerSuffix renders a listener's owner the same way on every platform,
+// whichever notation the tool used.
+func ownerSuffix(listener portListener) string {
+	process, pid := listenerOwner(listener)
+	switch {
+	case process != nil && pid != nil:
+		return fmt.Sprintf(" (%s, pid %d)", *process, *pid)
+	case process != nil:
+		return fmt.Sprintf(" (%s)", *process)
+	case pid != nil:
+		return fmt.Sprintf(" (pid %d)", *pid)
+	default:
+		return ""
+	}
+}
+
+// COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME
+const lsofCommandField, lsofPIDField, lsofNameField, lsofMinFields = 0, 1, 8, 9
+
+// addLsofListeners records the sockets in macOS `lsof +c 0 -i<PROTO> -P -n`
 // output. proto is the protocol lsof was asked for.
 func (p *PortInfo) addLsofListeners(output, proto string) {
-	// COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME
-	const commandField, pidField, nameField, minFields = 0, 1, 8, 9
-
 	for _, fields := range dataRows(output, lsofHeaders) {
-		if len(fields) < minFields {
+		if len(fields) < lsofMinFields {
 			continue
 		}
 		p.count(proto)
-		p.Ports = append(p.Ports, fmt.Sprintf("%s:%s (%s)", proto, fields[nameField], fields[commandField]))
-		p.Listeners = append(p.Listeners, portListener{
-			Proto: proto, Local: fields[nameField], Owner: fields[commandField], PID: fields[pidField],
+		pid := fields[lsofPIDField]
+		command := cmp.Or(p.processNames[pid], unescapeLsof(fields[lsofCommandField]))
+		p.add(proto+":"+fields[lsofNameField], portListener{
+			Proto: proto, Local: fields[lsofNameField], Owner: command, PID: pid,
 		})
 	}
+}
+
+// lsofEscape matches the \xNN form lsof gives a byte it will not print as
+// is; a space in a command name arrives as \x20.
+var lsofEscape = regexp.MustCompile(`\\x[0-9a-fA-F]{2}`)
+
+func unescapeLsof(text string) string {
+	return lsofEscape.ReplaceAllStringFunc(text, func(escape string) string {
+		code, err := strconv.ParseUint(escape[2:], 16, 8)
+		if err != nil {
+			return escape
+		}
+		return string(rune(code))
+	})
+}
+
+// versionPattern matches a name that is only a version number.
+var versionPattern = regexp.MustCompile(`^v?\d+(\.\d+)+$`)
+
+// looksLikeVersion reports whether a process name is a bare version
+// number. lsof reports the name of the executable file, and tools that
+// install each release as ".../versions/2.1.332" get that as their name.
+func looksLikeVersion(name string) bool {
+	return versionPattern.MatchString(name)
+}
+
+// versionNamedPIDs lists the processes in lsof output whose command name
+// says nothing about what they are.
+func versionNamedPIDs(lsofOutputs ...string) []string {
+	var pids []string
+	for _, output := range lsofOutputs {
+		for _, fields := range dataRows(output, lsofHeaders) {
+			if len(fields) < lsofMinFields || !looksLikeVersion(fields[lsofCommandField]) {
+				continue
+			}
+			if pid := fields[lsofPIDField]; !slices.Contains(pids, pid) {
+				pids = append(pids, pid)
+			}
+		}
+	}
+	return pids
+}
+
+// parsePsCommandNames reads `ps -o pid=,comm= -p <pids>` output into a
+// name per process ID. comm is the command as it was invoked, possibly a
+// path with spaces; its last element is the name.
+func parsePsCommandNames(output string) map[string]string {
+	names := map[string]string{}
+	for line := range strings.SplitSeq(output, "\n") {
+		pid, command, found := strings.Cut(strings.TrimSpace(line), " ")
+		if !found {
+			continue
+		}
+		command = strings.TrimSpace(command)
+		if slash := strings.LastIndex(command, "/"); slash >= 0 {
+			command = command[slash+1:]
+		}
+		if command != "" && !looksLikeVersion(command) {
+			names[pid] = command
+		}
+	}
+	return names
 }
 
 // addWindowsNetstat records the listeners in Windows `netstat -ano`
@@ -138,10 +225,30 @@ func (p *PortInfo) addWindowsNetstat(output string) {
 			continue
 		}
 		p.count(proto)
-		p.Ports = append(p.Ports, proto+":"+fields[localField])
 		// The PID is the last column of TCP and UDP rows alike.
-		p.Listeners = append(p.Listeners, portListener{Proto: proto, Local: fields[localField], PID: fields[len(fields)-1]})
+		p.add(proto+":"+fields[localField], portListener{Proto: proto, Local: fields[localField], PID: fields[len(fields)-1]})
 	}
+}
+
+// collapseRepeats merges identical lines, keeping the order of first
+// appearance and noting how many sockets a merged line
+// stands for. A dual-stack listener is two sockets (IPv4 and IPv6) that
+// read the same.
+func collapseRepeats(lines []string) []string {
+	counts := make(map[string]int, len(lines))
+	var unique []string
+	for _, line := range lines {
+		if counts[line] == 0 {
+			unique = append(unique, line)
+		}
+		counts[line]++
+	}
+	for i, line := range unique {
+		if counts[line] > 1 {
+			unique[i] = fmt.Sprintf("%s [%d sockets]", line, counts[line])
+		}
+	}
+	return unique
 }
 
 // formatPortsInfo renders the `status ports` output.
@@ -154,7 +261,7 @@ func formatPortsInfo(info *PortInfo) string {
 
 	if len(info.Ports) > 0 {
 		b.WriteString("\n  Details:\n")
-		for _, port := range info.Ports {
+		for _, port := range collapseRepeats(info.Ports) {
 			fmt.Fprintf(&b, "    %s\n", port)
 		}
 	}

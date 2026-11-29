@@ -16,8 +16,8 @@ allbctl status ports --output json
 
 ## Output
 
-On Linux, each detail line is the protocol, the port and what `ss` reports
-about the owning process (processes of other users are only visible to root):
+On Linux, each detail line is the protocol, the port and the owning process
+with its PID (processes of other users are only visible to root):
 
 ```
 Listening Ports:
@@ -27,31 +27,34 @@ Listening Ports:
   Total:     5
 
   Details:
-    udp:53 (users:(("systemd-resolve",pid=612,fd=13)))
+    udp:53 (systemd-resolve, pid 612)
     udp:68
-    tcp:22 (users:(("sshd",pid=801,fd=3)))
-    tcp:22 (users:(("sshd",pid=801,fd=4)))
+    tcp:22 (sshd, pid 801) [2 sockets]
     tcp:5432
 ```
 
-A service that listens on both IPv4 and IPv6 has one socket for each and is
-listed, and counted, twice.
+A service that listens on both IPv4 and IPv6 has one socket for each. Both
+are counted, and `--output json` lists both; the text view shows sockets
+that read the same on one line, marked with how many it stands for.
 
-On macOS the lines carry the bound address and the command name:
+On macOS the lines carry the bound address:
 
 ```
   Details:
-    tcp:*:49152 (rapportd)
-    tcp:[::1]:3000 (node)
-    udp:*:5353 (mDNSRespo)
+    tcp:*:49152 (rapportd, pid 501)
+    tcp:*:7000 (ControlCenter, pid 750) [2 sockets]
+    tcp:[::1]:3000 (node, pid 1234)
+    udp:*:5353 (mDNSResponder, pid 300)
 ```
+
+On Windows `netstat` only reports the PID: `TCP:0.0.0.0:135 (pid 1000)`.
 
 ## Information Displayed
 
 - **TCP Ports** — count of listening TCP sockets
 - **UDP Ports** — count of bound UDP sockets
 - **Total** — combined count
-- **Details** — one line per socket
+- **Details** — one line per distinct socket description
 
 For the address, port, process name and PID as separate fields, use
 `--output json` (see [JSON Output](../../json-output)).
@@ -61,7 +64,7 @@ For the address, port, process name and PID as separate fields, use
 | Platform | Tool |
 |---|---|
 | Linux | `ss -tulpn`, or `netstat -tulpn` when `ss` is not installed |
-| macOS | `lsof -iTCP -sTCP:LISTEN -P -n` and `lsof -iUDP -P -n` |
+| macOS | `lsof +c 0 -iTCP -sTCP:LISTEN -P -n` and `lsof +c 0 -iUDP -P -n`; `ps` names a process whose executable file is only a version number |
 | Windows | `netstat -ano` |
 
 Only **listening** sockets are shown, not established connections.

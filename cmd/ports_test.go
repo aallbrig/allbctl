@@ -28,6 +28,96 @@ const sampleLsofUDP = `COMMAND   PID USER   FD   TYPE             DEVICE SIZE/OF
 mDNSRespo 300 demo    6u  IPv4 0x3333333333333333      0t0  UDP *:5353
 `
 
+// sampleLsofFullNames has the shape of `lsof +c 0 -iTCP -sTCP:LISTEN -P -n`
+// on a busy Mac: a dual-stack listener (one row per address family), a
+// command name with spaces (lsof writes them as \x20), and a process whose
+// executable file is named after its version.
+const sampleLsofFullNames = `COMMAND                       PID USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+ControlCenter                 750 demo    8u  IPv4 0x4444444444444444      0t0  TCP *:7000 (LISTEN)
+ControlCenter                 750 demo    9u  IPv6 0x5555555555555555      0t0  TCP *:7000 (LISTEN)
+Example\x20Browser\x20Helper  868 demo   30u  IPv4 0x6666666666666666      0t0  TCP 127.0.0.1:9222 (LISTEN)
+2.1.332                      6953 demo   19u  IPv4 0x7777777777777777      0t0  TCP 127.0.0.1:49800 (LISTEN)
+nginx                        1183 demo    9u  IPv4 0x8888888888888888      0t0  TCP *:8080 (LISTEN)
+nginx                        1656 demo    9u  IPv4 0x9999999999999999      0t0  TCP *:8080 (LISTEN)
+`
+
+// samplePsComm has the shape of `ps -o pid=,comm= -p 6953,7001`.
+const samplePsComm = ` 6953 exampletool
+ 7001 /opt/example tools/bin/other tool
+`
+
+func TestLsofCommandNamesAreDecoded(t *testing.T) {
+	info := &PortInfo{}
+	info.addLsofListeners(sampleLsofFullNames, protoTCP)
+
+	if got, want := info.Listeners[2].Owner, "Example Browser Helper"; got != want {
+		t.Errorf("Owner = %q, want %q", got, want)
+	}
+	assertStrings(t, info.Ports[2:3], []string{"tcp:127.0.0.1:9222 (Example Browser Helper, pid 868)"})
+}
+
+// TestVersionNamedProcessIsShownByItsCommand covers a tool installed as
+// .../versions/2.1.332: lsof reports the executable's file name, which
+// says nothing, so the name ps reports is used instead.
+func TestVersionNamedProcessIsShownByItsCommand(t *testing.T) {
+	assertStrings(t, versionNamedPIDs(sampleLsofFullNames), []string{"6953"})
+
+	names := parsePsCommandNames(samplePsComm)
+	if names["6953"] != "exampletool" || names["7001"] != "other tool" {
+		t.Errorf("parsePsCommandNames() = %v", names)
+	}
+
+	info := &PortInfo{processNames: names}
+	info.addLsofListeners(sampleLsofFullNames, protoTCP)
+	assertStrings(t, info.Ports[3:4], []string{"tcp:127.0.0.1:49800 (exampletool, pid 6953)"})
+	if got := info.Listeners[3].Owner; got != "exampletool" {
+		t.Errorf("Owner = %q, want exampletool in the JSON view too", got)
+	}
+
+	unresolved := &PortInfo{}
+	unresolved.addLsofListeners(sampleLsofFullNames, protoTCP)
+	assertStrings(t, unresolved.Ports[3:4], []string{"tcp:127.0.0.1:49800 (2.1.332, pid 6953)"})
+}
+
+func TestLooksLikeVersion(t *testing.T) {
+	for name, want := range map[string]bool{
+		"2.1.332": true, "v1.2": true, "10.0.0.1": true,
+		"node": false, "python3.12": false, "Rider.Backend": false, "7": false, "": false,
+	} {
+		if got := looksLikeVersion(name); got != want {
+			t.Errorf("looksLikeVersion(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// TestDualStackListenersAreCollapsedInText verifies the text view shows a
+// listener bound on IPv4 and IPv6 once, while the counts and the
+// structured listeners keep every socket.
+func TestDualStackListenersAreCollapsedInText(t *testing.T) {
+	info := &PortInfo{}
+	info.addLsofListeners(sampleLsofFullNames, protoTCP)
+
+	if info.TCPPorts != 6 || len(info.Listeners) != 6 {
+		t.Fatalf("recorded %d sockets, %d listeners; want 6 of each", info.TCPPorts, len(info.Listeners))
+	}
+	want := strings.Join([]string{
+		"Listening Ports:",
+		"",
+		"  TCP Ports: 6",
+		"  UDP Ports: 0",
+		"  Total:     6",
+		"",
+		"  Details:",
+		"    tcp:*:7000 (ControlCenter, pid 750) [2 sockets]",
+		"    tcp:127.0.0.1:9222 (Example Browser Helper, pid 868)",
+		"    tcp:127.0.0.1:49800 (2.1.332, pid 6953)",
+		"    tcp:*:8080 (nginx, pid 1183)",
+		"    tcp:*:8080 (nginx, pid 1656)",
+		"",
+	}, "\n")
+	assertText(t, formatPortsInfo(info), want)
+}
+
 // Windows tools emit CRLF line endings.
 const sampleWindowsNetstat = "\r\nActive Connections\r\n\r\n" +
 	"  Proto  Local Address          Foreign Address        State           PID\r\n" +
@@ -52,10 +142,10 @@ func TestAddSocketTable(t *testing.T) {
 			wantTCP: 2,
 			wantUDP: 2,
 			wantPorts: []string{
-				`udp:53 (users:(("systemd-resolve",pid=612,fd=13)))`,
+				`udp:53 (systemd-resolve, pid 612)`,
 				`udp:68`,
-				`tcp:22 (users:(("sshd",pid=801,fd=3)))`,
-				`tcp:22 (users:(("sshd",pid=801,fd=4)))`,
+				`tcp:22 (sshd, pid 801)`,
+				`tcp:22 (sshd, pid 801)`,
 			},
 		},
 		{
@@ -65,9 +155,9 @@ func TestAddSocketTable(t *testing.T) {
 			wantTCP: 2,
 			wantUDP: 1,
 			wantPorts: []string{
-				"tcp:22 (801/sshd)",
-				"tcp6:22 (801/sshd)",
-				"udp:53",
+				"tcp:22 (sshd, pid 801)",
+				"tcp6:22 (sshd, pid 801)",
+				"udp:53 (systemd-resolve, pid 612)",
 			},
 		},
 		{
@@ -112,9 +202,9 @@ func TestAddLsofListeners(t *testing.T) {
 		t.Errorf("counts = tcp %d, udp %d; want tcp 2, udp 1", info.TCPPorts, info.UDPPorts)
 	}
 	assertStrings(t, info.Ports, []string{
-		"tcp:*:49152 (rapportd)",
-		"tcp:[::1]:3000 (node)",
-		"udp:*:5353 (mDNSRespo)",
+		"tcp:*:49152 (rapportd, pid 501)",
+		"tcp:[::1]:3000 (node, pid 1234)",
+		"udp:*:5353 (mDNSRespo, pid 300)",
 	})
 }
 
@@ -138,9 +228,9 @@ func TestAddWindowsNetstat(t *testing.T) {
 	}
 	// Established connections are not listeners and must be left out.
 	assertStrings(t, info.Ports, []string{
-		"TCP:0.0.0.0:135",
-		"TCP:[::]:445",
-		"UDP:0.0.0.0:5353",
+		"TCP:0.0.0.0:135 (pid 1000)",
+		"TCP:[::]:445 (pid 4)",
+		"UDP:0.0.0.0:5353 (pid 2222)",
 	})
 }
 
