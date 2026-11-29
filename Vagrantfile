@@ -97,7 +97,7 @@ Vagrant.configure("2") do |config|
   end
 
   # Windows 10 Development/Test Environment for allbctl
-  # Prerequisites: run `make build-windows` first to produce allbctl_windows_amd64.exe
+  # Prerequisites: run `task build-all` first to produce allbctl_windows_amd64.exe
   # Boot:  vagrant up windows10
   # Test:  vagrant powershell windows10 -c "C:\\allbctl-test\\allbctl.exe version"
   # Shell: vagrant powershell windows10

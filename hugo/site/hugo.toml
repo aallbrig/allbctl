@@ -1,4 +1,7 @@
 baseURL = 'https://aallbrig.github.io/allbctl/'
+# Hugo 0.158 deprecated languageCode in favour of locale. The docs workflow
+# pins Hugo 0.146.7, which does not know locale, so this key stays until the
+# pinned version is 0.158 or newer; change both together.
 languageCode = 'en-us'
 title = 'allbctl Documentation'
 theme = 'hugo-book'

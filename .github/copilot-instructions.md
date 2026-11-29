@@ -1,5 +1,9 @@
 # Development Expectations
 
+The authoritative guides are `CONTRIBUTING.md` (gates, lint policy, JSON
+output contract, commit conventions) and `CLAUDE.md` (verification harness,
+issue workflow). This file is the short version for coding assistants.
+
 ## Coding Process
 
 All code development follows Test-Driven Development (TDD):
@@ -9,122 +13,101 @@ All code development follows Test-Driven Development (TDD):
 3. Refactor as needed while keeping tests passing
 4. Ensure all tests pass before completing work
 
+Tests use fixed sample inputs and fakes; they must not depend on what is
+installed on the host.
+
+## Task is the entrypoint
+
+Every build, test and quality target is a [Task](https://taskfile.dev)
+target (`Taskfile.yml` plus `taskfiles/*.yml`). The `Makefile` only forwards
+to Task. Run `task --list` for everything.
+
+| When | Command |
+|---|---|
+| One-time setup (tools, git hooks) | `task tools:install` then `task setup` |
+| Build `bin/allbctl` with version info | `task build` |
+| Install to `$GOPATH/bin` | `task install` |
+| Format | `task fmt` (check: `task fmt-check`) |
+| Lint (strict, no exemptions) | `task lint-go`, `task lint-shell`, `task lint-actions` |
+| Fast unit tests | `task test:short` |
+| Unit tests with the race detector | `task test` |
+| End-to-end CLI tests against the built binary | `task test:acceptance` |
+| Known vulnerabilities | `task vuln` |
+| **Before pushing**: every gate CI runs | `task ci` (fast subset: `task ci:fast`) |
+
+`go run . <command>` runs the CLI while developing.
+
 ## Go-Specific Requirements
 
-All Go code must:
-
-- Have corresponding tests
-- Be formatted using the Go CLI (`go fmt`, `go version go1.26.1 linux/amd64`)
-- Follow standard Go practices:
-  - Ensure `Makefile` is up to date
-  - Run `go run main.go` as the starting point to allbctl CLI while developing
-  - Run `go fmt` to format code
-  - Run `go vet` to check for common issues
-  - Run `go test` to execute tests
-  - Run `go mod tidy` to manage dependencies
-  - Follow Go conventions and idioms
-  - **BEFORE COMMITTING**: Run `make lint` to catch issues early and prevent CI/CD failures
-  - **BEFORE COMMITTING**: Run `govulncheck ./...` to check for known vulnerabilities — CI enforces this and will fail if vulns are present
-  - Final checks should be made on built allbctl (Makefile builds to `bin/allbctl`)
-  - **AFTER MAKING CHANGES**: Run `make install` to install the latest binary (with version/commit info) to `$GOPATH/bin/allbctl` so it is immediately available to run
+- All Go code has tests; the coverage floor is enforced by `task test:cover`.
+- `.golangci.yml` applies to every file. If the config and the code
+  disagree, change the code; do not add exclusions or bare `//nolint`.
+- External commands go through `pkg/proc` (never `exec.Command` directly),
+  directory walks through `pkg/fsscan`, and anything credential-shaped
+  through `pkg/redact` before it is printed.
+- A new command or flag needs a case in `test/acceptance`.
+- Never run `allbctl update` without `--dry-run`, or `allbctl bootstrap
+  install` / `bootstrap reset`, as part of testing: they change the machine.
+  Test them with fakes.
+- Commits follow Conventional Commits (enforced by the `commit-msg` hook).
+  Do not bypass hooks.
+- This repository is public: no secrets, tokens, real hostnames, account IDs
+  or personal paths anywhere.
 
 ## Documentation
 
-### README.md Updates
+### README.md
 - New functionality must be documented in README.md
-- When refactoring or changing functionality, critically review if README.md needs updates
-- Focus documentation on observable side effects and behavior visible to users
-- Internal implementation changes that don't affect user-facing behavior may not require documentation updates
+- When changing behavior, check whether README.md needs updating
+- Document what users can observe, not internal implementation
 
-### Hugo Site Documentation Updates
-When allbctl functionality changes, update the Hugo documentation site:
+### Hugo site
+User documentation lives in `hugo/site/content/docs/`:
 
-**Location**: `hugo/site/content/docs/`
-
-**What to update**:
-1. **New commands/subcommands**: Create new markdown files in appropriate section
-2. **Changed behavior**: Update existing documentation pages
-3. **New flags/options**: Add to relevant command documentation
-4. **Examples**: Update code examples to reflect current behavior
-
-**Documentation structure**:
 ```
 hugo/site/content/docs/
-├── getting-started/
-│   └── installation.md        # Installation instructions
-├── commands/
-│   └── _index.md             # Commands overview
-├── status/
-│   ├── _index.md             # Status command overview
-│   ├── runtimes.md           # status runtimes subcommand
-│   ├── projects.md           # status projects subcommand
-│   ├── packages.md           # status list-packages subcommand
-│   └── databases.md          # status db subcommand
-└── bootstrap/
-    ├── _index.md             # Bootstrap command overview
-    ├── status.md             # bootstrap status subcommand
-    ├── install.md            # bootstrap install subcommand
-    └── reset.md              # bootstrap reset subcommand
+├── getting-started/     # installation
+├── commands/            # commands overview
+├── status/              # one page per `allbctl status` subcommand
+├── bootstrap/           # bootstrap status / install / reset
+├── json-output/         # the --output json contract
+└── reference/           # GENERATED from the cobra command tree; do not edit
 ```
 
-**Testing documentation**:
-```bash
-# Test Hugo site builds
-cd hugo/site
-hugo --minify
-
-# Preview locally
-hugo server --buildDrafts
-```
-
-**Deployment**:
-- Documentation deploys automatically on new releases via GitHub Actions
-- Or manually trigger: Go to Actions → "Deploy Hugo Site to GitHub Pages" → Run workflow
-- Verify at: https://aallbrig.github.io/allbctl/
-
-### CLI Reference Auto-generation
-
-The `hugo/site/content/docs/reference/` directory is **auto-generated** from the Cobra command tree — do not edit those files manually.
+Update the page of a command when its behavior, flags or output change.
 
 ```bash
-# Regenerate after adding/changing commands or flags
-make gen-docs
-
-# CI will fail if generated docs are out of sync with code
-make check-docs
+task gen-docs      # regenerate reference/ after changing commands, flags or help text
+task gen-schemas   # republish the JSON output schemas after changing schemas/output/
+task docs-check    # what CI runs: fails when either is stale
 ```
+
+Preview the site with `cd hugo/site && hugo server`. It deploys through the
+"Deploy Hugo Site to GitHub Pages" workflow.
+
+### JSON output
+`--output json` is a public contract (`pkg/output`, `schemas/output/`).
+Changes are additive only; see "Changing the JSON output" in
+`CONTRIBUTING.md` for the schema, golden-file and docs steps.
+
+### Design and research notes
+Place them in `docs/` (typically `docs/design/` or `docs/research/`) and
+prefix the file name with a UTC timestamp, `YYYYMMDD_HHMMSS_UTC_`, so files
+sort chronologically.
 
 ## Windows Cross-Platform Validation
 
-A Vagrant-managed Windows 10 VM is available for smoke testing Windows compatibility.
-
-**VM name**: `windows10` (defined in `Vagrantfile`)
-
-**When to use**: Before cutting a release, or when changing OS-specific code (network detection, ping, paths, shell detection, etc.)
+CI runs the unit and acceptance tests on Linux, macOS and Windows. Before
+relying on that, cross-check locally:
 
 ```bash
-# Start the VM and run the smoke test
-vagrant up windows10
-vagrant provision windows10 --provision-with smoke-test
-
-# If binary on the VM is stale, force-copy the new one first
-make build-windows  # produces allbctl_windows_amd64.exe in project root
-vagrant winrm windows10 -s powershell -c \
-  "Copy-Item 'C:\vagrant\allbctl_windows_amd64.exe' 'C:\allbctl-test\allbctl.exe'"
-vagrant provision windows10 --provision-with smoke-test
-
-# Halt when done
-vagrant halt windows10
+GOOS=windows go vet ./... && GOOS=linux go vet ./...
 ```
 
-**Expected result**: `Results: 6 passed, 0 failed` with `Internet: ✓ Connected` in the status output.
+A Vagrant-managed Windows 10 VM (`windows10` in the `Vagrantfile`) is
+available for trying the real binary; see `test/windows-vm-test.md`.
 
-**Note on internet check**: Uses `net.DialTimeout("tcp", "8.8.8.8:53", 2s)` — pure Go, no `ping` binary required. This was intentional to avoid cross-OS exec differences.
-
-## Documentation
-
-When creating documentation files:
-
-- Place them in the `docs/` directory or a subdirectory. Typical subdirectories include `docs/design/` and `docs/research/`.
-- Prepend a UTC timestamp to the `.md` filename in the format `YYYYMMDD_HHMMSS_UTC_` so files sort chronologically (e.g., `docs/design/20260329_150800_UTC_architecture_overview.md`).
-
+```bash
+task vagrant-test-windows   # cross-compile, boot the VM, run the smoke tests
+vagrant halt windows10
+```

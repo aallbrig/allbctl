@@ -1,124 +1,106 @@
 # Windows VM Testing Guide
 
-This guide explains how to test allbctl on a Windows 10 VM using Vagrant.
+How to smoke-test allbctl on a Windows 10 VM with Vagrant. The automated
+test matrix in CI already runs the unit and acceptance tests on
+`windows-latest`; the VM is for trying the real binary on a clean Windows
+machine, in particular `bootstrap`.
 
 ## Prerequisites
 
-1. Install [VirtualBox](https://www.virtualbox.org/wiki/Downloads)
-2. Install [Vagrant](https://www.vagrantup.com/downloads)
+1. [VirtualBox](https://www.virtualbox.org/wiki/Downloads)
+2. [Vagrant](https://developer.hashicorp.com/vagrant/install)
+3. [Task](https://taskfile.dev/installation/)
 
-## Setup
-
-1. Build the Windows binary:
-   ```bash
-   make build-windows
-   ```
-
-2. Start the Windows VM:
-   ```bash
-   vagrant up windows10
-   ```
-
-   This will:
-   - Download Windows 10 box (first time only, ~10GB)
-   - Create a VM with 4GB RAM and 2 CPUs
-   - Copy the allbctl binary to `C:\allbctl-test\`
-   - Setup the test environment
-
-3. Wait for the VM to boot (GUI window will appear)
-
-## Testing
-
-Once the VM is running:
-
-1. Log into Windows (credentials from the box, usually vagrant/vagrant)
-2. Open PowerShell
-3. Navigate to the test directory:
-   ```powershell
-   cd C:\allbctl-test
-   ```
-
-4. Run the bootstrap test sequence:
-   ```powershell
-   # Check initial status (should show missing items)
-   .\allbctl.exe bootstrap status
-   
-   # Run installation
-   .\allbctl.exe bootstrap install
-   
-   # Check status again (should show installed items)
-   .\allbctl.exe bootstrap status
-   ```
-
-## Expected Test Results
-
-### Initial `bootstrap status` should show:
-- ❌ `NOT FOUND` for git
-- ❌ `NOT FOUND` for gh
-- ❌ `SSH KEY NOT FOUND` for SSH key
-- ❌ `NOT CLONED` for dotfiles
-- ❌ Directory `C:\Users\vagrant\src` does NOT exist
-
-### After `bootstrap install` should show:
-- ✅ git installed
-- ✅ gh installed
-- ✅ SSH key generated
-- ✅ Directory `C:\Users\vagrant\src` created
-- ✅ Dotfiles cloned (if git/gh work)
-
-### Final `bootstrap status` should show:
-- ✅ `INSTALLED` for git
-- ✅ `INSTALLED` for gh
-- ✅ `SSH KEY FOUND` for SSH key
-- ✅ `CLONED` for dotfiles
-- ✅ `PRESENT` for directory
-
-## Known Issues to Test
-
-1. **Directory detection**: Verify `~/src` directory status is accurate
-2. **winget prompts**: Check if winget requires user input and handle appropriately
-3. **Path variables**: Ensure `%USERPROFILE%` is used correctly for home directory
-
-## Cleanup
+## Run the smoke tests
 
 ```bash
-# Shutdown VM
-vagrant halt windows10
-
-# Destroy VM completely
-vagrant destroy windows10 -f
+task vagrant-test-windows
 ```
 
-## VM Management
+This cross-compiles every release binary (`task build-all`, which produces
+`allbctl_windows_amd64.exe` in the project root), boots the `windows10` VM
+defined in the `Vagrantfile`, and runs
+`scripts/vagrant-windows-smoke-test.ps1` in it.
+
+The first `vagrant up` downloads the Windows 10 box (about 10 GB) and runs
+`scripts/vagrant-windows-setup.ps1`, which:
+
+- copies the binary from the synced project folder to
+  `C:\allbctl-test\allbctl.exe` and adds that directory to the machine `PATH`
+- creates an empty git repository under `C:\Users\vagrant\src` so that
+  `status projects` has something to list
+
+The smoke test runs these and fails if any of them exits non-zero:
+
+```
+allbctl version
+allbctl --help
+allbctl status
+allbctl status projects
+allbctl status runtimes
+allbctl bootstrap status
+```
+
+`bootstrap status` is a check: it exits 1 until the machine is fully
+configured. On a VM where `bootstrap install` (below) has not been run, that
+test therefore reports `FAIL` and lists what is missing; the other five are
+expected to pass.
+
+## Trying bootstrap by hand
+
+The VM is headless by default. Open a PowerShell session in it:
 
 ```bash
-# SSH into VM (limited on Windows, use GUI)
-vagrant rdp windows10
-
-# Reload VM with new provisioning
-vagrant reload windows10 --provision
-
-# Check VM status
-vagrant status
+vagrant powershell windows10
 ```
 
-## Rebuilding After Code Changes
+```powershell
+cd C:\allbctl-test
 
-1. Rebuild Windows binary:
-   ```bash
-   make build-windows
-   ```
+# What is missing (exits 1 while anything is)
+.\allbctl.exe bootstrap status
 
-2. Reload the VM:
-   ```bash
-   vagrant reload windows10 --provision
-   ```
+# Apply the baseline; add --register-ssh-keys to also generate an SSH key
+# and register it with GitHub (needs `gh auth login` first)
+.\allbctl.exe bootstrap install
 
-3. The new binary will be copied to `C:\allbctl-test\allbctl.exe`
+# Check again
+.\allbctl.exe bootstrap status
+```
+
+What to expect is documented with the commands themselves:
+[bootstrap status](../hugo/site/content/docs/bootstrap/status.md) and
+[bootstrap install](../hugo/site/content/docs/bootstrap/install.md). On
+Windows the tools are installed with winget, then choco, then scoop, and the
+dotfiles install script needs Git Bash or WSL.
+
+`bootstrap reset` removes what the baseline created; only run it inside the
+VM.
+
+## After changing code
+
+```bash
+task build-all
+vagrant winrm windows10 -s powershell -c \
+  "Copy-Item 'C:\vagrant\allbctl_windows_amd64.exe' 'C:\allbctl-test\allbctl.exe' -Force"
+vagrant provision windows10 --provision-with smoke-test
+```
+
+## VM management
+
+```bash
+vagrant status                      # state of the VMs
+vagrant reload windows10 --provision  # reboot and re-run the setup script
+vagrant halt windows10              # shut down
+vagrant destroy windows10 -f        # delete the VM
+```
 
 ## Troubleshooting
 
-- **Box download slow**: The Windows 10 box is large (~10GB), first download takes time
-- **VM won't start**: Check VirtualBox is installed and virtualization is enabled in BIOS
-- **Binary not found**: Ensure you ran `make build-windows` before `vagrant up`
-- **Winget issues**: winget may require Windows updates or manual acceptance of terms
+- **`MISSING: C:\vagrant\allbctl_windows_amd64.exe`**: run `task build-all`
+  on the host before `vagrant up`.
+- **The box download is slow**: it is about 10 GB and only happens once.
+- **The VM does not start**: check that VirtualBox is installed and that
+  virtualization is enabled in the firmware settings.
+- **winget fails**: a fresh Windows image may need updates before winget
+  works; allbctl already passes `--accept-source-agreements`.
