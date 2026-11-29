@@ -1,0 +1,48 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusSecurity",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "sshAgent": {
+      "installed": true,
+      "keys": [
+        {
+          "bits": 256,
+          "fingerprint": "SHA256:EXAMPLEexample...",
+          "comment": "dev@dev-laptop",
+          "type": "ED25519"
+        },
+        {
+          "bits": null,
+          "fingerprint": "SHA256:OTHERexample0...",
+          "comment": "/home/dev/.ssh/id_example",
+          "type": null
+        }
+      ]
+    },
+    "gpg": {
+      "installed": true,
+      "keys": [
+        {
+          "algorithm": "rsa4096",
+          "keyId": "0A1B2C3D",
+          "userId": "Dev Example <dev@example.test>"
+        },
+        {
+          "algorithm": null,
+          "keyId": "4E5F6A7B",
+          "userId": "Other Example <other@example.test>"
+        }
+      ]
+    },
+    "keyring": {
+      "supported": true,
+      "keyCount": 3
+    }
+  }
+}

@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusNetwork.schema.json",
+  "title": "StatusNetwork",
+  "description": "Output of `allbctl status network --output json`: interfaces, routing, DNS and connectivity.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "StatusNetwork",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "Network state of the host.",
+      "required": [
+        "internetReachable",
+        "publicIp",
+        "defaultGateway",
+        "primaryInterface",
+        "vpn",
+        "wifi",
+        "dns",
+        "interfaces"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "internetReachable": {
+          "type": "boolean",
+          "description": "Whether a TCP connection to a public DNS server succeeded."
+        },
+        "publicIp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Public IPv4 address as seen from the internet, or null when offline or unknown."
+        },
+        "defaultGateway": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "IP address of the default gateway, or null when it could not be determined."
+        },
+        "primaryInterface": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of the interface carrying the default route, or null when none was found."
+        },
+        "vpn": {
+          "type": "object",
+          "description": "VPN tunnel state.",
+          "required": [
+            "active",
+            "interface",
+            "gateway"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "active": {
+              "type": "boolean",
+              "description": "Whether a VPN tunnel interface is up."
+            },
+            "interface": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Name of the active VPN interface, or null."
+            },
+            "gateway": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Gateway of the VPN interface, or null when unknown."
+            }
+          }
+        },
+        "wifi": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The WiFi network the primary interface is connected to, or null when it is not a WiFi connection or the details are unavailable.",
+          "required": [
+            "ssid",
+            "frequencyGHz",
+            "standard",
+            "signalDbm",
+            "quality",
+            "speedMbps"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ssid": {
+              "type": "string",
+              "description": "Name of the WiFi network."
+            },
+            "frequencyGHz": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "Radio frequency in GHz, or null when unknown."
+            },
+            "standard": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The 802.11 generation guessed from the band, or null when unknown."
+            },
+            "signalDbm": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Received signal strength in dBm (a negative number), or null when unknown."
+            },
+            "quality": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "excellent",
+                "good",
+                "fair",
+                "poor",
+                null
+              ],
+              "description": "Signal quality derived from signalDbm, or null when unknown."
+            },
+            "speedMbps": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "Transmit bitrate in Mbit/s, or null when unknown."
+            }
+          }
+        },
+        "dns": {
+          "type": "object",
+          "description": "Configured DNS servers.",
+          "required": [
+            "system",
+            "vpn"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "system": {
+              "type": "array",
+              "description": "DNS servers of the ordinary network links.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "vpn": {
+              "type": "array",
+              "description": "DNS servers of VPN links.",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "interfaces": {
+          "type": "array",
+          "description": "Every network interface, in the order the operating system lists them.",
+          "items": {
+            "type": "object",
+            "description": "One network interface.",
+            "required": [
+              "name",
+              "ipv4",
+              "up",
+              "loopback",
+              "vpn",
+              "primary"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the interface.",
+                "minLength": 1
+              },
+              "ipv4": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "First IPv4 address of the interface, or null when it has none."
+              },
+              "up": {
+                "type": "boolean",
+                "description": "Whether the interface has an IPv4 address."
+              },
+              "loopback": {
+                "type": "boolean",
+                "description": "Whether this is a loopback interface."
+              },
+              "vpn": {
+                "type": "boolean",
+                "description": "Whether the interface name marks it as a VPN tunnel."
+              },
+              "primary": {
+                "type": "boolean",
+                "description": "Whether this is the primary interface."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusDatabases",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "databases": [
+      {
+        "name": "postgres",
+        "installed": true,
+        "running": true,
+        "version": "16.6",
+        "update": {
+          "version": "17.2",
+          "lts": false
+        },
+        "client": {
+          "binary": "psql",
+          "path": "/usr/bin/psql"
+        },
+        "server": {
+          "binary": "postgres",
+          "path": "/usr/lib/postgresql/16/bin/postgres",
+          "version": "16.6"
+        },
+        "fileCount": 0,
+        "files": [],
+        "environment": [
+          {
+            "name": "PGHOST",
+            "value": "db.example.test",
+            "redacted": false
+          },
+          {
+            "name": "PGPASSWORD",
+            "value": "********",
+            "redacted": true
+          }
+        ]
+      },
+      {
+        "name": "sqlite3",
+        "installed": true,
+        "running": false,
+        "version": "3.45.1",
+        "update": null,
+        "client": {
+          "binary": "sqlite3",
+          "path": "/usr/bin/sqlite3"
+        },
+        "server": null,
+        "fileCount": 1,
+        "files": [
+          "/home/dev/src/example-app/dev.sqlite3"
+        ],
+        "environment": []
+      },
+      {
+        "name": "redis",
+        "installed": false,
+        "running": false,
+        "version": null,
+        "update": null,
+        "client": {
+          "binary": "redis-cli",
+          "path": null
+        },
+        "server": {
+          "binary": "redis-server",
+          "path": null,
+          "version": null
+        },
+        "fileCount": 0,
+        "files": [],
+        "environment": []
+      }
+    ]
+  }
+}

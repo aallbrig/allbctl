@@ -1,0 +1,162 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "Status",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "system": {
+      "user": null,
+      "hostname": null,
+      "platform": null,
+      "platformVersion": null,
+      "shell": null,
+      "terminal": null,
+      "hardware": null
+    },
+    "cpu": {
+      "model": null,
+      "architecture": "arm64",
+      "clockGHz": null,
+      "physicalCores": 0,
+      "logicalCores": 1,
+      "threadsPerCore": 1,
+      "sockets": 1,
+      "coresPerSocket": 1,
+      "performanceCores": null,
+      "efficiencyCores": null
+    },
+    "gpus": [],
+    "memory": {
+      "totalBytes": null
+    },
+    "disks": [],
+    "runtimes": {
+      "runtimes": [
+        {
+          "name": "Python",
+          "installed": false,
+          "version": null,
+          "update": null,
+          "category": "language"
+        },
+        {
+          "name": "nvm",
+          "installed": false,
+          "version": null,
+          "update": null,
+          "category": "version-manager"
+        }
+      ]
+    },
+    "databases": {
+      "databases": [
+        {
+          "name": "sqlite3",
+          "installed": false,
+          "running": false,
+          "version": null,
+          "update": null,
+          "client": {
+            "binary": "sqlite3",
+            "path": null
+          },
+          "server": null,
+          "fileCount": 0,
+          "files": [],
+          "environment": []
+        }
+      ]
+    },
+    "network": {
+      "internetReachable": false,
+      "publicIp": null,
+      "defaultGateway": null,
+      "primaryInterface": null,
+      "vpn": {
+        "active": false,
+        "interface": null,
+        "gateway": null
+      },
+      "wifi": null,
+      "dns": {
+        "system": [],
+        "vpn": []
+      },
+      "interfaces": []
+    },
+    "ports": {
+      "tcpCount": 0,
+      "udpCount": 0,
+      "totalCount": 0,
+      "listeners": []
+    },
+    "browsers": [],
+    "aiAgents": [],
+    "packageManagers": [],
+    "packages": {
+      "managers": [
+        {
+          "name": "apt",
+          "installed": false,
+          "unit": "packages",
+          "packageCount": 0,
+          "updatesAvailable": 0,
+          "queryCommand": "apt-mark showmanual",
+          "listing": []
+        }
+      ]
+    },
+    "cloudNative": {
+      "clis": [
+        {
+          "name": "aws",
+          "installed": false,
+          "configured": false,
+          "version": null,
+          "kustomizeVersion": null,
+          "profileCount": 0,
+          "connected": false
+        },
+        {
+          "name": "gcloud",
+          "installed": false,
+          "configured": false,
+          "version": null,
+          "kustomizeVersion": null,
+          "profileCount": 0,
+          "connected": false
+        },
+        {
+          "name": "az",
+          "installed": false,
+          "configured": false,
+          "version": null,
+          "kustomizeVersion": null,
+          "profileCount": 0,
+          "connected": false
+        },
+        {
+          "name": "kubectl",
+          "installed": false,
+          "configured": false,
+          "version": null,
+          "kustomizeVersion": null,
+          "profileCount": 0,
+          "connected": false
+        }
+      ]
+    },
+    "projects": {
+      "directory": "~/src",
+      "directoryExists": false,
+      "filter": "all",
+      "totalCount": 0,
+      "dirtyCount": 0,
+      "repositories": []
+    }
+  }
+}

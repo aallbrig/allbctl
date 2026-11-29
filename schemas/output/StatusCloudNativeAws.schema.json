@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusCloudNativeAws.schema.json",
+  "title": "StatusCloudNativeAws",
+  "description": "Output of `allbctl status cloud-native aws --output json`: AWS resource counts per profile and region. Sequences of 12 digits (AWS account IDs) in profile names and error messages are masked.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "StatusCloudNativeAws",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "AWS profiles and the resources they can see.",
+      "required": [
+        "installed",
+        "version",
+        "profiles"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "installed": {
+          "type": "boolean",
+          "description": "Whether the aws CLI was found on this machine."
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Version of the aws CLI, or null when it is not installed or the version could not be read."
+        },
+        "profiles": {
+          "type": "array",
+          "description": "The profiles selected by --profile (all configured profiles by default), in the order the aws CLI lists them.",
+          "items": {
+            "type": "object",
+            "description": "One AWS profile.",
+            "required": [
+              "name",
+              "default",
+              "connected",
+              "defaultRegion",
+              "error",
+              "regions"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the profile, with any AWS account ID masked.",
+                "minLength": 1
+              },
+              "default": {
+                "type": "boolean",
+                "description": "Whether this is the default profile. Only determined when several profiles are listed."
+              },
+              "connected": {
+                "type": "boolean",
+                "description": "Whether the profile's credentials work."
+              },
+              "defaultRegion": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The profile's configured region, or null when it has none or is not connected."
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why the profile's configuration could not be loaded, or null."
+              },
+              "regions": {
+                "type": "array",
+                "description": "Regions that contain resources, in the order they were queried.",
+                "items": {
+                  "type": "object",
+                  "description": "One AWS region.",
+                  "required": [
+                    "name",
+                    "default",
+                    "resourceCount",
+                    "resources"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Name of the region, such as us-east-1.",
+                      "minLength": 1
+                    },
+                    "default": {
+                      "type": "boolean",
+                      "description": "Whether this is the profile's default region."
+                    },
+                    "resourceCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Total number of resources found in the region."
+                    },
+                    "resources": {
+                      "type": "array",
+                      "description": "Resource counts by type, ordered by type.",
+                      "items": {
+                        "type": "object",
+                        "description": "Resources of one type.",
+                        "required": [
+                          "type",
+                          "count"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "description": "Resource type as service::type, such as ec2::instance.",
+                            "minLength": 1
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Number of resources of this type."
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

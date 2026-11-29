@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusContainers.schema.json",
+  "title": "StatusContainers",
+  "description": "Output of `allbctl status containers --output json`: container runtimes and virtualization.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "StatusContainers",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "Container runtimes and whether the host is itself virtualized.",
+      "required": [
+        "runtimes",
+        "virtualization"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "runtimes": {
+          "type": "array",
+          "description": "One entry per container runtime allbctl knows, whether or not it is installed.",
+          "items": {
+            "type": "object",
+            "description": "One container runtime.",
+            "required": [
+              "name",
+              "installed",
+              "runningContainers",
+              "imageCount",
+              "images"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": [
+                  "docker",
+                  "podman"
+                ],
+                "description": "Name of the container CLI."
+              },
+              "installed": {
+                "type": "boolean",
+                "description": "Whether the CLI was found on this machine."
+              },
+              "runningContainers": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Number of running containers; 0 when the CLI is not installed or cannot reach its daemon."
+              },
+              "imageCount": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Number of local images; 0 when the CLI is not installed or cannot reach its daemon."
+              },
+              "images": {
+                "type": "array",
+                "description": "Local images as repository:tag.",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "virtualization": {
+          "type": "object",
+          "description": "Whether the host is a virtual machine or a container guest. Detected on Linux only.",
+          "required": [
+            "virtualized",
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "virtualized": {
+              "type": "boolean",
+              "description": "Whether the host is virtualized."
+            },
+            "type": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Name of the virtualization technology, or null on bare metal or when unknown."
+            }
+          }
+        }
+      }
+    }
+  }
+}

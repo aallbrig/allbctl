@@ -1,0 +1,53 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusPackages",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "managers": [
+      {
+        "name": "apt",
+        "installed": true,
+        "unit": "packages",
+        "packageCount": 212,
+        "updatesAvailable": 3,
+        "queryCommand": "apt-mark showmanual",
+        "listing": [
+          "curl",
+          "git"
+        ]
+      },
+      {
+        "name": "npm",
+        "installed": true,
+        "unit": "packages",
+        "packageCount": 4,
+        "updatesAvailable": 0,
+        "queryCommand": "npm list -g --depth=0",
+        "listing": []
+      },
+      {
+        "name": "ollama",
+        "installed": true,
+        "unit": "models",
+        "packageCount": 2,
+        "updatesAvailable": 0,
+        "queryCommand": "ollama list",
+        "listing": []
+      },
+      {
+        "name": "vagrant",
+        "installed": false,
+        "unit": "VMs",
+        "packageCount": 0,
+        "updatesAvailable": 0,
+        "queryCommand": "vagrant box list",
+        "listing": []
+      }
+    ]
+  }
+}

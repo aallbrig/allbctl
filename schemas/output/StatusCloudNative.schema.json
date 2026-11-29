@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusCloudNative.schema.json",
+  "title": "StatusCloudNative",
+  "description": "Output of `allbctl status cloud-native --output json`: cloud provider CLIs, their versions and whether they are signed in. Profile and account names are never included, only their count.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "StatusCloudNative",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "Cloud CLIs in a fixed order.",
+      "required": [
+        "clis"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "clis": {
+          "type": "array",
+          "description": "One entry per supported cloud CLI, whether or not it is installed.",
+          "items": {
+            "type": "object",
+            "description": "One cloud CLI.",
+            "required": [
+              "name",
+              "installed",
+              "configured",
+              "version",
+              "kustomizeVersion",
+              "profileCount",
+              "connected"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": [
+                  "aws",
+                  "gcloud",
+                  "az",
+                  "kubectl"
+                ],
+                "description": "Name of the CLI executable."
+              },
+              "installed": {
+                "type": "boolean",
+                "description": "Whether the CLI was found on this machine."
+              },
+              "configured": {
+                "type": "boolean",
+                "description": "Whether the CLI has been set up. An installed CLI that was never run is not queried, so that asking for status does not initialise it."
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Version of the CLI, or null when it is not installed, not configured or the version could not be read."
+              },
+              "kustomizeVersion": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Version of the kustomize bundled with kubectl; null for every other CLI."
+              },
+              "profileCount": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Number of configured profiles, accounts or (for kubectl) contexts."
+              },
+              "connected": {
+                "type": "boolean",
+                "description": "Whether the CLI could reach its backend with working credentials."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusProjects.schema.json",
+  "title": "StatusProjects",
+  "description": "Output of `allbctl status projects --output json`: the git repositories under ~/src.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "StatusProjects",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "Git repositories under the projects directory.",
+      "required": [
+        "directory",
+        "directoryExists",
+        "filter",
+        "totalCount",
+        "dirtyCount",
+        "repositories"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "directory": {
+          "type": "string",
+          "description": "The directory that was searched, as shown to the user (~/src)."
+        },
+        "directoryExists": {
+          "type": "boolean",
+          "description": "Whether the projects directory exists."
+        },
+        "filter": {
+          "type": "string",
+          "enum": [
+            "all",
+            "dirty",
+            "clean"
+          ],
+          "description": "Which repositories are listed in repositories, as selected by --all, --dirty or --clean."
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of git repositories found, before filter and --limit."
+        },
+        "dirtyCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of repositories found that are dirty, before filter and --limit."
+        },
+        "repositories": {
+          "type": "array",
+          "description": "The repositories selected by filter and --limit, most recently modified first.",
+          "items": {
+            "$ref": "#/$defs/repository"
+          }
+        }
+      }
+    },
+    "repository": {
+      "type": "object",
+      "description": "One git repository.",
+      "required": [
+        "path",
+        "remote",
+        "modifiedAt",
+        "dirty",
+        "dirtyReasons",
+        "uncommittedFiles",
+        "untrackedFiles",
+        "unpushedCommits",
+        "ciStatus",
+        "ciChecks",
+        "languages",
+        "statusLines"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path of the repository, with forward slashes.",
+          "minLength": 1
+        },
+        "remote": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The origin remote as owner/name, or null when there is none."
+        },
+        "modifiedAt": {
+          "type": "string",
+          "description": "Modification time of the repository directory, as an RFC 3339 timestamp in UTC.",
+          "format": "date-time"
+        },
+        "dirty": {
+          "type": "boolean",
+          "description": "Whether the repository needs attention for any of dirtyReasons."
+        },
+        "dirtyReasons": {
+          "type": "array",
+          "description": "Why the repository is dirty; empty for a clean repository.",
+          "items": {
+            "type": "string",
+            "enum": [
+              "uncommitted-changes",
+              "unpushed-commits",
+              "no-upstream",
+              "ci-failed",
+              "ci-pending"
+            ]
+          }
+        },
+        "uncommittedFiles": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of staged or modified tracked files."
+        },
+        "untrackedFiles": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of untracked files."
+        },
+        "unpushedCommits": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of commits ahead of the upstream branch."
+        },
+        "ciStatus": {
+          "type": "string",
+          "enum": [
+            "success",
+            "failure",
+            "pending",
+            "none"
+          ],
+          "description": "Aggregate state of the remote CI checks for the current commit; none when no CI was found or it could not be queried."
+        },
+        "ciChecks": {
+          "type": "array",
+          "description": "The individual CI check runs. Only filled with --verbose.",
+          "items": {
+            "type": "object",
+            "description": "One CI check run.",
+            "required": [
+              "name",
+              "conclusion"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the check run."
+              },
+              "conclusion": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Conclusion reported by the CI provider, such as success or failure, or null while the check is still running."
+              }
+            }
+          }
+        },
+        "languages": {
+          "type": "array",
+          "description": "Language breakdown of the repository, largest first. Only filled when languages are requested (--verbose or --languages).",
+          "items": {
+            "type": "object",
+            "description": "One language.",
+            "required": [
+              "name",
+              "sizeBytes",
+              "percent"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the language.",
+                "minLength": 1
+              },
+              "sizeBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Bytes of source code in this language."
+              },
+              "percent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "Share of the repository's source code, rounded down to a whole percent."
+              }
+            }
+          }
+        },
+        "statusLines": {
+          "type": "array",
+          "description": "Lines of `git status` describing the changed files. Only filled with --verbose.",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

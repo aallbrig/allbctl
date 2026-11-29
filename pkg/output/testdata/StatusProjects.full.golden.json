@@ -1,0 +1,78 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusProjects",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "directory": "~/src",
+    "directoryExists": true,
+    "filter": "all",
+    "totalCount": 2,
+    "dirtyCount": 1,
+    "repositories": [
+      {
+        "path": "/home/dev/src/example-app",
+        "remote": "example-org/example-app",
+        "modifiedAt": "2026-01-01T10:00:00Z",
+        "dirty": true,
+        "dirtyReasons": [
+          "uncommitted-changes",
+          "unpushed-commits",
+          "ci-failed"
+        ],
+        "uncommittedFiles": 2,
+        "untrackedFiles": 1,
+        "unpushedCommits": 3,
+        "ciStatus": "failure",
+        "ciChecks": [
+          {
+            "name": "build",
+            "conclusion": "success"
+          },
+          {
+            "name": "test",
+            "conclusion": "failure"
+          },
+          {
+            "name": "deploy",
+            "conclusion": null
+          }
+        ],
+        "languages": [
+          {
+            "name": "Go",
+            "sizeBytes": 90000,
+            "percent": 90
+          },
+          {
+            "name": "Shell",
+            "sizeBytes": 10000,
+            "percent": 10
+          }
+        ],
+        "statusLines": [
+          "modified:   main.go",
+          "notes.txt"
+        ]
+      },
+      {
+        "path": "/home/dev/src/scratch",
+        "remote": null,
+        "modifiedAt": "2025-12-24T08:30:00Z",
+        "dirty": false,
+        "dirtyReasons": [],
+        "uncommittedFiles": 0,
+        "untrackedFiles": 0,
+        "unpushedCommits": 0,
+        "ciStatus": "none",
+        "ciChecks": [],
+        "languages": [],
+        "statusLines": []
+      }
+    ]
+  }
+}

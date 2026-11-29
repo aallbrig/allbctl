@@ -1,0 +1,32 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusContainers",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "runtimes": [
+      {
+        "name": "docker",
+        "installed": false,
+        "runningContainers": 0,
+        "imageCount": 0,
+        "images": []
+      },
+      {
+        "name": "podman",
+        "installed": false,
+        "runningContainers": 0,
+        "imageCount": 0,
+        "images": []
+      }
+    ],
+    "virtualization": {
+      "virtualized": false,
+      "type": null
+    }
+  }
+}

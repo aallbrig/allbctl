@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/envelope.schema.json",
+  "title": "Envelope",
+  "description": "Definitions shared by every allbctl/v1 output document: the envelope fields that wrap each command's data, and the object describing an available update.",
+  "$defs": {
+    "apiVersion": {
+      "type": "string",
+      "const": "allbctl/v1",
+      "description": "Version of the output contract. Changes within allbctl/v1 are additive; a breaking change gets a new apiVersion."
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "When the document was produced, as an RFC 3339 timestamp in UTC with second precision."
+    },
+    "allbctlVersion": {
+      "type": "string",
+      "description": "Version of the allbctl binary that produced the document, or \"dev\" for a local build.",
+      "minLength": 1
+    },
+    "host": {
+      "type": "object",
+      "description": "The machine the document describes.",
+      "required": [
+        "os",
+        "arch"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "os": {
+          "type": "string",
+          "description": "Operating system allbctl is running on, as a Go GOOS value such as linux, darwin or windows.",
+          "minLength": 1
+        },
+        "arch": {
+          "type": "string",
+          "description": "CPU architecture allbctl was built for, as a Go GOARCH value such as amd64 or arm64.",
+          "minLength": 1
+        }
+      }
+    },
+    "availableUpdate": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "A newer release than the installed version, or null when the tool is up to date or no newer release is known.",
+      "required": [
+        "version",
+        "lts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string",
+          "description": "The newer version that is available.",
+          "minLength": 1
+        },
+        "lts": {
+          "type": "boolean",
+          "description": "Whether the newer version is a long-term-support release."
+        }
+      }
+    }
+  }
+}

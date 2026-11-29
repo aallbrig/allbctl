@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusRuntimes.schema.json",
+  "title": "StatusRuntimes",
+  "description": "Output of `allbctl status runtimes --output json`: every language runtime and version manager allbctl knows how to detect.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "StatusRuntimes",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "Runtimes allbctl looked for, in a fixed order.",
+      "required": [
+        "runtimes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "runtimes": {
+          "type": "array",
+          "description": "One entry per runtime allbctl probes for, whether or not it is installed.",
+          "items": {
+            "type": "object",
+            "description": "One runtime.",
+            "required": [
+              "name",
+              "installed",
+              "version",
+              "update",
+              "category"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Display name of the runtime, such as Python or Node.js.",
+                "minLength": 1
+              },
+              "installed": {
+                "type": "boolean",
+                "description": "Whether the tool was found on this machine."
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Installed version number, or null when the tool is not installed or does not report a version."
+              },
+              "update": {
+                "$ref": "envelope.schema.json#/$defs/availableUpdate",
+                "description": "A newer release, when one is known."
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "language",
+                  "version-manager",
+                  "gaming"
+                ],
+                "description": "What kind of runtime this is."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

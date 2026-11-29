@@ -1,0 +1,22 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusSystemctl",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "available": true,
+    "unavailableReason": null,
+    "system": {
+      "running": 42,
+      "failed": 1
+    },
+    "user": {
+      "running": 7,
+      "failed": 0
+    }
+  }
+}

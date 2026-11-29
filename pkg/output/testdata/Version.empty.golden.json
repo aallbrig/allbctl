@@ -1,0 +1,14 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "Version",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "version": "dev",
+    "commit": "unknown"
+  }
+}

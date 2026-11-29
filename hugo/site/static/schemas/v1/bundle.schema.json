@@ -1,0 +1,2628 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/bundle.schema.json",
+  "title": "allbctl output",
+  "description": "Every allbctl/v1 output schema in one document. A document is valid when it matches the schema of its kind.",
+  "oneOf": [
+    {
+      "$ref": "Status.schema.json"
+    },
+    {
+      "$ref": "StatusRuntimes.schema.json"
+    },
+    {
+      "$ref": "StatusPackages.schema.json"
+    },
+    {
+      "$ref": "StatusProjects.schema.json"
+    },
+    {
+      "$ref": "StatusDatabases.schema.json"
+    },
+    {
+      "$ref": "StatusNetwork.schema.json"
+    },
+    {
+      "$ref": "StatusContainers.schema.json"
+    },
+    {
+      "$ref": "StatusSecurity.schema.json"
+    },
+    {
+      "$ref": "StatusSystemctl.schema.json"
+    },
+    {
+      "$ref": "StatusGit.schema.json"
+    },
+    {
+      "$ref": "StatusPorts.schema.json"
+    },
+    {
+      "$ref": "StatusCloudNative.schema.json"
+    },
+    {
+      "$ref": "StatusCloudNativeAws.schema.json"
+    },
+    {
+      "$ref": "Version.schema.json"
+    },
+    {
+      "$ref": "BootstrapStatus.schema.json"
+    }
+  ],
+  "$defs": {
+    "BootstrapStatus.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/BootstrapStatus.schema.json",
+      "title": "BootstrapStatus",
+      "description": "Output of `allbctl bootstrap status --output json`: whether the workstation bootstrap configuration is in place. The command still exits 1 when configured is false.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "BootstrapStatus",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "State of the bootstrap configuration.",
+          "required": [
+            "configured",
+            "operatingSystem",
+            "sections"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "configured": {
+              "type": "boolean",
+              "description": "Whether every configuration is in place."
+            },
+            "operatingSystem": {
+              "type": "string",
+              "description": "The operating system whose bootstrap configuration was checked, as allbctl names it."
+            },
+            "sections": {
+              "type": "array",
+              "description": "One entry per top-level configuration, in the order they are applied.",
+              "items": {
+                "type": "object",
+                "description": "One configuration, which may group several steps.",
+                "required": [
+                  "name",
+                  "configured",
+                  "report",
+                  "notInPlace"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the configuration.",
+                    "minLength": 1
+                  },
+                  "configured": {
+                    "type": "boolean",
+                    "description": "Whether everything in this section is in place."
+                  },
+                  "report": {
+                    "type": "array",
+                    "description": "The section's human-readable report, one line per entry, without colour codes. The wording is not covered by the stability policy.",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "notInPlace": {
+                    "type": "array",
+                    "description": "The steps of this section that are not in place; empty when configured is true.",
+                    "items": {
+                      "type": "object",
+                      "description": "One step that is not in place.",
+                      "required": [
+                        "step",
+                        "reason"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "description": "Name of the step.",
+                          "minLength": 1
+                        },
+                        "reason": {
+                          "type": "string",
+                          "description": "Why the step is considered not in place."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Status.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/Status.schema.json",
+      "title": "Status",
+      "description": "Output of `allbctl status --output json`: the full system report. The runtimes, databases, network, ports, packages, cloudNative and projects sections are the same objects the corresponding `allbctl status <subcommand> --output json` documents carry in data.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "Status",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Full system report.",
+          "required": [
+            "system",
+            "cpu",
+            "gpus",
+            "memory",
+            "disks",
+            "runtimes",
+            "databases",
+            "network",
+            "ports",
+            "browsers",
+            "aiAgents",
+            "packageManagers",
+            "packages",
+            "cloudNative",
+            "projects"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "system": {
+              "type": "object",
+              "description": "Identity of the machine and session.",
+              "required": [
+                "user",
+                "hostname",
+                "platform",
+                "platformVersion",
+                "shell",
+                "terminal",
+                "hardware"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "user": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Name of the current user, or null when unknown."
+                },
+                "hostname": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Host name of the machine, or null when unknown."
+                },
+                "platform": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Operating system distribution or product, such as ubuntu, darwin or Microsoft Windows 11 Pro; null when unknown."
+                },
+                "platformVersion": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Version of the operating system, or null when unknown."
+                },
+                "shell": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The user's shell, from SHELL or COMSPEC, or null when unknown."
+                },
+                "terminal": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Terminal emulator the command runs in, or null when unknown."
+                },
+                "hardware": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Short description of the hardware, or null when unknown."
+                }
+              }
+            },
+            "cpu": {
+              "type": "object",
+              "description": "The processor.",
+              "required": [
+                "model",
+                "architecture",
+                "clockGHz",
+                "physicalCores",
+                "logicalCores",
+                "threadsPerCore",
+                "sockets",
+                "coresPerSocket",
+                "performanceCores",
+                "efficiencyCores"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "model": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Model name of the CPU, or null when unknown."
+                },
+                "architecture": {
+                  "type": "string",
+                  "description": "CPU architecture as a Go GOARCH value."
+                },
+                "clockGHz": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Clock frequency in GHz, or null when unknown."
+                },
+                "physicalCores": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Number of physical cores; 0 when unknown."
+                },
+                "logicalCores": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Number of logical cores (hardware threads)."
+                },
+                "threadsPerCore": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Hardware threads per physical core."
+                },
+                "sockets": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Number of CPU sockets."
+                },
+                "coresPerSocket": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Physical cores per socket."
+                },
+                "performanceCores": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "Number of performance cores on a hybrid CPU; null when the CPU has a single kind of core."
+                },
+                "efficiencyCores": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "Number of efficiency cores on a hybrid CPU; null when the CPU has a single kind of core."
+                }
+              }
+            },
+            "gpus": {
+              "type": "array",
+              "description": "Graphics adapters.",
+              "items": {
+                "type": "object",
+                "description": "One graphics adapter.",
+                "required": [
+                  "name",
+                  "vendor",
+                  "memoryBytes",
+                  "driver",
+                  "computeCapability",
+                  "graphicsClockMHz",
+                  "memoryClockMHz"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the adapter."
+                  },
+                  "vendor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Vendor of the adapter, or null when unknown."
+                  },
+                  "memoryBytes": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Video memory in bytes, or null when unknown."
+                  },
+                  "driver": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Driver version, or null when unknown."
+                  },
+                  "computeCapability": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "CUDA compute capability of an NVIDIA adapter, or null."
+                  },
+                  "graphicsClockMHz": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Current graphics clock in MHz, or null when unknown."
+                  },
+                  "memoryClockMHz": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Current memory clock in MHz, or null when unknown."
+                  }
+                }
+              }
+            },
+            "memory": {
+              "type": "object",
+              "description": "Main memory.",
+              "required": [
+                "totalBytes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "totalBytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "Installed memory in bytes, or null when unknown."
+                }
+              }
+            },
+            "disks": {
+              "type": "array",
+              "description": "Disks holding user data, one entry per physical store.",
+              "items": {
+                "type": "object",
+                "description": "One disk.",
+                "required": [
+                  "device",
+                  "mountpoint",
+                  "filesystem",
+                  "totalBytes",
+                  "usedBytes",
+                  "freeBytes",
+                  "usedPercent"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "description": "Device or volume the filesystem is on."
+                  },
+                  "mountpoint": {
+                    "type": "string",
+                    "description": "Where the filesystem is mounted (a drive letter on Windows)."
+                  },
+                  "filesystem": {
+                    "type": "string",
+                    "description": "Filesystem type; empty when unknown."
+                  },
+                  "totalBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Size of the filesystem in bytes."
+                  },
+                  "usedBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Bytes in use."
+                  },
+                  "freeBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Bytes free."
+                  },
+                  "usedPercent": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Share of the filesystem in use, in percent."
+                  }
+                }
+              }
+            },
+            "runtimes": {
+              "$ref": "StatusRuntimes.schema.json#/$defs/data",
+              "description": "Language runtimes and version managers."
+            },
+            "databases": {
+              "$ref": "StatusDatabases.schema.json#/$defs/data",
+              "description": "Database systems."
+            },
+            "network": {
+              "$ref": "StatusNetwork.schema.json#/$defs/data",
+              "description": "Network state."
+            },
+            "ports": {
+              "$ref": "StatusPorts.schema.json#/$defs/data",
+              "description": "Listening sockets."
+            },
+            "browsers": {
+              "type": "array",
+              "description": "Web browsers that were found.",
+              "items": {
+                "type": "object",
+                "description": "One web browser.",
+                "required": [
+                  "name",
+                  "version"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the browser.",
+                    "minLength": 1
+                  },
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Version of the browser, or null when it could not be read."
+                  }
+                }
+              }
+            },
+            "aiAgents": {
+              "type": "array",
+              "description": "One entry per AI coding assistant allbctl looks for, whether or not it is installed.",
+              "items": {
+                "type": "object",
+                "description": "One AI coding assistant.",
+                "required": [
+                  "name",
+                  "installed",
+                  "version",
+                  "update"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the assistant's executable.",
+                    "minLength": 1
+                  },
+                  "installed": {
+                    "type": "boolean",
+                    "description": "Whether the tool was found on this machine."
+                  },
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Installed version number, or null when the tool is not installed or does not report a version."
+                  },
+                  "update": {
+                    "$ref": "envelope.schema.json#/$defs/availableUpdate",
+                    "description": "A newer release, when one is known."
+                  }
+                }
+              }
+            },
+            "packageManagers": {
+              "type": "array",
+              "description": "One entry per package or version manager that applies to this operating system, whether or not it is installed.",
+              "items": {
+                "type": "object",
+                "description": "One package or version manager.",
+                "required": [
+                  "name",
+                  "installed",
+                  "version",
+                  "update",
+                  "category"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the manager.",
+                    "minLength": 1
+                  },
+                  "installed": {
+                    "type": "boolean",
+                    "description": "Whether the tool was found on this machine."
+                  },
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Installed version number, or null when the tool is not installed or does not report a version."
+                  },
+                  "update": {
+                    "$ref": "envelope.schema.json#/$defs/availableUpdate",
+                    "description": "A newer release, when one is known."
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "system",
+                      "language",
+                      "runtime",
+                      "infrastructure"
+                    ],
+                    "description": "What the manager manages."
+                  }
+                }
+              }
+            },
+            "packages": {
+              "$ref": "StatusPackages.schema.json#/$defs/data",
+              "description": "Package counts per package manager."
+            },
+            "cloudNative": {
+              "$ref": "StatusCloudNative.schema.json#/$defs/data",
+              "description": "Cloud provider CLIs."
+            },
+            "projects": {
+              "$ref": "StatusProjects.schema.json#/$defs/data",
+              "description": "Git repositories under ~/src."
+            }
+          }
+        }
+      }
+    },
+    "StatusCloudNative.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusCloudNative.schema.json",
+      "title": "StatusCloudNative",
+      "description": "Output of `allbctl status cloud-native --output json`: cloud provider CLIs, their versions and whether they are signed in. Profile and account names are never included, only their count.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusCloudNative",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Cloud CLIs in a fixed order.",
+          "required": [
+            "clis"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "clis": {
+              "type": "array",
+              "description": "One entry per supported cloud CLI, whether or not it is installed.",
+              "items": {
+                "type": "object",
+                "description": "One cloud CLI.",
+                "required": [
+                  "name",
+                  "installed",
+                  "configured",
+                  "version",
+                  "kustomizeVersion",
+                  "profileCount",
+                  "connected"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "enum": [
+                      "aws",
+                      "gcloud",
+                      "az",
+                      "kubectl"
+                    ],
+                    "description": "Name of the CLI executable."
+                  },
+                  "installed": {
+                    "type": "boolean",
+                    "description": "Whether the CLI was found on this machine."
+                  },
+                  "configured": {
+                    "type": "boolean",
+                    "description": "Whether the CLI has been set up. An installed CLI that was never run is not queried, so that asking for status does not initialise it."
+                  },
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Version of the CLI, or null when it is not installed, not configured or the version could not be read."
+                  },
+                  "kustomizeVersion": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Version of the kustomize bundled with kubectl; null for every other CLI."
+                  },
+                  "profileCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of configured profiles, accounts or (for kubectl) contexts."
+                  },
+                  "connected": {
+                    "type": "boolean",
+                    "description": "Whether the CLI could reach its backend with working credentials."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "StatusCloudNativeAws.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusCloudNativeAws.schema.json",
+      "title": "StatusCloudNativeAws",
+      "description": "Output of `allbctl status cloud-native aws --output json`: AWS resource counts per profile and region. Sequences of 12 digits (AWS account IDs) in profile names and error messages are masked.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusCloudNativeAws",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "AWS profiles and the resources they can see.",
+          "required": [
+            "installed",
+            "version",
+            "profiles"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "installed": {
+              "type": "boolean",
+              "description": "Whether the aws CLI was found on this machine."
+            },
+            "version": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Version of the aws CLI, or null when it is not installed or the version could not be read."
+            },
+            "profiles": {
+              "type": "array",
+              "description": "The profiles selected by --profile (all configured profiles by default), in the order the aws CLI lists them.",
+              "items": {
+                "type": "object",
+                "description": "One AWS profile.",
+                "required": [
+                  "name",
+                  "default",
+                  "connected",
+                  "defaultRegion",
+                  "error",
+                  "regions"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the profile, with any AWS account ID masked.",
+                    "minLength": 1
+                  },
+                  "default": {
+                    "type": "boolean",
+                    "description": "Whether this is the default profile. Only determined when several profiles are listed."
+                  },
+                  "connected": {
+                    "type": "boolean",
+                    "description": "Whether the profile's credentials work."
+                  },
+                  "defaultRegion": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The profile's configured region, or null when it has none or is not connected."
+                  },
+                  "error": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Why the profile's configuration could not be loaded, or null."
+                  },
+                  "regions": {
+                    "type": "array",
+                    "description": "Regions that contain resources, in the order they were queried.",
+                    "items": {
+                      "type": "object",
+                      "description": "One AWS region.",
+                      "required": [
+                        "name",
+                        "default",
+                        "resourceCount",
+                        "resources"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "Name of the region, such as us-east-1.",
+                          "minLength": 1
+                        },
+                        "default": {
+                          "type": "boolean",
+                          "description": "Whether this is the profile's default region."
+                        },
+                        "resourceCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Total number of resources found in the region."
+                        },
+                        "resources": {
+                          "type": "array",
+                          "description": "Resource counts by type, ordered by type.",
+                          "items": {
+                            "type": "object",
+                            "description": "Resources of one type.",
+                            "required": [
+                              "type",
+                              "count"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "description": "Resource type as service::type, such as ec2::instance.",
+                                "minLength": 1
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "description": "Number of resources of this type."
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "StatusContainers.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusContainers.schema.json",
+      "title": "StatusContainers",
+      "description": "Output of `allbctl status containers --output json`: container runtimes and virtualization.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusContainers",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Container runtimes and whether the host is itself virtualized.",
+          "required": [
+            "runtimes",
+            "virtualization"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "runtimes": {
+              "type": "array",
+              "description": "One entry per container runtime allbctl knows, whether or not it is installed.",
+              "items": {
+                "type": "object",
+                "description": "One container runtime.",
+                "required": [
+                  "name",
+                  "installed",
+                  "runningContainers",
+                  "imageCount",
+                  "images"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "enum": [
+                      "docker",
+                      "podman"
+                    ],
+                    "description": "Name of the container CLI."
+                  },
+                  "installed": {
+                    "type": "boolean",
+                    "description": "Whether the CLI was found on this machine."
+                  },
+                  "runningContainers": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of running containers; 0 when the CLI is not installed or cannot reach its daemon."
+                  },
+                  "imageCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of local images; 0 when the CLI is not installed or cannot reach its daemon."
+                  },
+                  "images": {
+                    "type": "array",
+                    "description": "Local images as repository:tag.",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "virtualization": {
+              "type": "object",
+              "description": "Whether the host is a virtual machine or a container guest. Detected on Linux only.",
+              "required": [
+                "virtualized",
+                "type"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "virtualized": {
+                  "type": "boolean",
+                  "description": "Whether the host is virtualized."
+                },
+                "type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Name of the virtualization technology, or null on bare metal or when unknown."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "StatusDatabases.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusDatabases.schema.json",
+      "title": "StatusDatabases",
+      "description": "Output of `allbctl status db --output json`: the database systems allbctl knows how to detect.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusDatabases",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Database systems, ordered by name. When a database is named on the command line only that database is listed.",
+          "required": [
+            "databases"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "databases": {
+              "type": "array",
+              "description": "One entry per known database system, whether or not it is installed.",
+              "items": {
+                "type": "object",
+                "description": "One database system.",
+                "required": [
+                  "name",
+                  "installed",
+                  "running",
+                  "version",
+                  "update",
+                  "client",
+                  "server",
+                  "fileCount",
+                  "files",
+                  "environment"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "allbctl's name for the database system, such as postgres or sqlite3.",
+                    "minLength": 1
+                  },
+                  "installed": {
+                    "type": "boolean",
+                    "description": "Whether the database's client program was found on this machine."
+                  },
+                  "running": {
+                    "type": "boolean",
+                    "description": "Whether a server process of this database is running. Always false for a database without a server."
+                  },
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Version number reported by the client program, or null when it is not installed or the version could not be read."
+                  },
+                  "update": {
+                    "$ref": "envelope.schema.json#/$defs/availableUpdate",
+                    "description": "A newer release, when one is known."
+                  },
+                  "client": {
+                    "type": "object",
+                    "description": "The database's client program.",
+                    "required": [
+                      "binary",
+                      "path"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "binary": {
+                        "type": "string",
+                        "description": "Name of the client executable.",
+                        "minLength": 1
+                      },
+                      "path": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Absolute path of the client executable, or null when it is not installed."
+                      }
+                    }
+                  },
+                  "server": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "description": "The database's server program, or null for a database that has no server (such as sqlite3).",
+                    "required": [
+                      "binary",
+                      "path",
+                      "version"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "binary": {
+                        "type": "string",
+                        "description": "Name of the server executable.",
+                        "minLength": 1
+                      },
+                      "path": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Absolute path of the server executable, or null when it is not installed."
+                      },
+                      "version": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Version number reported by the server program, or null when it is not installed or the version could not be read."
+                      }
+                    }
+                  },
+                  "fileCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of database files found under ~/src for a file-based database."
+                  },
+                  "files": {
+                    "type": "array",
+                    "description": "Absolute paths of the database files found. Only filled with --detail.",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "environment": {
+                    "type": "array",
+                    "description": "Environment variables that configure this database, ordered by name. Only filled with --detail.",
+                    "items": {
+                      "type": "object",
+                      "description": "One environment variable.",
+                      "required": [
+                        "name",
+                        "value",
+                        "redacted"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "Name of the environment variable.",
+                          "minLength": 1
+                        },
+                        "value": {
+                          "type": "string",
+                          "description": "Value of the variable. A credential is replaced by a mask, and a password embedded in a URL is masked."
+                        },
+                        "redacted": {
+                          "type": "boolean",
+                          "description": "Whether value was masked, in whole or in part."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "StatusGit.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusGit.schema.json",
+      "title": "StatusGit",
+      "description": "Output of `allbctl status git --output json`: the global git identity and editor.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusGit",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Global git configuration.",
+          "required": [
+            "installed",
+            "userName",
+            "userEmail",
+            "coreEditor"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "installed": {
+              "type": "boolean",
+              "description": "Whether git was found on this machine."
+            },
+            "userName": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Value of user.name, or null when not set."
+            },
+            "userEmail": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Value of user.email, or null when not set."
+            },
+            "coreEditor": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Value of core.editor, or null when not set."
+            }
+          }
+        }
+      }
+    },
+    "StatusNetwork.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusNetwork.schema.json",
+      "title": "StatusNetwork",
+      "description": "Output of `allbctl status network --output json`: interfaces, routing, DNS and connectivity.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusNetwork",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Network state of the host.",
+          "required": [
+            "internetReachable",
+            "publicIp",
+            "defaultGateway",
+            "primaryInterface",
+            "vpn",
+            "wifi",
+            "dns",
+            "interfaces"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "internetReachable": {
+              "type": "boolean",
+              "description": "Whether a TCP connection to a public DNS server succeeded."
+            },
+            "publicIp": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Public IPv4 address as seen from the internet, or null when offline or unknown."
+            },
+            "defaultGateway": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "IP address of the default gateway, or null when it could not be determined."
+            },
+            "primaryInterface": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Name of the interface carrying the default route, or null when none was found."
+            },
+            "vpn": {
+              "type": "object",
+              "description": "VPN tunnel state.",
+              "required": [
+                "active",
+                "interface",
+                "gateway"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "active": {
+                  "type": "boolean",
+                  "description": "Whether a VPN tunnel interface is up."
+                },
+                "interface": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Name of the active VPN interface, or null."
+                },
+                "gateway": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Gateway of the VPN interface, or null when unknown."
+                }
+              }
+            },
+            "wifi": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "The WiFi network the primary interface is connected to, or null when it is not a WiFi connection or the details are unavailable.",
+              "required": [
+                "ssid",
+                "frequencyGHz",
+                "standard",
+                "signalDbm",
+                "quality",
+                "speedMbps"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "ssid": {
+                  "type": "string",
+                  "description": "Name of the WiFi network."
+                },
+                "frequencyGHz": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Radio frequency in GHz, or null when unknown."
+                },
+                "standard": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The 802.11 generation guessed from the band, or null when unknown."
+                },
+                "signalDbm": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "Received signal strength in dBm (a negative number), or null when unknown."
+                },
+                "quality": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "excellent",
+                    "good",
+                    "fair",
+                    "poor",
+                    null
+                  ],
+                  "description": "Signal quality derived from signalDbm, or null when unknown."
+                },
+                "speedMbps": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Transmit bitrate in Mbit/s, or null when unknown."
+                }
+              }
+            },
+            "dns": {
+              "type": "object",
+              "description": "Configured DNS servers.",
+              "required": [
+                "system",
+                "vpn"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "system": {
+                  "type": "array",
+                  "description": "DNS servers of the ordinary network links.",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "vpn": {
+                  "type": "array",
+                  "description": "DNS servers of VPN links.",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "interfaces": {
+              "type": "array",
+              "description": "Every network interface, in the order the operating system lists them.",
+              "items": {
+                "type": "object",
+                "description": "One network interface.",
+                "required": [
+                  "name",
+                  "ipv4",
+                  "up",
+                  "loopback",
+                  "vpn",
+                  "primary"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the interface.",
+                    "minLength": 1
+                  },
+                  "ipv4": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "First IPv4 address of the interface, or null when it has none."
+                  },
+                  "up": {
+                    "type": "boolean",
+                    "description": "Whether the interface has an IPv4 address."
+                  },
+                  "loopback": {
+                    "type": "boolean",
+                    "description": "Whether this is a loopback interface."
+                  },
+                  "vpn": {
+                    "type": "boolean",
+                    "description": "Whether the interface name marks it as a VPN tunnel."
+                  },
+                  "primary": {
+                    "type": "boolean",
+                    "description": "Whether this is the primary interface."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "StatusPackages.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusPackages.schema.json",
+      "title": "StatusPackages",
+      "description": "Output of `allbctl status list-packages --output json`: package counts per package manager.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusPackages",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Package managers that apply to this operating system, in a fixed order. When a manager is named on the command line only that manager is listed.",
+          "required": [
+            "managers"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "managers": {
+              "type": "array",
+              "description": "One entry per package manager, whether or not it is installed.",
+              "items": {
+                "type": "object",
+                "description": "One package manager.",
+                "required": [
+                  "name",
+                  "installed",
+                  "unit",
+                  "packageCount",
+                  "updatesAvailable",
+                  "queryCommand",
+                  "listing"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the package manager, such as apt, brew or npm.",
+                    "minLength": 1
+                  },
+                  "installed": {
+                    "type": "boolean",
+                    "description": "Whether the package manager was found on this machine."
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "packages",
+                      "models",
+                      "VMs"
+                    ],
+                    "description": "What the manager's entries are: packages, models (ollama) or VMs (vagrant, vboxmanage)."
+                  },
+                  "packageCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of explicitly or globally installed entries; dependencies are not counted. 0 when the manager is not installed or its listing failed."
+                  },
+                  "updatesAvailable": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Number of entries with a pending update, or 0 when that is unknown."
+                  },
+                  "queryCommand": {
+                    "type": "string",
+                    "description": "The command allbctl runs to list the manager's entries."
+                  },
+                  "listing": {
+                    "type": "array",
+                    "description": "Raw lines of the manager's own listing. Only filled with --detail or when a manager is named; the line format is the manager's and is not covered by the stability policy.",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "StatusPorts.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusPorts.schema.json",
+      "title": "StatusPorts",
+      "description": "Output of `allbctl status ports --output json`: listening TCP and UDP sockets.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusPorts",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Listening sockets found by the operating system's socket-listing tool.",
+          "required": [
+            "tcpCount",
+            "udpCount",
+            "totalCount",
+            "listeners"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tcpCount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of listening TCP sockets."
+            },
+            "udpCount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of UDP sockets."
+            },
+            "totalCount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "tcpCount plus udpCount."
+            },
+            "listeners": {
+              "type": "array",
+              "description": "One entry per listening socket, in the order the operating system lists them.",
+              "items": {
+                "type": "object",
+                "description": "One listening socket.",
+                "required": [
+                  "protocol",
+                  "address",
+                  "port",
+                  "process",
+                  "pid"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "protocol": {
+                    "type": "string",
+                    "enum": [
+                      "tcp",
+                      "udp"
+                    ],
+                    "description": "Transport protocol."
+                  },
+                  "address": {
+                    "type": "string",
+                    "description": "Local address the socket is bound to, without the port; * or 0.0.0.0 means every address. Empty when unknown."
+                  },
+                  "port": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 65535,
+                    "description": "Local port number, or null when the socket is not bound to a single port."
+                  },
+                  "process": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Name of the process that owns the socket, or null when it is unknown or not visible to the current user."
+                  },
+                  "pid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Process ID of the owner, or null when it is unknown or not visible to the current user."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "StatusProjects.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusProjects.schema.json",
+      "title": "StatusProjects",
+      "description": "Output of `allbctl status projects --output json`: the git repositories under ~/src.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusProjects",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Git repositories under the projects directory.",
+          "required": [
+            "directory",
+            "directoryExists",
+            "filter",
+            "totalCount",
+            "dirtyCount",
+            "repositories"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "directory": {
+              "type": "string",
+              "description": "The directory that was searched, as shown to the user (~/src)."
+            },
+            "directoryExists": {
+              "type": "boolean",
+              "description": "Whether the projects directory exists."
+            },
+            "filter": {
+              "type": "string",
+              "enum": [
+                "all",
+                "dirty",
+                "clean"
+              ],
+              "description": "Which repositories are listed in repositories, as selected by --all, --dirty or --clean."
+            },
+            "totalCount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of git repositories found, before filter and --limit."
+            },
+            "dirtyCount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of repositories found that are dirty, before filter and --limit."
+            },
+            "repositories": {
+              "type": "array",
+              "description": "The repositories selected by filter and --limit, most recently modified first.",
+              "items": {
+                "$ref": "#/$defs/repository"
+              }
+            }
+          }
+        },
+        "repository": {
+          "type": "object",
+          "description": "One git repository.",
+          "required": [
+            "path",
+            "remote",
+            "modifiedAt",
+            "dirty",
+            "dirtyReasons",
+            "uncommittedFiles",
+            "untrackedFiles",
+            "unpushedCommits",
+            "ciStatus",
+            "ciChecks",
+            "languages",
+            "statusLines"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path of the repository, with forward slashes.",
+              "minLength": 1
+            },
+            "remote": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The origin remote as owner/name, or null when there is none."
+            },
+            "modifiedAt": {
+              "type": "string",
+              "description": "Modification time of the repository directory, as an RFC 3339 timestamp in UTC.",
+              "format": "date-time"
+            },
+            "dirty": {
+              "type": "boolean",
+              "description": "Whether the repository needs attention for any of dirtyReasons."
+            },
+            "dirtyReasons": {
+              "type": "array",
+              "description": "Why the repository is dirty; empty for a clean repository.",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "uncommitted-changes",
+                  "unpushed-commits",
+                  "no-upstream",
+                  "ci-failed",
+                  "ci-pending"
+                ]
+              }
+            },
+            "uncommittedFiles": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of staged or modified tracked files."
+            },
+            "untrackedFiles": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of untracked files."
+            },
+            "unpushedCommits": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of commits ahead of the upstream branch."
+            },
+            "ciStatus": {
+              "type": "string",
+              "enum": [
+                "success",
+                "failure",
+                "pending",
+                "none"
+              ],
+              "description": "Aggregate state of the remote CI checks for the current commit; none when no CI was found or it could not be queried."
+            },
+            "ciChecks": {
+              "type": "array",
+              "description": "The individual CI check runs. Only filled with --verbose.",
+              "items": {
+                "type": "object",
+                "description": "One CI check run.",
+                "required": [
+                  "name",
+                  "conclusion"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the check run."
+                  },
+                  "conclusion": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Conclusion reported by the CI provider, such as success or failure, or null while the check is still running."
+                  }
+                }
+              }
+            },
+            "languages": {
+              "type": "array",
+              "description": "Language breakdown of the repository, largest first. Only filled when languages are requested (--verbose or --languages).",
+              "items": {
+                "type": "object",
+                "description": "One language.",
+                "required": [
+                  "name",
+                  "sizeBytes",
+                  "percent"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the language.",
+                    "minLength": 1
+                  },
+                  "sizeBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Bytes of source code in this language."
+                  },
+                  "percent": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Share of the repository's source code, rounded down to a whole percent."
+                  }
+                }
+              }
+            },
+            "statusLines": {
+              "type": "array",
+              "description": "Lines of `git status` describing the changed files. Only filled with --verbose.",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "StatusRuntimes.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusRuntimes.schema.json",
+      "title": "StatusRuntimes",
+      "description": "Output of `allbctl status runtimes --output json`: every language runtime and version manager allbctl knows how to detect.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusRuntimes",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Runtimes allbctl looked for, in a fixed order.",
+          "required": [
+            "runtimes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "runtimes": {
+              "type": "array",
+              "description": "One entry per runtime allbctl probes for, whether or not it is installed.",
+              "items": {
+                "type": "object",
+                "description": "One runtime.",
+                "required": [
+                  "name",
+                  "installed",
+                  "version",
+                  "update",
+                  "category"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Display name of the runtime, such as Python or Node.js.",
+                    "minLength": 1
+                  },
+                  "installed": {
+                    "type": "boolean",
+                    "description": "Whether the tool was found on this machine."
+                  },
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Installed version number, or null when the tool is not installed or does not report a version."
+                  },
+                  "update": {
+                    "$ref": "envelope.schema.json#/$defs/availableUpdate",
+                    "description": "A newer release, when one is known."
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "language",
+                      "version-manager",
+                      "gaming"
+                    ],
+                    "description": "What kind of runtime this is."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "StatusSecurity.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusSecurity.schema.json",
+      "title": "StatusSecurity",
+      "description": "Output of `allbctl status security --output json`: public identifiers of the SSH and GPG keys available to the user. Never contains private key material.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusSecurity",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Key inventory.",
+          "required": [
+            "sshAgent",
+            "gpg",
+            "keyring"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "sshAgent": {
+              "type": "object",
+              "description": "Identities loaded in the SSH agent.",
+              "required": [
+                "installed",
+                "keys"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "installed": {
+                  "type": "boolean",
+                  "description": "Whether ssh-add was found on this machine."
+                },
+                "keys": {
+                  "type": "array",
+                  "description": "Identities loaded in the agent.",
+                  "items": {
+                    "type": "object",
+                    "description": "One SSH identity.",
+                    "required": [
+                      "bits",
+                      "fingerprint",
+                      "comment",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "bits": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 0,
+                        "description": "Key size in bits, or null when it could not be read."
+                      },
+                      "fingerprint": {
+                        "type": "string",
+                        "description": "Fingerprint of the public key, shortened to its first characters followed by an ellipsis, exactly as in the text output."
+                      },
+                      "comment": {
+                        "type": "string",
+                        "description": "Comment of the key; often a file path or user@host."
+                      },
+                      "type": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Key type such as ED25519 or RSA, or null when not reported."
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "gpg": {
+              "type": "object",
+              "description": "GPG public keys.",
+              "required": [
+                "installed",
+                "keys"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "installed": {
+                  "type": "boolean",
+                  "description": "Whether gpg was found on this machine."
+                },
+                "keys": {
+                  "type": "array",
+                  "description": "Public keys in the GnuPG keyring. Empty when the user has no GnuPG home directory.",
+                  "items": {
+                    "type": "object",
+                    "description": "One GPG public key.",
+                    "required": [
+                      "algorithm",
+                      "keyId",
+                      "userId"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "algorithm": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Key algorithm and size such as rsa4096, or null when not reported."
+                      },
+                      "keyId": {
+                        "type": "string",
+                        "description": "Short key ID.",
+                        "minLength": 1
+                      },
+                      "userId": {
+                        "type": "string",
+                        "description": "Primary user ID of the key."
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "keyring": {
+              "type": "object",
+              "description": "The Linux kernel user keyring.",
+              "required": [
+                "supported",
+                "keyCount"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "supported": {
+                  "type": "boolean",
+                  "description": "Whether the kernel keyring exists on this operating system (Linux only)."
+                },
+                "keyCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Number of keys in the user keyring; 0 when unsupported or unreadable."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "StatusSystemctl.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusSystemctl.schema.json",
+      "title": "StatusSystemctl",
+      "description": "Output of `allbctl status systemctl --output json`: systemd service counts.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "StatusSystemctl",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "systemd service counts for the system manager and the user manager.",
+          "required": [
+            "available",
+            "unavailableReason",
+            "system",
+            "user"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "available": {
+              "type": "boolean",
+              "description": "Whether systemd could be queried."
+            },
+            "unavailableReason": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "unsupported-os",
+                "not-installed",
+                null
+              ],
+              "description": "Why systemd could not be queried, or null when available is true."
+            },
+            "system": {
+              "type": "object",
+              "description": "Service units of the system manager; zeroes when unavailable.",
+              "required": [
+                "running",
+                "failed"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "running": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Number of running service units."
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Number of failed service units."
+                }
+              }
+            },
+            "user": {
+              "type": "object",
+              "description": "Service units of the current user's manager; zeroes when unavailable.",
+              "required": [
+                "running",
+                "failed"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "running": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Number of running service units."
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Number of failed service units."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Version.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/Version.schema.json",
+      "title": "Version",
+      "description": "Output of `allbctl version --output json`: the build identity of the allbctl binary.",
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "generatedAt",
+        "allbctlVersion",
+        "host",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "$ref": "envelope.schema.json#/$defs/apiVersion",
+          "description": "Version of the output contract."
+        },
+        "kind": {
+          "type": "string",
+          "const": "Version",
+          "description": "Names the command that produced the document and the shape of data."
+        },
+        "generatedAt": {
+          "$ref": "envelope.schema.json#/$defs/generatedAt",
+          "description": "When the document was produced."
+        },
+        "allbctlVersion": {
+          "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+          "description": "Version of the allbctl binary that produced the document."
+        },
+        "host": {
+          "$ref": "envelope.schema.json#/$defs/host",
+          "description": "The machine the document describes."
+        },
+        "data": {
+          "$ref": "#/$defs/data",
+          "description": "The command's result."
+        }
+      },
+      "$defs": {
+        "data": {
+          "type": "object",
+          "description": "Build identity of allbctl.",
+          "required": [
+            "version",
+            "commit"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "type": "string",
+              "description": "Released version of allbctl, or \"dev\" for a local build.",
+              "minLength": 1
+            },
+            "commit": {
+              "type": "string",
+              "description": "Git commit allbctl was built from, or \"unknown\".",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "envelope.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://aallbrig.github.io/allbctl/schemas/v1/envelope.schema.json",
+      "title": "Envelope",
+      "description": "Definitions shared by every allbctl/v1 output document: the envelope fields that wrap each command's data, and the object describing an available update.",
+      "$defs": {
+        "apiVersion": {
+          "type": "string",
+          "const": "allbctl/v1",
+          "description": "Version of the output contract. Changes within allbctl/v1 are additive; a breaking change gets a new apiVersion."
+        },
+        "generatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "When the document was produced, as an RFC 3339 timestamp in UTC with second precision."
+        },
+        "allbctlVersion": {
+          "type": "string",
+          "description": "Version of the allbctl binary that produced the document, or \"dev\" for a local build.",
+          "minLength": 1
+        },
+        "host": {
+          "type": "object",
+          "description": "The machine the document describes.",
+          "required": [
+            "os",
+            "arch"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "os": {
+              "type": "string",
+              "description": "Operating system allbctl is running on, as a Go GOOS value such as linux, darwin or windows.",
+              "minLength": 1
+            },
+            "arch": {
+              "type": "string",
+              "description": "CPU architecture allbctl was built for, as a Go GOARCH value such as amd64 or arm64.",
+              "minLength": 1
+            }
+          }
+        },
+        "availableUpdate": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "A newer release than the installed version, or null when the tool is up to date or no newer release is known.",
+          "required": [
+            "version",
+            "lts"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "type": "string",
+              "description": "The newer version that is available.",
+              "minLength": 1
+            },
+            "lts": {
+              "type": "boolean",
+              "description": "Whether the newer version is a long-term-support release."
+            }
+          }
+        }
+      }
+    }
+  }
+}

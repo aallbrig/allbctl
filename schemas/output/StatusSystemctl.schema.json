@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusSystemctl.schema.json",
+  "title": "StatusSystemctl",
+  "description": "Output of `allbctl status systemctl --output json`: systemd service counts.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "StatusSystemctl",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "systemd service counts for the system manager and the user manager.",
+      "required": [
+        "available",
+        "unavailableReason",
+        "system",
+        "user"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "type": "boolean",
+          "description": "Whether systemd could be queried."
+        },
+        "unavailableReason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "unsupported-os",
+            "not-installed",
+            null
+          ],
+          "description": "Why systemd could not be queried, or null when available is true."
+        },
+        "system": {
+          "type": "object",
+          "description": "Service units of the system manager; zeroes when unavailable.",
+          "required": [
+            "running",
+            "failed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "running": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of running service units."
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of failed service units."
+            }
+          }
+        },
+        "user": {
+          "type": "object",
+          "description": "Service units of the current user's manager; zeroes when unavailable.",
+          "required": [
+            "running",
+            "failed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "running": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of running service units."
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of failed service units."
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusProjects",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "directory": "~/src",
+    "directoryExists": false,
+    "filter": "all",
+    "totalCount": 0,
+    "dirtyCount": 0,
+    "repositories": []
+  }
+}

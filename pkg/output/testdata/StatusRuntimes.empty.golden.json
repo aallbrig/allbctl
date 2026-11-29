@@ -1,0 +1,28 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusRuntimes",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "runtimes": [
+      {
+        "name": "Python",
+        "installed": false,
+        "version": null,
+        "update": null,
+        "category": "language"
+      },
+      {
+        "name": "nvm",
+        "installed": false,
+        "version": null,
+        "update": null,
+        "category": "version-manager"
+      }
+    ]
+  }
+}

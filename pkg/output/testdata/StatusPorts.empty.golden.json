@@ -1,0 +1,16 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusPorts",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "tcpCount": 0,
+    "udpCount": 0,
+    "totalCount": 0,
+    "listeners": []
+  }
+}
