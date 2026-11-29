@@ -5,18 +5,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/aallbrig/allbctl/pkg/cache"
-	"github.com/aallbrig/allbctl/pkg/languages"
-	"github.com/aallbrig/allbctl/pkg/telemetry"
 	"github.com/spf13/cobra"
 	"go.opentelemetry.io/otel"
+
+	"github.com/aallbrig/allbctl/pkg/cache"
+	"github.com/aallbrig/allbctl/pkg/fsscan"
+	"github.com/aallbrig/allbctl/pkg/languages"
+	"github.com/aallbrig/allbctl/pkg/proc"
+	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
 var (
@@ -29,9 +31,32 @@ var (
 	showLanguages bool // computed in Run; true when language data should be gathered/displayed
 )
 
+// Display modes of `status projects`, chosen by its flags.
+const (
+	projectsModeSummary = "summary"
+	projectsModeDirty   = "dirty"
+	projectsModeClean   = "clean"
+	projectsModeAll     = "all"
+)
+
+// Aggregate CI states, and the GitHub check-run conclusions they share
+// names with.
+const (
+	ciSuccess = "success"
+	ciFailure = "failure"
+	ciPending = "pending"
+)
+
+const (
+	gitBinary = "git"
+
+	repoTimeLayout = "2006-01-02 15:04 MST -0700"
+)
+
 // DirtyReason is a bitmask describing why a repo is considered dirty
 type DirtyReason uint
 
+// The reasons a repository can be dirty; a repo may have several at once.
 const (
 	DirtyUncommittedChanges DirtyReason = 1 << iota // has staged, unstaged, or untracked changes
 	DirtyUnpushedCommits                            // has commits not yet pushed to upstream
@@ -40,6 +65,7 @@ const (
 	DirtyCIPending                                  // remote CI has an in-progress check on this branch
 )
 
+// Labels returns a human-readable label for every reason set in r.
 func (r DirtyReason) Labels() []string {
 	var labels []string
 	if r&DirtyUncommittedChanges != 0 {
@@ -85,22 +111,20 @@ Examples:
   allbctl status projects --dirty -v             # Show dirty repos with their changed files
   allbctl status projects --all --languages      # Show all repos with language breakdown
   allbctl status projects -v --languages=false   # Verbose without language breakdown`,
-	Run: func(cmd *cobra.Command, args []string) {
-		ctx := cmd.Context()
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.projects")
+	Run: func(cmd *cobra.Command, _ []string) {
+		ctx, span := otel.Tracer(tracerName).Start(commandContext(cmd), "status.projects")
 		defer span.End()
 
 		langExplicit := cmd.Flags().Changed("languages")
 		showLanguages = languagesFlag && (verboseFlag || langExplicit)
 
-		if allFlag || dirtyFlag || cleanFlag || verboseFlag || (langExplicit && languagesFlag) {
-			printProjectsSummary()
-		} else {
-			// Default: show all projects (no limit), unless --limit is specified
-			printProjectsInline(limitFlag)
+		switch {
+		case allFlag || dirtyFlag || cleanFlag || verboseFlag || (langExplicit && languagesFlag):
+			printProjectsSummary(ctx)
+		// Default: show all projects (no limit), unless --limit is specified
+		case !printProjectsInline(ctx, limitFlag):
+			// Asked for explicitly, so say so rather than print nothing.
+			fmt.Println("Projects: no git repositories found in ~/src")
 		}
 
 		telemetry.Logger.InfoContext(ctx, "status.projects",
@@ -110,17 +134,19 @@ Examples:
 			"verbose", verboseFlag,
 			"limit", limitFlag,
 		)
-		_ = span // span attributes set above
 	},
 }
 
 func init() {
-	ProjectsCmd.Flags().BoolVar(&allFlag, "all", false, "Explicitly show all detected git repos (same as default, useful for clarity in scripts)")
+	ProjectsCmd.Flags().BoolVar(&allFlag, "all", false,
+		"Explicitly show all detected git repos (same as default, useful for clarity in scripts)")
 	ProjectsCmd.Flags().BoolVar(&dirtyFlag, "dirty", false, "Show only dirty repos")
 	ProjectsCmd.Flags().BoolVar(&cleanFlag, "clean", false, "Show only clean repos")
 	ProjectsCmd.Flags().IntVar(&limitFlag, "limit", 0, "Limit the number of projects shown (0 = no limit, show all)")
-	ProjectsCmd.Flags().BoolVarP(&verboseFlag, "verbose", "v", false, "Show changed files (tracked and untracked) under each dirty repo")
-	ProjectsCmd.Flags().BoolVar(&languagesFlag, "languages", true, "Show language breakdown for each repo (use --languages=false to hide)")
+	ProjectsCmd.Flags().BoolVarP(&verboseFlag, "verbose", "v", false,
+		"Show changed files (tracked and untracked) under each dirty repo")
+	ProjectsCmd.Flags().BoolVar(&languagesFlag, "languages", true,
+		"Show language breakdown for each repo (use --languages=false to hide)")
 }
 
 // RepoInfo contains information about a git repository
@@ -145,165 +171,168 @@ type CICheck struct {
 	Conclusion string `json:"conclusion"`
 }
 
-// printProjectsSummary prints a summary of git repositories
-func printProjectsSummary() {
+// srcRepos finds the git repositories under ~/src. problem explains, in
+// user-facing words, why there is nothing to show when repos is empty.
+func srcRepos(ctx context.Context) (repos []string, problem string) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		fmt.Printf("Error getting home directory: %v\n", err)
-		return
+		return nil, fmt.Sprintf("Error getting home directory: %v", err)
 	}
 
 	srcDir := filepath.Join(home, "src")
 	if _, err := os.Stat(srcDir); os.IsNotExist(err) {
-		fmt.Printf("~/src directory does not exist\n")
-		return
+		return nil, "~/src directory does not exist"
 	}
 
-	repos := findGitRepos(srcDir)
+	repos = findGitRepos(ctx, srcDir)
 	if len(repos) == 0 {
-		fmt.Printf("No git repositories found in ~/src\n")
+		return nil, "No git repositories found in ~/src"
+	}
+	return repos, ""
+}
+
+// projectsDisplayMode maps the --dirty/--clean/--all flags to a display mode.
+func projectsDisplayMode() string {
+	switch {
+	case dirtyFlag:
+		return projectsModeDirty
+	case cleanFlag:
+		return projectsModeClean
+	case allFlag:
+		return projectsModeAll
+	default:
+		return projectsModeSummary
+	}
+}
+
+// printProjectsSummary prints a summary of git repositories
+func printProjectsSummary(ctx context.Context) {
+	repos, problem := srcRepos(ctx)
+	if problem != "" {
+		fmt.Println(problem)
 		return
 	}
 
 	// Get repos with their info
-	repoInfos := getReposByModTime(repos)
+	repoInfos := getReposByModTime(ctx, repos)
 
-	// Filter based on flags
-	var displayMode string
-	if dirtyFlag {
-		displayMode = "dirty"
-	} else if cleanFlag {
-		displayMode = "clean"
-	} else if allFlag {
-		displayMode = "all"
-	} else {
-		displayMode = "summary"
-	}
-
+	displayMode := projectsDisplayMode()
 	filtered := filterRepos(repoInfos, displayMode)
+	showDetails := verboseFlag || showLanguages
 
-	// Display based on mode
-	if displayMode == "summary" {
-		// Count dirty repos
-		dirtyCount := 0
-		for _, repo := range repoInfos {
-			if repo.Dirty {
-				dirtyCount++
-			}
-		}
+	if displayMode == projectsModeSummary {
+		fmt.Println(buildTotalsLine(len(repos), repoInfos, verboseFlag))
 
-		// Format: "Total repos: 4 (2 dirty)" or "Total repos: 4 (2 dirty, 7 files)"
-		if verboseFlag && dirtyCount > 0 {
-			totalFiles := countTotalStatusFiles(repoInfos)
-			fmt.Printf("Total repos: %d (%d dirty, %d files)\n", len(repos), dirtyCount, totalFiles)
-		} else if dirtyCount > 0 {
-			fmt.Printf("Total repos: %d (%d dirty)\n", len(repos), dirtyCount)
-		} else {
-			fmt.Printf("Total repos: %d\n", len(repos))
-		}
-
-		count := 5
-		if len(filtered) < count {
-			count = len(filtered)
-		}
+		count := min(len(filtered), 5)
 		fmt.Printf("\nLast %d recently touched:\n", count)
-		showDetails := verboseFlag || showLanguages
 		printRepoTable(filtered[:count], "  ", showDetails, true)
-	} else {
-		fmt.Println(buildSummaryLine(filtered, displayMode))
-		fmt.Println()
-		showDetails := verboseFlag || showLanguages
-		printRepoTable(filtered, "  ", showDetails, dirtyFlag || allFlag)
+		return
 	}
+
+	fmt.Println(buildSummaryLine(filtered, displayMode))
+	fmt.Println()
+	printRepoTable(filtered, "  ", showDetails, dirtyFlag || allFlag)
+}
+
+func countDirtyRepos(repos []RepoInfo) int {
+	count := 0
+	for _, repo := range repos {
+		if repo.Dirty {
+			count++
+		}
+	}
+	return count
+}
+
+// buildTotalsLine renders "Total repos: 4", "Total repos: 4 (2 dirty)" or,
+// with withFiles, "Total repos: 4 (2 dirty, 7 files)".
+func buildTotalsLine(total int, repos []RepoInfo, withFiles bool) string {
+	dirtyCount := countDirtyRepos(repos)
+	switch {
+	case dirtyCount == 0:
+		return fmt.Sprintf("Total repos: %d", total)
+	case withFiles:
+		return fmt.Sprintf("Total repos: %d (%d dirty, %d files)", total, dirtyCount, countTotalStatusFiles(repos))
+	default:
+		return fmt.Sprintf("Total repos: %d (%d dirty)", total, dirtyCount)
+	}
+}
+
+// repoTotals aggregates the figures reported on a summary line.
+type repoTotals struct {
+	dirty            int
+	unpushedCommits  int
+	uncommittedFiles int
+	untrackedFiles   int
+	ciFailed         int
+	ciPending        int
+}
+
+func sumRepoTotals(repos []RepoInfo) repoTotals {
+	var totals repoTotals
+	for _, repo := range repos {
+		if repo.Dirty {
+			totals.dirty++
+		}
+		totals.unpushedCommits += repo.UnpushedCommits
+		totals.uncommittedFiles += repo.UncommittedFiles
+		totals.untrackedFiles += repo.UntrackedFiles
+		if repo.DirtyReasons&DirtyCIFailed != 0 {
+			totals.ciFailed++
+		}
+		if repo.DirtyReasons&DirtyCIPending != 0 {
+			totals.ciPending++
+		}
+	}
+	return totals
+}
+
+// appendTotal appends "label: n" to parts when n is positive.
+func appendTotal(parts []string, label string, n int) []string {
+	if n <= 0 {
+		return parts
+	}
+	return append(parts, fmt.Sprintf("%s: %d", label, n))
 }
 
 func buildSummaryLine(repos []RepoInfo, displayMode string) string {
-	dirtyCount := 0
-	unpushedCommits := 0
-	uncommittedFiles := 0
-	untrackedFiles := 0
-	ciFailed := 0
-	ciPending := 0
-	for _, repo := range repos {
-		if repo.Dirty {
-			dirtyCount++
-		}
-		unpushedCommits += repo.UnpushedCommits
-		uncommittedFiles += repo.UncommittedFiles
-		untrackedFiles += repo.UntrackedFiles
-		if repo.DirtyReasons&DirtyCIFailed != 0 {
-			ciFailed++
-		}
-		if repo.DirtyReasons&DirtyCIPending != 0 {
-			ciPending++
-		}
-	}
-	cleanCount := len(repos) - dirtyCount
+	totals := sumRepoTotals(repos)
 
 	var parts []string
 	switch displayMode {
-	case "dirty":
+	case projectsModeDirty:
 		parts = []string{fmt.Sprintf("Total dirty: %d", len(repos))}
-	case "clean":
-		parts = []string{fmt.Sprintf("Total clean: %d", len(repos))}
+	case projectsModeClean:
+		// Clean repos have nothing further to report.
+		return fmt.Sprintf("Total clean: %d", len(repos))
 	default: // "all"
 		parts = []string{fmt.Sprintf("Total projects: %d", len(repos))}
-		if dirtyCount > 0 {
-			parts = append(parts, fmt.Sprintf("Total dirty: %d", dirtyCount))
-		}
-		if cleanCount > 0 {
-			parts = append(parts, fmt.Sprintf("Total clean: %d", cleanCount))
-		}
+		parts = appendTotal(parts, "Total dirty", totals.dirty)
+		parts = appendTotal(parts, "Total clean", len(repos)-totals.dirty)
 	}
 
-	if displayMode != "clean" {
-		if unpushedCommits > 0 {
-			parts = append(parts, fmt.Sprintf("Total unpushed commits: %d", unpushedCommits))
-		}
-		if uncommittedFiles > 0 {
-			parts = append(parts, fmt.Sprintf("Total modified files: %d", uncommittedFiles))
-		}
-		if untrackedFiles > 0 {
-			parts = append(parts, fmt.Sprintf("Total untracked files: %d", untrackedFiles))
-		}
-		if ciFailed > 0 {
-			parts = append(parts, fmt.Sprintf("Total CI failed: %d", ciFailed))
-		}
-		if ciPending > 0 {
-			parts = append(parts, fmt.Sprintf("Total CI pending: %d", ciPending))
-		}
-	}
+	parts = appendTotal(parts, "Total unpushed commits", totals.unpushedCommits)
+	parts = appendTotal(parts, "Total modified files", totals.uncommittedFiles)
+	parts = appendTotal(parts, "Total untracked files", totals.untrackedFiles)
+	parts = appendTotal(parts, "Total CI failed", totals.ciFailed)
+	parts = appendTotal(parts, "Total CI pending", totals.ciPending)
 	return strings.Join(parts, "  ")
 }
 
-// printProjectsInline prints a summary for the status command.
-// limit controls how many recently-touched projects to show; 0 means no limit (show all).
-func printProjectsInline(limit int) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return
-	}
-
-	srcDir := filepath.Join(home, "src")
-	if _, err := os.Stat(srcDir); os.IsNotExist(err) {
-		return
-	}
-
-	repos := findGitRepos(srcDir)
+// printProjectsInline prints a summary for the status command. It reports
+// whether anything was printed (false when ~/src has no git repositories).
+// limit controls how many recently-touched projects to show; 0 means no limit
+// (show all). A cancelled ctx stops inspecting repositories.
+func printProjectsInline(ctx context.Context, limit int) bool {
+	repos, _ := srcRepos(ctx)
 	if len(repos) == 0 {
-		return
+		return false
 	}
 
-	repoInfos := getReposByModTime(repos)
-	dirtyCount := 0
-	for _, repo := range repoInfos {
-		if repo.Dirty {
-			dirtyCount++
-		}
-	}
+	repoInfos := getReposByModTime(ctx, repos)
 
 	// Format: "Projects: 4 total (2 dirty)"
-	if dirtyCount > 0 {
+	if dirtyCount := countDirtyRepos(repoInfos); dirtyCount > 0 {
 		fmt.Printf("Projects: %d total (%d dirty)\n", len(repos), dirtyCount)
 	} else {
 		fmt.Printf("Projects: %d total\n", len(repos))
@@ -320,79 +349,77 @@ func printProjectsInline(limit int) {
 		fmt.Printf("  Recently touched (%d):\n", count)
 	}
 	printRepoTable(repoInfos[:count], "    ", false, true)
+	return true
 }
 
-// findGitRepos recursively finds all git repositories in the given directory
-func findGitRepos(rootDir string) []string {
-	var repos []string
+// gitRepoSearchBudget caps how long repository discovery may take.
+const gitRepoSearchBudget = 10 * time.Second
 
-	err := filepath.WalkDir(rootDir, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
+// findGitRepos finds git repositories under rootDir. The search is bounded
+// (see fsscan.FindGitRepos): it does not descend into repositories and
+// stops at a depth and time limit rather than crawling the whole tree.
+func findGitRepos(ctx context.Context, rootDir string) []string {
+	ctx, cancel := context.WithTimeout(ctx, gitRepoSearchBudget)
+	defer cancel()
 
-		// Check if this directory is a git repo
-		if d.IsDir() && d.Name() == ".git" {
-			repoPath := filepath.Dir(path)
-			repos = append(repos, repoPath)
-			return filepath.SkipDir
-		}
-
-		return nil
-	})
-
-	if err != nil {
+	repos, _ := fsscan.FindGitRepos(ctx, rootDir, fsscan.Options{})
+	if repos == nil {
 		return []string{}
 	}
-
 	return repos
 }
 
+// git runs a git subcommand inside repoPath and returns its standard output.
+func git(ctx context.Context, repoPath string, args ...string) ([]byte, error) {
+	return proc.Output(ctx, gitBinary, append([]string{"-C", repoPath}, args...)...)
+}
+
+// gitSucceeds reports whether a git subcommand exits zero inside repoPath.
+func gitSucceeds(ctx context.Context, repoPath string, args ...string) bool {
+	_, err := git(ctx, repoPath, args...)
+	return err == nil
+}
+
+// gitHasOutput reports whether a git subcommand succeeds and prints
+// anything but whitespace.
+func gitHasOutput(ctx context.Context, repoPath string, args ...string) bool {
+	output, err := git(ctx, repoPath, args...)
+	return err == nil && len(strings.TrimSpace(string(output))) > 0
+}
+
 // getDirtyReasons returns a bitmask describing why a repo is dirty
-func getDirtyReasons(repoPath string) DirtyReason {
+func getDirtyReasons(ctx context.Context, repoPath string) DirtyReason {
 	var reasons DirtyReason
 
-	if output, err := exec.Command("git", "-C", repoPath, "status", "--porcelain").Output(); err == nil {
-		if len(strings.TrimSpace(string(output))) > 0 {
-			reasons |= DirtyUncommittedChanges
-		}
+	if gitHasOutput(ctx, repoPath, "status", "--porcelain") {
+		reasons |= DirtyUncommittedChanges
 	}
 
 	// If repo has no commits yet, upstream checks don't apply
-	if exec.Command("git", "-C", repoPath, "rev-parse", "HEAD").Run() != nil {
+	if !gitSucceeds(ctx, repoPath, "rev-parse", "HEAD") {
 		return reasons
 	}
 
 	// Check whether the current branch has an upstream tracking branch
-	if exec.Command("git", "-C", repoPath, "rev-parse", "--abbrev-ref", "@{u}").Run() != nil {
-		reasons |= DirtyNoUpstream
-		return reasons
+	if !gitSucceeds(ctx, repoPath, "rev-parse", "--abbrev-ref", "@{u}") {
+		return reasons | DirtyNoUpstream
 	}
 
 	// Has upstream — check for unpushed commits
-	if output, err := exec.Command("git", "-C", repoPath, "log", "@{u}..HEAD", "--oneline").Output(); err == nil {
-		if len(strings.TrimSpace(string(output))) > 0 {
-			reasons |= DirtyUnpushedCommits
-		}
+	if gitHasOutput(ctx, repoPath, "log", "@{u}..HEAD", "--oneline") {
+		reasons |= DirtyUnpushedCommits
 	}
 
 	return reasons
 }
 
 // countUnpushedCommits returns the number of commits ahead of upstream.
-func countUnpushedCommits(repoPath string) int {
-	output, err := exec.Command("git", "-C", repoPath, "log", "@{u}..HEAD", "--oneline").Output()
+func countUnpushedCommits(ctx context.Context, repoPath string) int {
+	output, err := git(ctx, repoPath, "log", "@{u}..HEAD", "--oneline")
 	if err != nil {
 		return 0
 	}
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	count := 0
-	for _, l := range lines {
-		if strings.TrimSpace(l) != "" {
-			count++
-		}
-	}
-	return count
+	return countNonEmptyLines(strings.Split(string(output), "\n"))
 }
 
 // parseCICheckRuns derives a CI status string from a slice of check-run conclusions.
@@ -406,34 +433,34 @@ func parseCICheckRuns(conclusions []string) string {
 	hasPending := false
 	for _, c := range conclusions {
 		switch c {
-		case "failure", "timed_out", "cancelled":
-			return "failure"
+		case ciFailure, "timed_out", "cancelled":
+			return ciFailure
 		case "", "in_progress", "queued", "waiting", "action_required":
 			hasPending = true
 		}
 	}
 	if hasPending {
-		return "pending"
+		return ciPending
 	}
-	return "success"
+	return ciSuccess
 }
 
 // getRemoteCIStatus queries GitHub check-runs for the repo's current branch HEAD.
 // Returns aggregate status ("success", "failure", "pending", or "") and individual checks.
-func getRemoteCIStatus(repoPath, remoteRepo string) (string, []CICheck) {
+func getRemoteCIStatus(ctx context.Context, repoPath, remoteRepo string) (string, []CICheck) {
 	if remoteRepo == "" {
 		return "", nil
 	}
-	branch, err := exec.Command("git", "-C", repoPath, "branch", "--show-current").Output()
+	branch, err := git(ctx, repoPath, "branch", "--show-current")
 	if err != nil || strings.TrimSpace(string(branch)) == "" {
 		return "", nil
 	}
 	ref := strings.TrimSpace(string(branch))
 
-	out, err := exec.Command("gh", "api",
+	out, err := proc.Output(ctx, "gh", "api",
 		fmt.Sprintf("repos/%s/commits/%s/check-runs", remoteRepo, ref),
-		"--jq", "[.check_runs[] | select(.conclusion != \"skipped\") | {name: .name, conclusion: (.conclusion // \"\")}]",
-	).Output()
+		"--jq", `[.check_runs[] | select(.conclusion != "skipped") | {name: .name, conclusion: (.conclusion // "")}]`,
+	)
 	if err != nil {
 		return "", nil
 	}
@@ -451,8 +478,8 @@ func getRemoteCIStatus(repoPath, remoteRepo string) (string, []CICheck) {
 }
 
 // isGitRepoDirty returns true if the repo has any dirty reasons
-func isGitRepoDirty(repoPath string) bool {
-	return getDirtyReasons(repoPath) != 0
+func isGitRepoDirty(ctx context.Context, repoPath string) bool {
+	return getDirtyReasons(ctx, repoPath) != 0
 }
 
 // filterStatusLines removes noise from git status output for display:
@@ -488,9 +515,8 @@ func filterStatusLines(lines []string) []string {
 	return filtered
 }
 
-func getGitStatusOutput(repoPath string) string {
-	cmd := exec.Command("git", "-C", repoPath, "status", "--untracked-files=all")
-	output, err := cmd.Output()
+func getGitStatusOutput(ctx context.Context, repoPath string) string {
+	output, err := git(ctx, repoPath, "status", "--untracked-files=all")
 	if err != nil {
 		return ""
 	}
@@ -501,7 +527,7 @@ func getGitStatusOutput(repoPath string) string {
 // File entries are tab-indented lines (e.g., "\tmodified:   foo.go" or "\tfoo.go").
 func countStatusFiles(statusOutput string) int {
 	count := 0
-	for _, line := range strings.Split(statusOutput, "\n") {
+	for line := range strings.SplitSeq(statusOutput, "\n") {
 		if strings.HasPrefix(line, "\t") {
 			count++
 		}
@@ -518,14 +544,21 @@ func countTotalStatusFiles(repos []RepoInfo) int {
 	return total
 }
 
-// countPorcelainFiles parses `git status --porcelain` output and returns
-// the count of staged/unstaged files and the count of untracked files.
-func countPorcelainFiles(repoPath string) (uncommitted, untracked int) {
-	output, err := exec.Command("git", "-C", repoPath, "status", "--porcelain", "--untracked-files=all").Output()
+// countPorcelainFiles runs `git status --porcelain` and returns the count
+// of staged/unstaged files and the count of untracked files.
+func countPorcelainFiles(ctx context.Context, repoPath string) (uncommitted, untracked int) {
+	output, err := git(ctx, repoPath, "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
-		return
+		return 0, 0
 	}
-	for _, line := range strings.Split(strings.TrimRight(string(output), "\n"), "\n") {
+	return parsePorcelainStatus(string(output))
+}
+
+// parsePorcelainStatus counts the entries of `git status --porcelain`
+// output: "??" lines are untracked files, everything else is a staged or
+// unstaged change.
+func parsePorcelainStatus(output string) (uncommitted, untracked int) {
+	for line := range strings.SplitSeq(strings.TrimRight(output, "\n"), "\n") {
 		if len(line) < 2 {
 			continue
 		}
@@ -535,60 +568,19 @@ func countPorcelainFiles(repoPath string) (uncommitted, untracked int) {
 			uncommitted++
 		}
 	}
-	return
+	return uncommitted, untracked
 }
 
 // getReposByModTime gets repository info sorted by modification time (most recent first)
-func getReposByModTime(repos []string) []RepoInfo {
+func getReposByModTime(ctx context.Context, repos []string) []RepoInfo {
 	repoInfos := make([]RepoInfo, len(repos))
 	valid := make([]bool, len(repos))
 
 	var wg sync.WaitGroup
 	for i, repo := range repos {
-		wg.Add(1)
-		go func(i int, repo string) {
-			defer wg.Done()
-			info, err := os.Stat(repo)
-			if err != nil {
-				return
-			}
-
-			reasons := getDirtyReasons(repo)
-			repoInfo := RepoInfo{
-				Path:         repo,
-				ModTime:      info.ModTime(),
-				Dirty:        reasons != 0,
-				DirtyReasons: reasons,
-				RemoteRepo:   getRemoteRepo(repo),
-			}
-			if reasons != 0 {
-				repoInfo.UncommittedFiles, repoInfo.UntrackedFiles = countPorcelainFiles(repo)
-				if reasons&DirtyUnpushedCommits != 0 {
-					repoInfo.UnpushedCommits = countUnpushedCommits(repo)
-				}
-				if verboseFlag {
-					repoInfo.StatusOutput = getGitStatusOutput(repo)
-				}
-			}
-			ciStatus, ciChecks := getRemoteCIStatus(repo, repoInfo.RemoteRepo)
-			repoInfo.CIStatus = ciStatus
-			if verboseFlag {
-				repoInfo.CIChecks = ciChecks
-			}
-			if showLanguages {
-				repoInfo.Languages = getRepoLanguages(repo)
-			}
-			switch ciStatus {
-			case "failure":
-				repoInfo.DirtyReasons |= DirtyCIFailed
-				repoInfo.Dirty = true
-			case "pending":
-				repoInfo.DirtyReasons |= DirtyCIPending
-				repoInfo.Dirty = true
-			}
-			repoInfos[i] = repoInfo
-			valid[i] = true
-		}(i, repo)
+		wg.Go(func() {
+			repoInfos[i], valid[i] = inspectRepo(ctx, repo)
+		})
 	}
 	wg.Wait()
 
@@ -606,6 +598,63 @@ func getReposByModTime(repos []string) []RepoInfo {
 	})
 
 	return result
+}
+
+// inspectRepo gathers everything displayed about one repository. ok is
+// false when the repository directory can no longer be read.
+func inspectRepo(ctx context.Context, repo string) (info RepoInfo, ok bool) {
+	stat, err := os.Stat(repo)
+	if err != nil {
+		return RepoInfo{}, false
+	}
+
+	reasons := getDirtyReasons(ctx, repo)
+	info = RepoInfo{
+		Path:         repo,
+		ModTime:      stat.ModTime(),
+		Dirty:        reasons != 0,
+		DirtyReasons: reasons,
+		RemoteRepo:   getRemoteRepo(ctx, repo),
+	}
+	if reasons != 0 {
+		addLocalChanges(ctx, &info)
+	}
+
+	ciStatus, ciChecks := getRemoteCIStatus(ctx, repo, info.RemoteRepo)
+	if verboseFlag {
+		info.CIChecks = ciChecks
+	}
+	applyCIStatus(&info, ciStatus)
+
+	if showLanguages {
+		info.Languages = getRepoLanguages(ctx, repo)
+	}
+	return info, true
+}
+
+// addLocalChanges fills in the file and commit counts of a dirty repo.
+func addLocalChanges(ctx context.Context, info *RepoInfo) {
+	info.UncommittedFiles, info.UntrackedFiles = countPorcelainFiles(ctx, info.Path)
+	if info.DirtyReasons&DirtyUnpushedCommits != 0 {
+		info.UnpushedCommits = countUnpushedCommits(ctx, info.Path)
+	}
+	if verboseFlag {
+		info.StatusOutput = getGitStatusOutput(ctx, info.Path)
+	}
+}
+
+// applyCIStatus records the aggregate CI status; failed or still-running
+// CI makes the repo dirty.
+func applyCIStatus(info *RepoInfo, ciStatus string) {
+	info.CIStatus = ciStatus
+	switch ciStatus {
+	case ciFailure:
+		info.DirtyReasons |= DirtyCIFailed
+		info.Dirty = true
+	case ciPending:
+		info.DirtyReasons |= DirtyCIPending
+		info.Dirty = true
+	}
 }
 
 // formatRepoPath formats a repository path for display
@@ -627,7 +676,7 @@ func formatRepoPath(path string, dirty bool) string {
 // filterRepos filters repositories based on the display mode
 func filterRepos(repos []RepoInfo, mode string) []RepoInfo {
 	switch mode {
-	case "dirty":
+	case projectsModeDirty:
 		var filtered []RepoInfo
 		for _, repo := range repos {
 			if repo.Dirty {
@@ -635,7 +684,7 @@ func filterRepos(repos []RepoInfo, mode string) []RepoInfo {
 			}
 		}
 		return filtered
-	case "clean":
+	case projectsModeClean:
 		var filtered []RepoInfo
 		for _, repo := range repos {
 			if !repo.Dirty {
@@ -649,9 +698,8 @@ func filterRepos(repos []RepoInfo, mode string) []RepoInfo {
 }
 
 // getRemoteRepo gets the remote repository (user/repo) from git remote origin
-func getRemoteRepo(repoPath string) string {
-	cmd := exec.Command("git", "-C", repoPath, "remote", "get-url", "origin")
-	output, err := cmd.Output()
+func getRemoteRepo(ctx context.Context, repoPath string) string {
+	output, err := git(ctx, repoPath, "remote", "get-url", "origin")
 	if err != nil {
 		return ""
 	}
@@ -710,7 +758,7 @@ func formatRepoLine(repo RepoInfo) string {
 	path := formatRepoPath(repo.Path, repo.Dirty)
 
 	// Format the date/time (e.g., "2024-12-23 15:30 MST -0700")
-	dateTime := repo.ModTime.Format("2006-01-02 15:04 MST -0700")
+	dateTime := repo.ModTime.Format(repoTimeLayout)
 
 	// Build the line with proper spacing
 	// Format: "  ~/src/project*  user/repo  2024-12-23 15:30"
@@ -729,52 +777,53 @@ func formatRepoLine(repo RepoInfo) string {
 
 // printRepoTable prints repositories in a table format with aligned columns
 func printRepoTable(repos []RepoInfo, indent string, showFiles bool, showReasons bool) {
-	if len(repos) == 0 {
-		return
-	}
-
-	// Calculate column widths
-	maxPathLen := 0
-	maxRemoteLen := 0
+	pathWidth, remoteWidth := repoColumnWidths(repos)
 
 	for _, repo := range repos {
-		path := formatRepoPath(repo.Path, repo.Dirty)
-		if len(path) > maxPathLen {
-			maxPathLen = len(path)
+		fmt.Println(indent + formatRepoRow(repo, pathWidth, remoteWidth, showReasons))
+
+		if !showFiles {
+			continue
 		}
-		if len(repo.RemoteRepo) > maxRemoteLen {
-			maxRemoteLen = len(repo.RemoteRepo)
+		details := verboseDetailLines(repo)
+		for _, d := range details {
+			fmt.Printf("%s    %s\n", indent, d)
+		}
+		if len(details) > 0 {
+			fmt.Println()
 		}
 	}
+}
 
-	// Print each row with aligned columns
+// repoColumnWidths returns the widths of the path and remote columns
+// needed to align every row.
+func repoColumnWidths(repos []RepoInfo) (pathWidth, remoteWidth int) {
 	for _, repo := range repos {
-		path := formatRepoPath(repo.Path, repo.Dirty)
-		remote := repo.RemoteRepo
-		if remote == "" {
-			remote = "-"
-		}
-		dateTime := repo.ModTime.Format("2006-01-02 15:04 MST -0700")
-
-		line := fmt.Sprintf("%s%-*s  %-*s  %s", indent, maxPathLen, path, maxRemoteLen, remote, dateTime)
-		if showReasons && repo.Dirty {
-			line += "  " + repo.DirtyReasons.String()
-		}
-		if repo.CIStatus == "success" {
-			line += "  ✓"
-		}
-		fmt.Println(line)
-
-		if showFiles {
-			details := verboseDetailLines(repo)
-			for _, d := range details {
-				fmt.Printf("%s    %s\n", indent, d)
-			}
-			if len(details) > 0 {
-				fmt.Println()
-			}
-		}
+		pathWidth = max(pathWidth, len(formatRepoPath(repo.Path, repo.Dirty)))
+		remoteWidth = max(remoteWidth, len(repo.RemoteRepo))
 	}
+	return pathWidth, remoteWidth
+}
+
+// formatRepoRow renders one table row: path, remote, last-modified time,
+// then the dirty reasons (when showReasons) and a tick for green CI.
+func formatRepoRow(repo RepoInfo, pathWidth, remoteWidth int, showReasons bool) string {
+	remote := repo.RemoteRepo
+	if remote == "" {
+		remote = "-"
+	}
+
+	line := fmt.Sprintf("%-*s  %-*s  %s",
+		pathWidth, formatRepoPath(repo.Path, repo.Dirty),
+		remoteWidth, remote,
+		repo.ModTime.Format(repoTimeLayout))
+	if showReasons && repo.Dirty {
+		line += "  " + repo.DirtyReasons.String()
+	}
+	if repo.CIStatus == ciSuccess {
+		line += "  ✓"
+	}
+	return line
 }
 
 // verboseDetailLines builds the verbose sub-lines for a single repo.
@@ -791,7 +840,7 @@ func verboseDetailLines(repo RepoInfo) []string {
 	for _, check := range repo.CIChecks {
 		icon := "✓"
 		switch check.Conclusion {
-		case "failure", "timed_out", "cancelled":
+		case ciFailure, "timed_out", "cancelled":
 			icon = "✗"
 		case "":
 			icon = "…"
@@ -823,8 +872,8 @@ func getLangCache() *cache.FileCache {
 
 // getRepoLanguages detects languages for a repository, using a file-based
 // cache keyed by the HEAD commit SHA to avoid redundant analysis.
-func getRepoLanguages(repoPath string) []languages.LanguageBreakdown {
-	commit, err := languages.GetHeadCommit(repoPath)
+func getRepoLanguages(ctx context.Context, repoPath string) []languages.LanguageBreakdown {
+	commit, err := languages.GetHeadCommit(ctx, repoPath)
 	if err != nil {
 		return nil
 	}
@@ -840,15 +889,20 @@ func getRepoLanguages(repoPath string) []languages.LanguageBreakdown {
 	}
 
 	// Cache miss — detect languages
-	breakdown, err := languages.DetectLanguages(repoPath)
+	breakdown, err := languages.DetectLanguages(ctx, repoPath)
 	if err != nil {
 		return nil
 	}
 
 	// Store in cache
 	if c := getLangCache(); c != nil {
-		//nolint:errcheck // best-effort cache write
-		c.Set(repoPath, commit, breakdown)
+		if err := c.Set(repoPath, commit, breakdown); err != nil {
+			// The cache only saves time; the result is still good.
+			telemetry.Logger.DebugContext(ctx, "projects.language-cache.write-failed",
+				"repo", repoPath,
+				"error", err.Error(),
+			)
+		}
 	}
 
 	return breakdown

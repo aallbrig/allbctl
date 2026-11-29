@@ -1,0 +1,61 @@
+# Static quality gates: formatting, vet, lint, config schemas.
+version: '3'
+
+tasks:
+  fmt:
+    desc: Format all Go sources (gofmt + goimports via golangci-lint)
+    cmds:
+      - golangci-lint fmt ./...
+
+  fmt-check:
+    desc: Verify all Go files are formatted (gofmt + goimports)
+    cmds:
+      - golangci-lint fmt --diff ./...
+      - echo "PASS — all files formatted"
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  mod-tidy-check:
+    desc: Verify go.mod / go.sum are tidy
+    cmds:
+      - go mod tidy -diff
+
+  lint:
+    desc: Run all linters (go + shell + workflows)
+    cmds:
+      - task: lint-go
+      - task: lint-shell
+      - task: lint-actions
+
+  lint-go:
+    desc: Run golangci-lint (strict, no exemptions — complexity, gosec, correctness, style)
+    cmds:
+      - golangci-lint run ./...
+
+  lint-go:fix:
+    desc: Run golangci-lint and apply automatic fixes
+    cmds:
+      - golangci-lint run --fix ./...
+
+  lint-shell:
+    desc: Run shellcheck on all tracked shell scripts (incl. githooks/ and .claude/hooks/)
+    cmds:
+      - bash scripts/dev/shell-files.sh | xargs shellcheck --severity=style
+
+  lint-actions:
+    desc: Lint GitHub Actions workflows with actionlint
+    cmds:
+      - actionlint
+
+  schema-check:
+    desc: Validate tracked JSON/YAML config files against their JSON Schemas (schemas/)
+    cmds:
+      - bash scripts/dev/check-schemas.sh
+
+  taskfile-loc:
+    desc: Fail if any Taskfile exceeds 500 lines
+    cmds:
+      - bash scripts/dev/check-taskfile-loc.sh 500

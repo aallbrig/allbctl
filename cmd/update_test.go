@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"testing"
 )
 
@@ -146,11 +145,11 @@ func TestRunUpdateDryRun(t *testing.T) {
 
 	// Should not panic and should produce output
 	output := captureOutput(func() {
-		runUpdate(context.Background())
+		runUpdate(t.Context())
 	})
 
 	if len(output) == 0 {
-		t.Error("runUpdate(context.Background()) with --dry-run produced no output")
+		t.Error("runUpdate(t.Context()) with --dry-run produced no output")
 	}
 	t.Logf("dry-run output length: %d", len(output))
 }

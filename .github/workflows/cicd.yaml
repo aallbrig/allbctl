@@ -7,23 +7,61 @@ on:
     branches:
       - main
 
+# Least privilege: jobs only read the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: cicd-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  TASK_VERSION: v3.54.0
+  CHECK_JSONSCHEMA_VERSION: 0.37.2
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
+  # Every static gate from `task ci`, run through Task so local and CI cannot drift.
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version: '1.26.x'
+          fetch-depth: 0 # gitleaks scans history
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
           cache: true
-      - name: Check go mod tidy
-        run: go mod tidy && git diff --exit-code go.mod go.sum
-      - name: Check generated docs are up to date
-        run: make check-docs
-      - name: Install golangci-lint
-        run: go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
-      - name: Lint source code
-        run: golangci-lint run ./...
+      - name: Install Task and pinned dev tools
+        run: |
+          go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
+          task tools:install
+          pipx install "check-jsonschema==${CHECK_JSONSCHEMA_VERSION}"
+      - name: Taskfile size budget
+        run: task taskfile-loc
+      - name: Formatting
+        run: task fmt-check
+      - name: go.mod tidy
+        run: task mod-tidy-check
+      - name: go vet
+        run: task vet
+      - name: golangci-lint (strict)
+        run: task lint-go
+      - name: shellcheck
+        run: task lint-shell
+      - name: actionlint
+        run: task lint-actions
+      - name: JSON schema validation
+        run: task schema-check
+      - name: Generated docs are up to date
+        run: task docs-check
+      - name: Secret scan (gitleaks, full history)
+        run: task secrets
 
   test:
     strategy:
@@ -31,62 +69,89 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version: '1.26.x'
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
           cache: true
-      - name: Run tests
-        run: go test ./...
-      - name: Run tests with coverage
+      - name: Install Task
+        run: go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
+      - name: Unit tests (race detector)
+        if: matrix.os != 'ubuntu-latest'
+        run: task test
+      - name: Unit tests with coverage threshold (race detector)
         if: matrix.os == 'ubuntu-latest'
-        run: go test -coverprofile=coverage.out -covermode=atomic ./...
+        run: task test:cover
+      - name: Acceptance tests against the built binary
+        run: task test:acceptance
+      - name: Benchmarks (smoke)
+        if: matrix.os == 'ubuntu-latest'
+        run: task test:bench
       - name: Upload coverage
         if: matrix.os == 'ubuntu-latest'
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: coverage.out
           fail_ci_if_error: false
 
   govulncheck:
     runs-on: ubuntu-latest
-    needs: test
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version: '1.26.x'
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
           cache: true
-      - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: Install Task and govulncheck
+        run: |
+          go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
+          go install golang.org/x/vuln/cmd/govulncheck@latest
       - name: Run govulncheck
-        run: govulncheck ./...
+        run: task vuln
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs:
       - lint
       - test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v5
+          fetch-depth: 0 # version comes from `git describe`
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.x'
+          go-version-file: go.mod
           cache: true
-      - name: Build
-        run: make build
+      - name: Install Task
+        run: go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
+      - name: Cross-compile all six release targets
+        run: task build-all
 
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs:
       - lint
       - test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install Task
+        run: go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
       - name: Build Docker image
-        run: make docker-build
+        run: task docker-build

@@ -1,3 +1,5 @@
+// Package cache provides a small file-backed cache for results that are
+// expensive to compute and cheap to invalidate by a version key.
 package cache
 
 import (
@@ -9,6 +11,13 @@ import (
 	"sync"
 )
 
+// Cache contents describe the user's own repositories, so the cache is
+// private to the user (and, for directories, their group).
+const (
+	dirPermission  os.FileMode = 0o750
+	filePermission os.FileMode = 0o600
+)
+
 // FileCache provides a file-based cache using os.UserCacheDir for OS-agnostic storage.
 // Each entry is a JSON file keyed by a hash of the cache key.
 type FileCache struct {
@@ -16,8 +25,8 @@ type FileCache struct {
 	mu  sync.Mutex
 }
 
-// CacheEntry wraps a cached value with a version key for invalidation.
-type CacheEntry struct {
+// Entry wraps a cached value with a version key for invalidation.
+type Entry struct {
 	Version string          `json:"version"`
 	Data    json.RawMessage `json:"data"`
 }
@@ -31,19 +40,13 @@ func NewFileCache(subDirs ...string) (*FileCache, error) {
 	}
 
 	parts := append([]string{base}, subDirs...)
-	dir := filepath.Join(parts...)
-
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return nil, fmt.Errorf("cannot create cache directory %s: %w", dir, err)
-	}
-
-	return &FileCache{dir: dir}, nil
+	return NewFileCacheInDir(filepath.Join(parts...))
 }
 
 // NewFileCacheInDir creates a file cache in an explicit directory.
 // Useful for testing.
 func NewFileCacheInDir(dir string) (*FileCache, error) {
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, dirPermission); err != nil {
 		return nil, fmt.Errorf("cannot create cache directory %s: %w", dir, err)
 	}
 	return &FileCache{dir: dir}, nil
@@ -55,13 +58,12 @@ func (c *FileCache) Get(key, version string) (json.RawMessage, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	path := c.pathFor(key)
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(c.pathFor(key))
 	if err != nil {
 		return nil, false
 	}
 
-	var entry CacheEntry
+	var entry Entry
 	if err := json.Unmarshal(data, &entry); err != nil {
 		return nil, false
 	}
@@ -74,7 +76,7 @@ func (c *FileCache) Get(key, version string) (json.RawMessage, bool) {
 }
 
 // Set stores a value in the cache with the given version key.
-func (c *FileCache) Set(key, version string, data interface{}) error {
+func (c *FileCache) Set(key, version string, data any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -83,7 +85,7 @@ func (c *FileCache) Set(key, version string, data interface{}) error {
 		return fmt.Errorf("cannot marshal cache data: %w", err)
 	}
 
-	entry := CacheEntry{
+	entry := Entry{
 		Version: version,
 		Data:    jsonData,
 	}
@@ -93,15 +95,15 @@ func (c *FileCache) Set(key, version string, data interface{}) error {
 		return fmt.Errorf("cannot marshal cache entry: %w", err)
 	}
 
-	path := c.pathFor(key)
-	return os.WriteFile(path, entryData, 0644)
+	return os.WriteFile(c.pathFor(key), entryData, filePermission)
 }
 
-// pathFor returns the cache file path for a given key.
+// pathFor returns the cache file path for a given key. The file name is a
+// hex digest, so no part of the caller's key reaches the filesystem.
 func (c *FileCache) pathFor(key string) string {
 	hash := sha256.Sum256([]byte(key))
 	filename := fmt.Sprintf("%x.json", hash[:16]) // 32 hex chars
-	return filepath.Join(c.dir, filename)
+	return filepath.Clean(filepath.Join(c.dir, filename))
 }
 
 // Dir returns the cache directory path.

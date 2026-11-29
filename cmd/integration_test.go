@@ -1,11 +1,10 @@
 package cmd
 
 import (
-	"context"
-	"io"
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -165,35 +164,12 @@ func TestListPackagesFlagExists(t *testing.T) {
 
 // Helper function to check if slice contains string
 func contains(slice []string, item string) bool {
-	for _, s := range slice {
-		if s == item {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(slice, item)
 }
 
 // TestStatusCommandSections verifies status command output has documented sections
 func TestStatusCommandSections(t *testing.T) {
-	// Capture output
-	oldStdout := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("Failed to create pipe: %v", err)
-	}
-	os.Stdout = w
-
-	printSystemInfo(context.Background())
-
-	w.Close()
-	os.Stdout = oldStdout
-
-	var sb strings.Builder
-	_, err = io.Copy(&sb, r)
-	if err != nil {
-		t.Fatalf("Failed to read output: %v", err)
-	}
-	output := sb.String()
+	output := captureOutput(func() { printSystemInfo(t.Context()) })
 
 	// Verify documented sections exist
 	expectedSections := []string{

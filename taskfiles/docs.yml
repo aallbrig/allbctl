@@ -1,0 +1,14 @@
+# Generated CLI reference documentation.
+version: '3'
+
+tasks:
+  gen-docs:
+    desc: Regenerate the CLI reference docs from the cobra command tree
+    cmds:
+      - go run . gen-docs
+
+  docs-check:
+    desc: Verify generated CLI reference docs are in sync with cobra commands
+    cmds:
+      - task: gen-docs
+      - git diff --exit-code -- hugo/site/content/docs/reference/

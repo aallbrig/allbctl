@@ -1,0 +1,223 @@
+package osagnostic
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/fatih/color"
+)
+
+// installTimeout bounds a single package-manager invocation. Package
+// installs download and unpack, so they get far longer than a status probe.
+const installTimeout = 30 * time.Minute
+
+// genericPackageKey is the LinuxPackages key whose package name is tried
+// with whichever package manager is present when none has its own entry.
+const genericPackageKey = "generic"
+
+// subcommandInstall is the install verb most package managers share.
+const subcommandInstall = "install"
+
+var errNoPackageManager = errors.New("no supported package manager found")
+
+// packageManager describes how to install a package non-interactively.
+type packageManager struct {
+	// name is the executable looked up on PATH and the key used in an
+	// InstallableCommand's package maps.
+	name string
+	// install is the full argument vector up to, but excluding, the package.
+	install []string
+}
+
+// Package managers in order of preference. Commands run with an empty
+// stdin, so each one carries whatever flag makes it non-interactive.
+var (
+	linuxPackageManagers = []packageManager{
+		{name: "apt", install: []string{"apt", subcommandInstall, "-y"}},
+		{name: "dnf", install: []string{"dnf", subcommandInstall, "-y"}},
+		{name: "yum", install: []string{"yum", subcommandInstall, "-y"}},
+		{name: "pacman", install: []string{"pacman", "-S", "--noconfirm"}},
+		{name: "zypper", install: []string{"zypper", "--non-interactive", subcommandInstall}},
+		{name: "apk", install: []string{"apk", "add"}},
+	}
+	homebrew               = packageManager{name: "brew", install: []string{"brew", subcommandInstall}}
+	windowsPackageManagers = []packageManager{
+		// --accept-source-agreements avoids winget's first-run prompt.
+		{name: "winget", install: []string{"winget", subcommandInstall, "--accept-source-agreements"}},
+		{name: "choco", install: []string{"choco", subcommandInstall}},
+		{name: "scoop", install: []string{"scoop", subcommandInstall}},
+	}
+)
+
+// InstallableCommand is a command-line tool that should be on PATH, along
+// with the package that provides it under each supported package manager.
+type InstallableCommand struct {
+	CommandName     string
+	LinuxPackages   map[string]string // package manager -> package name
+	MacOSPackage    string            // homebrew package name
+	WindowsPackages map[string]string // package manager -> package name
+
+	host host
+}
+
+// NewInstallableCommand returns an InstallableCommand with no packages
+// configured; chain the Set*Package methods to add them.
+func NewInstallableCommand(commandName string) *InstallableCommand {
+	return &InstallableCommand{
+		CommandName:     commandName,
+		LinuxPackages:   make(map[string]string),
+		MacOSPackage:    "",
+		WindowsPackages: make(map[string]string),
+		host:            defaultHost(),
+	}
+}
+
+// SetLinuxPackage records the package that provides the command under the
+// given Linux package manager ("apt", "dnf", ..., or "generic").
+func (i *InstallableCommand) SetLinuxPackage(packageManager, packageName string) *InstallableCommand {
+	i.LinuxPackages[packageManager] = packageName
+	return i
+}
+
+// SetMacOSPackage records the Homebrew package that provides the command.
+func (i *InstallableCommand) SetMacOSPackage(packageName string) *InstallableCommand {
+	i.MacOSPackage = packageName
+	return i
+}
+
+// SetWindowsPackage records the package that provides the command under the
+// given Windows package manager ("winget", "choco" or "scoop").
+func (i *InstallableCommand) SetWindowsPackage(packageManager, packageName string) *InstallableCommand {
+	i.WindowsPackages[packageManager] = packageName
+	return i
+}
+
+// Name returns a label that includes the command name.
+func (i InstallableCommand) Name() string {
+	return "Installable Command: " + i.CommandName
+}
+
+// Validate reports whether the command is on PATH.
+func (i InstallableCommand) Validate(_ context.Context) (*bytes.Buffer, error) {
+	out := bytes.NewBufferString("")
+	var err error
+
+	if i.host.orDefault().lookPath(i.CommandName) {
+		paint(out, color.FgGreen, "INSTALLED")
+	} else {
+		paint(out, color.FgRed, "NOT FOUND")
+		err = fmt.Errorf("command %s not found on PATH", i.CommandName)
+	}
+	fmt.Fprintf(out, " %s", i.CommandName)
+
+	return out, err
+}
+
+// Install installs the command with the first available package manager
+// that has a package configured. It does nothing when the command is
+// already on PATH.
+func (i InstallableCommand) Install(ctx context.Context) (*bytes.Buffer, error) {
+	out := bytes.NewBufferString("")
+	h := i.host.orDefault()
+
+	if h.lookPath(i.CommandName) {
+		paint(out, color.FgGreen, "✅ Already installed")
+		fmt.Fprintf(out, " %s\n", i.CommandName)
+		return out, nil
+	}
+
+	fmt.Fprintf(out, "Installing %s...\n", i.CommandName)
+
+	switch h.goos {
+	case goosLinux:
+		return out, i.installOnLinux(ctx, h, out)
+	case goosDarwin:
+		return out, i.installOnMacOS(ctx, h, out)
+	case goosWindows:
+		return out, i.installOnWindows(ctx, h, out)
+	default:
+		fmt.Fprintf(out, "❌ Unsupported OS: %s\n", h.goos)
+		return out, fmt.Errorf("unsupported operating system: %s", h.goos)
+	}
+}
+
+func (i InstallableCommand) installOnLinux(ctx context.Context, h host, out *bytes.Buffer) error {
+	// Prefer a manager that has its own package name configured.
+	for _, pm := range linuxPackageManagers {
+		if packageName, configured := i.LinuxPackages[pm.name]; configured && h.lookPath(pm.name) {
+			return i.installWithPackageManager(ctx, h, out, pm, packageName)
+		}
+	}
+
+	// Otherwise fall back to the generic name with whatever is installed.
+	if genericPackage, configured := i.LinuxPackages[genericPackageKey]; configured {
+		for _, pm := range linuxPackageManagers {
+			if h.lookPath(pm.name) {
+				return i.installWithPackageManager(ctx, h, out, pm, genericPackage)
+			}
+		}
+	}
+
+	out.WriteString("❌ No supported package manager found for Linux\n")
+	return errNoPackageManager
+}
+
+func (i InstallableCommand) installOnMacOS(ctx context.Context, h host, out *bytes.Buffer) error {
+	if i.MacOSPackage == "" {
+		out.WriteString("❌ No macOS package configured\n")
+		return fmt.Errorf("no macOS package configured for %s", i.CommandName)
+	}
+
+	if h.lookPath(homebrew.name) {
+		return i.installWithPackageManager(ctx, h, out, homebrew, i.MacOSPackage)
+	}
+
+	out.WriteString("❌ Homebrew not found. Please install Homebrew first: https://brew.sh/\n")
+	return errors.New("homebrew not available")
+}
+
+func (i InstallableCommand) installOnWindows(ctx context.Context, h host, out *bytes.Buffer) error {
+	for _, pm := range windowsPackageManagers {
+		if packageName, configured := i.WindowsPackages[pm.name]; configured && h.lookPath(pm.name) {
+			return i.installWithPackageManager(ctx, h, out, pm, packageName)
+		}
+	}
+
+	out.WriteString("❌ No supported package manager found for Windows (winget, choco, scoop)\n")
+	return errNoPackageManager
+}
+
+func (i InstallableCommand) installWithPackageManager(
+	ctx context.Context, h host, out *bytes.Buffer, pm packageManager, packageName string,
+) error {
+	argv := append(append([]string{}, pm.install...), packageName)
+	fmt.Fprintf(out, "Using: %s\n", strings.Join(argv, " "))
+
+	if h.goos == goosWindows {
+		// choco and scoop are batch/PowerShell shims, which only cmd.exe
+		// can launch. Arguments are still passed as a vector, not a string.
+		argv = append([]string{"cmd", "/c"}, argv...)
+	}
+
+	output, err := h.run(ctx, installTimeout, argv[0], argv[1:]...)
+	out.Write(output)
+
+	if err != nil {
+		paint(out, color.FgRed, fmt.Sprintf("❌ Failed to install %s\n", i.CommandName))
+		return err
+	}
+
+	paint(out, color.FgGreen, fmt.Sprintf("✅ Successfully installed %s\n", i.CommandName))
+	return nil
+}
+
+// Uninstall only explains that tools are not removed automatically.
+func (i InstallableCommand) Uninstall(_ context.Context) (*bytes.Buffer, error) {
+	out := bytes.NewBufferString("")
+	fmt.Fprintf(out, "❌ Cannot auto-uninstall %s - please uninstall manually\n", i.CommandName)
+	return out, nil
+}

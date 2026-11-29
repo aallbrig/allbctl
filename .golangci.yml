@@ -1,21 +1,159 @@
+# Strict golangci-lint (v2) configuration for allbctl.
+#
+# Policy: every linter below applies to every file. There is no baseline and
+# no per-file exemption list — if the config and the code disagree, the code
+# changes. A //nolint needs a named linter and a reason, and is the rare
+# exception for a verified false positive.
+version: "2"
+
 run:
   timeout: 5m
   tests: true
+  build-tags:
+    - acceptance
 
 linters:
+  default: none
   enable:
-    - gofmt
-    - govet
+    # correctness
     - errcheck
+    - govet
     - staticcheck
     - unused
-    - gosimple
     - ineffassign
+    - bodyclose
+    - contextcheck
+    - durationcheck
+    - errorlint
+    - errname
+    - exhaustive
+    - forcetypeassert
+    - makezero
+    - nilerr
+    - noctx
+    - copyloopvar
+    - wastedassign
+    # security
+    - gosec
+    # complexity
+    - gocyclo
+    - cyclop
+    - gocognit
+    - funlen
+    - nestif
+    - maintidx
+    # style and maintainability
+    - depguard
+    - dogsled
+    - dupl
+    - goconst
+    - gocritic
+    - lll
+    - misspell
+    - modernize
+    - nakedret
+    - nolintlint
+    - perfsprint
+    - prealloc
+    - predeclared
+    - revive
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - whitespace
+    # tests
+    - testifylint
+    - thelper
+    - tparallel
 
-linters-settings:
-  errcheck:
-    check-blank: true
+  settings:
+    errcheck:
+      check-blank: true
+      check-type-assertions: true
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # micro-optimisation that hurts struct readability
+    gocyclo:
+      min-complexity: 15
+    cyclop:
+      max-complexity: 15
+    gocognit:
+      min-complexity: 20
+    funlen:
+      lines: 80
+      statements: 50
+    nestif:
+      min-complexity: 5
+    maintidx:
+      under: 20
+    lll:
+      line-length: 140
+    goconst:
+      min-len: 4
+      min-occurrences: 4
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    exhaustive:
+      default-signifies-exhaustive: true
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: io/ioutil
+              desc: deprecated since Go 1.16; use io and os
+            - pkg: github.com/pkg/errors
+              desc: use the standard library errors and fmt.Errorf with %w
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: early-return
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+
+  exclusions:
+    generated: strict
+    rules:
+      # Tests legitimately repeat literals, run long table-driven bodies and
+      # shell out to the binary under test.
+      - path: _test\.go$
+        linters: [goconst, funlen, dupl, maintidx, gocognit, cyclop, gocyclo, noctx]
+      - path: _test\.go$
+        linters: [gosec]
+        text: "G204|G304|G306|G703"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/aallbrig/allbctl
 
 issues:
-  exclude-dirs:
-    - vendor
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Report every linter's finding on a line, not just the first.
+  uniq-by-line: false

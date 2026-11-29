@@ -13,18 +13,15 @@ import (
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
+// RuntimesCmd represents the `status runtimes` command.
 var RuntimesCmd = &cobra.Command{
 	Use:   "runtimes",
 	Short: "Display detected runtimes and their versions",
 	Long: `Display detected programming language runtimes and their versions.
 
 This is the same output shown in the 'Runtimes:' section of 'allbctl status'.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		ctx := cmd.Context()
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.runtimes")
+	Run: func(cmd *cobra.Command, _ []string) {
+		ctx, span := otel.Tracer(tracerName).Start(commandContext(cmd), "status.runtimes")
 		defer span.End()
 		PrintRuntimes(ctx)
 	},
@@ -32,7 +29,7 @@ This is the same output shown in the 'Runtimes:' section of 'allbctl status'.`,
 
 // PrintRuntimes outputs the runtimes in inline format (same as status command)
 func PrintRuntimes(ctx context.Context) {
-	runtimesInline := detectRuntimesInline()
+	runtimesInline := detectRuntimesInline(ctx)
 	if runtimesInline != "" {
 		fmt.Println(runtimesInline)
 	} else {

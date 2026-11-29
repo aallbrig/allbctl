@@ -2,6 +2,8 @@ package status
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,40 +11,83 @@ import (
 	"testing"
 )
 
+// setGOOS overrides the operating system the package believes it runs on
+// for the duration of a test.
+func setGOOS(t *testing.T, value string) {
+	t.Helper()
+	original := goos
+	goos = value
+	t.Cleanup(func() { goos = original })
+}
+
 func Test_MissingStatusForDirectory(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Error("[Testing] Error creating a temporary directory")
-	}
-	defer os.RemoveAll(tempDir)
+	tempDir := t.TempDir()
 
 	stringBuf := bytes.NewBufferString("")
-	//nolint:errcheck // Function handles errors internally and writes status to buffer
-	_ = CheckForDirectory(stringBuf, tempDir, "src")
+	err := CheckForDirectory(stringBuf, tempDir, "src")
 
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("err = %v, want a not-exist error", err)
+	}
 	if !strings.Contains(stringBuf.String(), "Missing") {
-		t.Fail()
+		t.Errorf("output = %q, want it to report Missing", stringBuf)
 	}
 }
 
 func Test_PresentStatusForDirectory(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Error("[Testing] Error creating a temporary directory")
-	}
-	defer os.RemoveAll(tempDir)
-
-	err = os.Mkdir(filepath.Join(tempDir, "src"), 0755)
-	if err != nil {
-		t.Error("[Testing] Error creating preexisting directory")
+	tempDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(tempDir, "src"), 0o750); err != nil {
+		t.Fatalf("creating preexisting directory: %v", err)
 	}
 
 	stringBuf := bytes.NewBufferString("")
-	//nolint:errcheck // Function handles errors internally and writes status to buffer
-	_ = CheckForDirectory(stringBuf, tempDir, "src")
+	if err := CheckForDirectory(stringBuf, tempDir, "src"); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
 
 	if !strings.Contains(stringBuf.String(), "Present") {
-		t.Fail()
+		t.Errorf("output = %q, want it to report Present", stringBuf)
+	}
+	if !strings.Contains(stringBuf.String(), filepath.Join(tempDir, "src")) {
+		t.Errorf("output = %q, want it to include the directory path", stringBuf)
+	}
+}
+
+func Test_NotDirectoryStatusForFile(t *testing.T) {
+	tempDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tempDir, "src"), []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("creating file: %v", err)
+	}
+
+	stringBuf := bytes.NewBufferString("")
+	if err := CheckForDirectory(stringBuf, tempDir, "src"); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+
+	if !strings.Contains(stringBuf.String(), "Not Directory") {
+		t.Errorf("output = %q, want it to report Not Directory", stringBuf)
+	}
+}
+
+func Test_UnreadableStatusWhenPathCannotBeInspected(t *testing.T) {
+	tempDir := t.TempDir()
+	// A path that runs *through* a regular file cannot be inspected; the
+	// failure is ENOTDIR rather than "does not exist".
+	if err := os.WriteFile(filepath.Join(tempDir, "file"), []byte("x"), 0o600); err != nil {
+		t.Fatalf("creating file: %v", err)
+	}
+
+	stringBuf := bytes.NewBufferString("")
+	err := CheckForDirectory(stringBuf, tempDir, filepath.Join("file", "src"))
+	if err == nil {
+		t.Fatal("expected an error for a path through a regular file")
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("this platform reports the path as not existing (%v)", err)
+	}
+
+	if !strings.Contains(stringBuf.String(), "Unreadable") {
+		t.Errorf("output = %q, want it to report Unreadable", stringBuf)
 	}
 }
 
@@ -57,103 +102,88 @@ func Test_SystemInfo(t *testing.T) {
 		{"random", "random"},
 	}
 
-	stringBuf := bytes.NewBufferString("")
-	oldGoos := goos
-
 	for _, testCase := range testCases {
-		goos = testCase.goos
+		t.Run(testCase.goos, func(t *testing.T) {
+			setGOOS(t, testCase.goos)
 
-		//nolint:errcheck // Function handles errors internally and writes status to buffer
-		_ = SystemInfo(stringBuf)
-		if !strings.Contains(stringBuf.String(), testCase.expected) {
-			t.Errorf("Expected %s to contain %s", stringBuf.String(), testCase.expected)
-		}
+			stringBuf := bytes.NewBufferString("")
+			if err := SystemInfo(stringBuf); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !strings.Contains(stringBuf.String(), "Operating System: "+testCase.expected+"\n") {
+				t.Errorf("Expected %q to contain %s", stringBuf, testCase.expected)
+			}
+			if !strings.Contains(stringBuf.String(), "Hostname:") {
+				t.Errorf("Expected %q to contain a Hostname line", stringBuf)
+			}
+		})
 	}
-	goos = oldGoos
+}
+
+var packageManagerCases = []struct {
+	goos     string
+	expected string
+	command  string
+}{
+	{"windows", "Chocolatey", "choco"},
+	{"darwin", "Homebrew", "brew"},
+	{"linux", "Apt-Get", "apt-get"},
 }
 
 func Test_PackageManagerPresent(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Error("[Testing] Error creating a temporary directory")
+	for _, testCase := range packageManagerCases {
+		t.Run(testCase.goos, func(t *testing.T) {
+			// PATH holds only a stand-in executable for the package manager.
+			tempDir := t.TempDir()
+			t.Setenv("PATH", tempDir)
+			filename := testCase.command
+			if runtime.GOOS == "windows" {
+				filename += ".exe"
+			}
+			if err := os.WriteFile(filepath.Join(tempDir, filename), []byte(""), 0o700); err != nil {
+				t.Fatalf("creating stand-in executable: %v", err)
+			}
+			setGOOS(t, testCase.goos)
+
+			stringBuf := bytes.NewBufferString("")
+			if err := PackageManager(stringBuf); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !strings.Contains(stringBuf.String(), testCase.expected) {
+				t.Errorf("Expected %q to contain package manager %s", stringBuf, testCase.expected)
+			}
+			if !strings.Contains(stringBuf.String(), "Present") {
+				t.Errorf("Expected %q to report %s as Present", stringBuf, testCase.command)
+			}
+		})
 	}
-	defer os.RemoveAll(tempDir)
-
-	path := os.Getenv("PATH")
-	_ = os.Setenv("PATH", tempDir)
-
-	testCases := []struct {
-		goos     string
-		expected string
-		command  string
-	}{
-		{"windows", "Chocolatey", "choco"},
-		{"darwin", "Homebrew", "brew"},
-		{"linux", "Apt-Get", "apt-get"},
-	}
-
-	oldGoos := goos
-
-	for _, testCase := range testCases {
-		stringBuf := bytes.NewBufferString("")
-		filename := testCase.command
-		if runtime.GOOS == "windows" {
-			filename = testCase.command + ".exe"
-		}
-		err = os.WriteFile(filepath.Join(tempDir, filename), []byte(""), 0777)
-		if err != nil {
-			t.Error("[Testing] Error creating file")
-		}
-
-		goos = testCase.goos
-		//nolint:errcheck // Function handles errors internally and writes status to buffer
-		_ = PackageManager(stringBuf)
-		if !strings.Contains(stringBuf.String(), testCase.expected) {
-			t.Errorf("Expected %s to contain package manager %s", stringBuf.String(), testCase.expected)
-		}
-		if !strings.Contains(stringBuf.String(), "Present") {
-			t.Errorf("Expected %s to contain package manager command %s", stringBuf.String(), testCase.command)
-		}
-	}
-
-	_ = os.Setenv("PATH", path)
-	goos = oldGoos
 }
 
 func Test_PackageManagerMissing(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "")
-	if err != nil {
-		t.Error("[Testing] Error creating a temporary directory")
+	for _, testCase := range packageManagerCases {
+		t.Run(testCase.goos, func(t *testing.T) {
+			t.Setenv("PATH", t.TempDir())
+			setGOOS(t, testCase.goos)
+
+			stringBuf := bytes.NewBufferString("")
+			if err := PackageManager(stringBuf); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !strings.Contains(stringBuf.String(), "Missing") {
+				t.Errorf("Expected %q to report %s as Missing", stringBuf, testCase.command)
+			}
+		})
 	}
-	defer os.RemoveAll(tempDir)
+}
 
-	path := os.Getenv("PATH")
-	_ = os.Setenv("PATH", tempDir)
+func Test_PackageManagerUnknownOperatingSystem(t *testing.T) {
+	setGOOS(t, "plan9")
 
-	testCases := []struct {
-		goos     string
-		expected string
-		command  string
-	}{
-		{"windows", "Chocolatey", "choco"},
-		{"darwin", "Homebrew", "brew"},
-		{"linux", "Apt-Get", "apt-get"},
+	stringBuf := bytes.NewBufferString("")
+	if err := PackageManager(stringBuf); err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-
-	oldGoos := goos
-
-	for _, testCase := range testCases {
-		stringBuf := bytes.NewBufferString("")
-
-		goos = testCase.goos
-		//nolint:errcheck // Function handles errors internally and writes status to buffer
-		_ = PackageManager(stringBuf)
-
-		if !strings.Contains(stringBuf.String(), "Missing") {
-			t.Errorf("Expected %s to contain package manager command %s", stringBuf.String(), testCase.command)
-		}
+	if got, want := stringBuf.String(), "Package Manager plan9: Missing\n"; got != want {
+		t.Errorf("output = %q, want %q", got, want)
 	}
-
-	_ = os.Setenv("PATH", path)
-	goos = oldGoos
 }

@@ -1,7 +1,28 @@
+# allbctl task runner. Works on Linux, macOS, WSL and Windows (Git Bash).
+#
+# This file only wires sub-files together and defines the composite gates.
+# Every Taskfile (this one and each file under taskfiles/) must stay under
+# 500 lines; `task taskfile-loc` enforces that and is part of `task ci`.
 version: '3'
 
+set: [errexit, nounset, pipefail]
+
+includes:
+  build: {taskfile: taskfiles/build.yml, flatten: true}
+  quality: {taskfile: taskfiles/quality.yml, flatten: true}
+  test: {taskfile: taskfiles/test.yml, flatten: true}
+  security: {taskfile: taskfiles/security.yml, flatten: true}
+  docs: {taskfile: taskfiles/docs.yml, flatten: true}
+  hooks: {taskfile: taskfiles/hooks.yml, flatten: true}
+  release: {taskfile: taskfiles/release.yml, flatten: true}
+  tools: {taskfile: taskfiles/tools.yml, flatten: true}
+
 tasks:
-  # ── Composite tasks ──────────────────────────────────────────────────────────
+  default:
+    desc: List available tasks
+    silent: true
+    cmds:
+      - task --list
 
   dev:
     desc: Start the allbctl tmux dev session (bootstrap + sites + watchers + ci + release)
@@ -9,153 +30,40 @@ tasks:
       - tmuxinator start -p .tmuxinator/allbctl.yml
 
   setup:
-    desc: One-time setup — install git hooks for the CI-watch tmux panes
+    desc: One-time setup — install git hooks and verify the toolchain
     cmds:
-      - git config core.hooksPath githooks
-      - mkdir -p .ci-watch/state
-      - touch .ci-watch/cicd.trigger .ci-watch/release.trigger .ci-watch/deploy-docs.trigger
-      - echo "✓ Setup complete. Git hooks installed from githooks/."
+      - task: hooks:install
+      - task: tools:doctor
+      - echo "✓ Setup complete."
 
   ci:
-    desc: Run all quality gates sequentially (fmt, vet, lint, test, vuln, docs, secrets)
+    desc: Run every local quality gate sequentially (the same list CI runs on Linux)
     cmds:
+      - task: taskfile-loc
       - task: fmt-check
+      - task: mod-tidy-check
       - task: vet
       - task: lint-go
       - task: lint-shell
+      - task: lint-actions
+      - task: schema-check
+      - task: build
       - task: test
+      - task: test:acceptance
       - task: vuln
       - task: docs-check
       - task: secrets
       - echo "✓ All quality gates passed."
 
-  # ── Individual quality gates ─────────────────────────────────────────────────
-
-  fmt-check:
-    desc: Verify all Go files are gofmt-formatted
+  ci:fast:
+    desc: Fast subset of `ci` used by the pre-push hook (no network, no race detector)
     cmds:
-      - |
-        UNFORMATTED=$(gofmt -l $(git ls-files '*.go'))
-        if [ -n "$UNFORMATTED" ]; then
-          echo "FAIL: unformatted files:" && echo "$UNFORMATTED" && exit 1
-        fi
-        echo "PASS: all files formatted"
-
-  vet:
-    desc: Run go vet
-    cmds:
-      - go vet ./...
-
-  lint:
-    desc: Run all linters (go + shell)
-    deps:
-      - lint-go
-      - lint-shell
-
-  lint-go:
-    desc: Run golangci-lint on Go sources
-    cmds:
-      - golangci-lint run ./...
-
-  lint-shell:
-    desc: Run shellcheck on all tracked shell scripts (incl. githooks/)
-    cmds:
-      - |
-        scripts=$(git ls-files '*.sh' 'githooks/*')
-        if [ -n "$scripts" ]; then
-          echo "$scripts" | xargs shellcheck
-        fi
-
-  test:
-    desc: Run all Go tests
-    cmds:
-      - go test -timeout 120s ./...
-
-  vuln:
-    desc: Check for known vulnerabilities with govulncheck
-    cmds:
-      - govulncheck ./...
-
-  docs-check:
-    desc: Verify generated CLI reference docs are in sync with cobra commands
-    cmds:
-      - go run main.go gen-docs && git diff --exit-code hugo/site/content/docs/reference/
-
-  secrets:
-    desc: Scan for secrets with gitleaks (entrypoint for secret scanning)
-    cmds:
-      - gitleaks detect --source . --config .gitleaks.toml --no-banner --redact
-
-  # ── CI watch ──────────────────────────────────────────────────────────────────
-
-  watch:ci-job:
-    desc: "Poll one CI job's status until it completes; wrapped by watchexec per tmux pane. Vars: WORKFLOW, JOB"
-    cmds:
-      - scripts/watch-ci-job.sh "{{.WORKFLOW}}" "{{.JOB}}"
-
-  # ── Release ───────────────────────────────────────────────────────────────────
-
-  release:major:
-    desc: Tag + push a major version bump (vX.0.0); pushing the tag triggers release.yml
-    cmds:
-      - task: _release-bump
-        vars:
-          PART: major
-
-  release:minor:
-    desc: Tag + push a minor version bump (vX.Y.0); pushing the tag triggers release.yml
-    cmds:
-      - task: _release-bump
-        vars:
-          PART: minor
-
-  release:patch:
-    desc: Tag + push a patch version bump (vX.Y.Z); pushing the tag triggers release.yml
-    cmds:
-      - task: _release-bump
-        vars:
-          PART: patch
-
-  _release-bump:
-    internal: true
-    cmds:
-      - |
-        set -euo pipefail
-
-        BRANCH=$(git rev-parse --abbrev-ref HEAD)
-        if [ "$BRANCH" != "main" ]; then
-          echo "FAIL: releases must be cut from main (currently on '$BRANCH')"
-          exit 1
-        fi
-        if ! git diff --quiet || ! git diff --cached --quiet; then
-          echo "FAIL: working tree has uncommitted changes — commit or stash first"
-          exit 1
-        fi
-
-        git fetch --tags origin >/dev/null 2>&1 || true
-
-        LATEST_TAG=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
-        LATEST_TAG=${LATEST_TAG:-v0.0.0}
-        LATEST_COMMIT=$(git rev-list -n1 "$LATEST_TAG" 2>/dev/null || echo "")
-        HEAD_COMMIT=$(git rev-parse HEAD)
-
-        if [ -n "$LATEST_COMMIT" ] && [ "$LATEST_COMMIT" = "$HEAD_COMMIT" ]; then
-          echo "FAIL: HEAD is already released as $LATEST_TAG on main — nothing new to release."
-          exit 1
-        fi
-
-        VERSION=${LATEST_TAG#v}
-        MAJOR=$(echo "$VERSION" | cut -d. -f1)
-        MINOR=$(echo "$VERSION" | cut -d. -f2)
-        PATCH=$(echo "$VERSION" | cut -d. -f3)
-
-        case "{{.PART}}" in
-          major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
-          minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
-          patch) PATCH=$((PATCH + 1)) ;;
-        esac
-
-        NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
-        echo "Releasing {{.PART}}: $LATEST_TAG -> $NEW_TAG"
-        git tag -a "$NEW_TAG" -m "Release $NEW_TAG"
-        git push origin "$NEW_TAG"
+      - task: taskfile-loc
+      - task: fmt-check
+      - task: vet
+      - task: lint-go
+      - task: lint-shell
+      - task: build
+      - task: test:short
+      - task: secrets
+      - echo "✓ Fast gates passed."

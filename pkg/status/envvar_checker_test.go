@@ -2,44 +2,41 @@ package status
 
 import (
 	"fmt"
-	"github.com/stretchr/testify/assert"
-	"os"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const fakeKey = "TESTING_allbctl_envvar_key"
 const fakeValue = "dummy fake value"
 
 func TestCheckerCanFindExistingEnvVar(t *testing.T) {
-	err := os.Setenv(fakeKey, fakeValue)
-	if err != nil {
-		t.Error(err)
-	}
+	t.Setenv(fakeKey, fakeValue)
 	checker := NewEnvironmentVariableChecker()
 
 	result, err := checker.Check(fakeKey)
-	if err != nil {
-		t.Error(err)
-	}
+	require.NoError(t, err)
 
 	assert.True(t, result.Exists)
-	assert.True(t, result.Name == fakeKey)
-	os.Unsetenv(fakeKey)
+	assert.Equal(t, fakeKey, result.Name)
+}
+
+func TestCheckerReportsMissingEnvVar(t *testing.T) {
+	checker := NewEnvironmentVariableChecker()
+
+	result, err := checker.Check("TESTING_allbctl_envvar_never_set")
+	require.NoError(t, err)
+
+	assert.False(t, result.Exists)
 }
 
 func TestCheckerCheckResult_CanOutputStringRepresentation(t *testing.T) {
-	err := os.Setenv(fakeKey, fakeValue)
-	if err != nil {
-		t.Error(err)
-	}
+	t.Setenv(fakeKey, fakeValue)
 	sut := NewEnvironmentVariableChecker()
 
 	result, err := sut.Check(fakeKey)
-	if err != nil {
-		t.Error(err)
-	}
+	require.NoError(t, err)
 
 	assert.Equal(t, fmt.Sprintf("ConfigName: %s\tExists: %t", fakeKey, true), result.String())
-
-	os.Unsetenv(fakeKey)
 }

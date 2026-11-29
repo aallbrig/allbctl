@@ -1,6 +1,7 @@
 package dotfiles
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -57,8 +58,8 @@ func commitFile(t *testing.T, repo *git.Repository, worktreePath, name, content 
 	if err != nil {
 		t.Fatalf("Worktree(): %v", err)
 	}
-	if _, err := wt.Add(name); err != nil {
-		t.Fatalf("Add(%s): %v", name, err)
+	if _, addErr := wt.Add(name); addErr != nil {
+		t.Fatalf("Add(%s): %v", name, addErr)
 	}
 	hash, err := wt.Commit("commit "+name, &git.CommitOptions{
 		Author: &object.Signature{
@@ -85,7 +86,7 @@ func pushCurrentBranch(t *testing.T, repoPath, branch string) {
 	if err := repo.Push(&git.PushOptions{
 		RemoteName: "origin",
 		RefSpecs:   []config.RefSpec{refSpec},
-	}); err != nil && err != git.NoErrAlreadyUpToDate {
+	}); err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 		t.Fatalf("Push: %v", err)
 	}
 }
@@ -97,7 +98,7 @@ func fetchOrigin(t *testing.T, repoPath string) {
 	if err != nil {
 		t.Fatalf("PlainOpen: %v", err)
 	}
-	if err := repo.Fetch(&git.FetchOptions{RemoteName: "origin"}); err != nil && err != git.NoErrAlreadyUpToDate {
+	if err := repo.Fetch(&git.FetchOptions{RemoteName: "origin"}); err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 		t.Fatalf("Fetch: %v", err)
 	}
 }
@@ -116,7 +117,7 @@ func currentBranch(t *testing.T, repoPath string) string {
 	return head.Name().Short()
 }
 
-func setFakeHome(t *testing.T) string {
+func setFakeHome(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -125,7 +126,6 @@ func setFakeHome(t *testing.T) string {
 		t.Setenv("HOMEDRIVE", volume)
 		t.Setenv("HOMEPATH", strings.TrimPrefix(home, volume))
 	}
-	return mustUserHomeDir(t)
 }
 
 func mustUserHomeDir(t *testing.T) string {
@@ -156,10 +156,10 @@ func mustSymlinkOrSkip(t *testing.T, oldname, newname string) {
 	}
 }
 
-// newDotfilesUnderHome wires a fresh fake $HOME and returns a DotfilesSetup
+// newDotfilesUnderHome wires a fresh fake $HOME and returns a Setup
 // pointing at a worktree synced with a bare remote. The worktree is empty
 // of modular dotfiles by default — tests add the ones they need.
-func newDotfilesUnderHome(t *testing.T) *DotfilesSetup {
+func newDotfilesUnderHome(t *testing.T) *Setup {
 	t.Helper()
 	setFakeHome(t)
 	remote := initBareRepo(t)
@@ -168,7 +168,7 @@ func newDotfilesUnderHome(t *testing.T) *DotfilesSetup {
 	pushCurrentBranch(t, worktree, branch)
 	fetchOrigin(t, worktree)
 
-	d := NewDotfilesSetup("https://example.invalid/dotfiles.git", worktree, "./fresh.sh")
+	d := NewSetup("https://example.invalid/dotfiles.git", worktree, "./fresh.sh")
 	// Disable modular checks by default; per-test overrides set them.
 	d.ModularFiles = nil
 	return d
@@ -180,9 +180,9 @@ func newDotfilesUnderHome(t *testing.T) *DotfilesSetup {
 
 func TestValidate_MissingDirectory(t *testing.T) {
 	setFakeHome(t)
-	d := NewDotfilesSetup("https://example.invalid/dotfiles.git",
+	d := NewSetup("https://example.invalid/dotfiles.git",
 		filepath.Join(t.TempDir(), "missing"), "./fresh.sh")
-	out, err := d.Validate()
+	out, err := d.Validate(t.Context())
 	if err == nil {
 		t.Fatal("expected err for missing directory")
 	}
@@ -197,8 +197,8 @@ func TestValidate_MissingDirectory(t *testing.T) {
 func TestValidate_NotAGitRepo(t *testing.T) {
 	setFakeHome(t)
 	dir := t.TempDir()
-	d := NewDotfilesSetup("https://example.invalid/dotfiles.git", dir, "./fresh.sh")
-	out, err := d.Validate()
+	d := NewSetup("https://example.invalid/dotfiles.git", dir, "./fresh.sh")
+	out, err := d.Validate(t.Context())
 	if err == nil {
 		t.Fatal("expected err for non-git directory")
 	}
@@ -216,7 +216,7 @@ func TestValidate_NotAGitRepo(t *testing.T) {
 
 func TestValidate_CleanInSync_NoWarnings(t *testing.T) {
 	d := newDotfilesUnderHome(t)
-	out, err := d.Validate()
+	out, err := d.Validate(t.Context())
 	if err != nil {
 		t.Fatalf("expected nil err, got: %v", err)
 	}
@@ -237,7 +237,7 @@ func TestValidate_DirtyWorktree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(d.LocalPath, "scratch"), []byte("x"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := d.Validate()
+	out, err := d.Validate(t.Context())
 	if err != nil {
 		t.Fatalf("nil err expected, got: %v", err)
 	}
@@ -252,7 +252,7 @@ func TestValidate_AheadOfOrigin(t *testing.T) {
 	commitFile(t, repo, d.LocalPath, "extra.txt", "extra")
 	// Note: do NOT push, do NOT re-fetch — local is now ahead by 1.
 
-	out, err := d.Validate()
+	out, err := d.Validate(t.Context())
 	if err != nil {
 		t.Fatalf("nil err expected, got: %v", err)
 	}
@@ -280,14 +280,14 @@ func TestValidate_BehindOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Worktree: %v", err)
 	}
-	if err := wt.Reset(&git.ResetOptions{
+	if resetErr := wt.Reset(&git.ResetOptions{
 		Commit: originalHead.Hash(),
 		Mode:   git.HardReset,
-	}); err != nil {
-		t.Fatalf("reset: %v", err)
+	}); resetErr != nil {
+		t.Fatalf("reset: %v", resetErr)
 	}
 
-	out, err := d.Validate()
+	out, err := d.Validate(t.Context())
 	if err != nil {
 		t.Fatalf("nil err expected, got: %v", err)
 	}
@@ -301,10 +301,10 @@ func TestValidate_NoCachedUpstream(t *testing.T) {
 	remote := initBareRepo(t)
 	worktree := initWorktreeWithRemote(t, remote)
 	// Intentionally do NOT push or fetch — there's no cached origin/<branch>.
-	d := NewDotfilesSetup("https://example.invalid/dotfiles.git", worktree, "./fresh.sh")
+	d := NewSetup("https://example.invalid/dotfiles.git", worktree, "./fresh.sh")
 	d.ModularFiles = nil
 
-	out, err := d.Validate()
+	out, err := d.Validate(t.Context())
 	if err != nil {
 		t.Fatalf("nil err expected, got: %v", err)
 	}
@@ -320,7 +320,7 @@ func TestValidate_NoCachedUpstream(t *testing.T) {
 func TestValidate_Modular_FileNotInRepo_Silent(t *testing.T) {
 	d := newDotfilesUnderHome(t)
 	d.ModularFiles = []string{".not-in-repo"}
-	out, err := d.Validate()
+	out, err := d.Validate(t.Context())
 	if err != nil {
 		t.Fatalf("nil err expected, got: %v", err)
 	}
@@ -337,7 +337,7 @@ func TestValidate_Modular_NotInHome(t *testing.T) {
 	fetchOrigin(t, d.LocalPath)
 	d.ModularFiles = []string{".zshrc"}
 
-	out, err := d.Validate()
+	out, err := d.Validate(t.Context())
 	if err != nil {
 		t.Fatalf("nil err expected, got: %v", err)
 	}
@@ -359,7 +359,7 @@ func TestValidate_Modular_RegularFileInHome(t *testing.T) {
 	}
 	d.ModularFiles = []string{".zshrc"}
 
-	out, err := d.Validate()
+	out, err := d.Validate(t.Context())
 	if err != nil {
 		t.Fatalf("nil err expected, got: %v", err)
 	}
@@ -384,7 +384,7 @@ func TestValidate_Modular_SymlinkPointsElsewhere(t *testing.T) {
 	mustSymlinkOrSkip(t, other, homeFile)
 	d.ModularFiles = []string{".zshrc"}
 
-	out, err := d.Validate()
+	out, err := d.Validate(t.Context())
 	if err != nil {
 		t.Fatalf("nil err expected, got: %v", err)
 	}
@@ -405,7 +405,7 @@ func TestValidate_Modular_CorrectSymlink(t *testing.T) {
 	mustSymlinkOrSkip(t, repoFile, homeFile)
 	d.ModularFiles = []string{".zshrc"}
 
-	out, err := d.Validate()
+	out, err := d.Validate(t.Context())
 	if err != nil {
 		t.Fatalf("nil err expected, got: %v", err)
 	}

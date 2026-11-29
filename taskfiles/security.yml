@@ -1,0 +1,24 @@
+# Security gates: vulnerability scanning and secret detection.
+# (gosec runs as part of `task lint-go` through golangci-lint.)
+version: '3'
+
+tasks:
+  vuln:
+    desc: Check for known vulnerabilities with govulncheck
+    cmds:
+      - govulncheck ./...
+
+  secrets:
+    desc: Scan the full git history for secrets with gitleaks
+    cmds:
+      - gitleaks git --config .gitleaks.toml --no-banner --redact .
+
+  secrets:staged:
+    desc: Scan staged changes for secrets (used by the pre-commit hook)
+    cmds:
+      - gitleaks git --staged --config .gitleaks.toml --no-banner --redact .
+
+  secrets:tree:
+    desc: Scan the working tree (incl. untracked files) for secrets
+    cmds:
+      - gitleaks dir --config .gitleaks.toml --no-banner --redact .

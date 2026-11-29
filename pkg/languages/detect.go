@@ -1,12 +1,16 @@
+// Package languages estimates the programming-language make-up of a git
+// repository from its tracked files, in the spirit of GitHub's linguist.
 package languages
 
 import (
+	"context"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/aallbrig/allbctl/pkg/proc"
 )
 
 // LanguageBreakdown represents one language's share of a repository.
@@ -60,8 +64,9 @@ func fileBase(path string) string {
 // DetectLanguages analyzes a git repository at the given path and returns
 // a sorted list of language breakdowns (most bytes first).
 // It uses `git ls-tree -r -l HEAD` to enumerate tracked files with their sizes.
-func DetectLanguages(repoPath string) ([]LanguageBreakdown, error) {
-	output, err := exec.Command("git", "-C", repoPath, "ls-tree", "-r", "-l", "HEAD").Output()
+// Without a deadline on ctx, git is given proc.DefaultTimeout.
+func DetectLanguages(ctx context.Context, repoPath string) ([]LanguageBreakdown, error) {
+	output, err := proc.Output(ctx, "git", "-C", repoPath, "ls-tree", "-r", "-l", "HEAD")
 	if err != nil {
 		return nil, fmt.Errorf("git ls-tree failed: %w", err)
 	}
@@ -81,7 +86,7 @@ func DetectLanguages(repoPath string) ([]LanguageBreakdown, error) {
 func ParseLsTree(output string) ([]LanguageBreakdown, error) {
 	langSizes := make(map[string]int64)
 
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -188,11 +193,12 @@ func formatBytes(bytes int64) string {
 	}
 }
 
-// GetHeadCommit returns the HEAD commit SHA for a git repository.
-func GetHeadCommit(repoPath string) (string, error) {
-	output, err := exec.Command("git", "-C", repoPath, "rev-parse", "HEAD").Output()
+// GetHeadCommit returns the HEAD commit SHA for a git repository. Without a
+// deadline on ctx, git is given proc.DefaultTimeout.
+func GetHeadCommit(ctx context.Context, repoPath string) (string, error) {
+	commit, err := proc.OutputString(ctx, "git", "-C", repoPath, "rev-parse", "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("git rev-parse HEAD failed: %w", err)
 	}
-	return strings.TrimSpace(string(output)), nil
+	return commit, nil
 }

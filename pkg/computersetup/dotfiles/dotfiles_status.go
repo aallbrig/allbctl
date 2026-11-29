@@ -3,6 +3,7 @@ package dotfiles
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,7 +41,7 @@ const fetchTimeout = 5 * time.Second
 // uncommitted changes, unpushed local commits, unpulled upstream commits.
 // It never returns an error and never modifies the caller's err semantics —
 // it only writes advisory lines when something is wrong.
-func appendGitWarnings(d DotfilesSetup, out *bytes.Buffer) {
+func appendGitWarnings(ctx context.Context, d Setup, out *bytes.Buffer) {
 	repo, err := git.PlainOpen(d.LocalPath)
 	if err != nil {
 		writeWarning(out, fmt.Sprintf("git open failed: %v", err), "")
@@ -57,7 +58,7 @@ func appendGitWarnings(d DotfilesSetup, out *bytes.Buffer) {
 	}
 
 	// Fetch origin with a hard timeout so a stuck transport can't freeze us.
-	if fetchErr := fetchWithHardTimeout(repo, fetchTimeout); fetchErr != nil {
+	if fetchErr := fetchWithHardTimeout(ctx, repo, fetchTimeout); fetchErr != nil {
 		writeWarning(out,
 			fmt.Sprintf("could not reach origin: %v", fetchErr),
 			"")
@@ -75,7 +76,7 @@ func appendGitWarnings(d DotfilesSetup, out *bytes.Buffer) {
 		plumbing.NewRemoteReferenceName("origin", branch), true)
 	if err != nil {
 		writeWarning(out,
-			fmt.Sprintf("no cached upstream ref for origin/%s", branch),
+			"no cached upstream ref for origin/"+branch,
 			fmt.Sprintf("cd %s && git fetch", d.LocalPath))
 		return
 	}
@@ -100,7 +101,7 @@ func appendGitWarnings(d DotfilesSetup, out *bytes.Buffer) {
 // appendModularDotfileWarnings checks every expected modular file and
 // appends a warning when a file exists in the dotfiles repo but is not
 // correctly symlinked into $HOME.
-func appendModularDotfileWarnings(d DotfilesSetup, out *bytes.Buffer) {
+func appendModularDotfileWarnings(d Setup, out *bytes.Buffer) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return
@@ -121,13 +122,13 @@ func appendModularDotfileWarnings(d DotfilesSetup, out *bytes.Buffer) {
 		info, lstatErr := os.Lstat(homeFile)
 		if lstatErr != nil {
 			writeWarning(out,
-				fmt.Sprintf("%s not symlinked into $HOME", name),
+				name+" not symlinked into $HOME",
 				fmt.Sprintf("cd %s && ./fresh.sh", d.LocalPath))
 			continue
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
 			writeWarning(out,
-				fmt.Sprintf("%s in $HOME is a regular file (shadows dotfiles)", name),
+				name+" in $HOME is a regular file (shadows dotfiles)",
 				fmt.Sprintf("rm %s && cd %s && ./fresh.sh", homeFile, d.LocalPath))
 			continue
 		}
@@ -147,7 +148,7 @@ func appendModularDotfileWarnings(d DotfilesSetup, out *bytes.Buffer) {
 		}
 		if targetAbs != repoFile {
 			writeWarning(out,
-				fmt.Sprintf("%s symlink does not point into dotfiles repo", name),
+				name+" symlink does not point into dotfiles repo",
 				fmt.Sprintf("cd %s && ./fresh.sh", d.LocalPath))
 		}
 	}
@@ -157,9 +158,9 @@ func appendModularDotfileWarnings(d DotfilesSetup, out *bytes.Buffer) {
 // optional remediation hint shown after the message.
 func writeWarning(out *bytes.Buffer, message, hint string) {
 	out.WriteString("\n    ")
-	_, _ = color.New(color.FgYellow).Fprintf(out, "⚠ %s", message)
+	paint(out, color.FgYellow, "⚠ "+message)
 	if hint != "" {
-		_, _ = color.New(color.Faint).Fprintf(out, "  (run: %s)", hint)
+		paint(out, color.Faint, fmt.Sprintf("  (run: %s)", hint))
 	}
 }
 
@@ -207,8 +208,8 @@ func ancestorSet(repo *git.Repository, from plumbing.Hash) (map[plumbing.Hash]st
 // fetchWithHardTimeout wraps FetchContext in a goroutine with a belt-and-braces
 // time.After fallback — go-git's SSH transports don't always honor context
 // cancellation cleanly. Returns nil on success or NoErrAlreadyUpToDate.
-func fetchWithHardTimeout(repo *git.Repository, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func fetchWithHardTimeout(ctx context.Context, repo *git.Repository, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	done := make(chan error, 1)
@@ -218,7 +219,7 @@ func fetchWithHardTimeout(repo *git.Repository, timeout time.Duration) error {
 
 	select {
 	case err := <-done:
-		if err == nil || err == git.NoErrAlreadyUpToDate {
+		if err == nil || errors.Is(err, git.NoErrAlreadyUpToDate) {
 			return nil
 		}
 		return err

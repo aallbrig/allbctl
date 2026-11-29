@@ -148,3 +148,4 @@ tmp
 # Vagrant
 .vagrant/
 *.box
+.claude/worktrees/

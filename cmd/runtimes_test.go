@@ -19,7 +19,7 @@ func Test_RuntimesCommand_DetectsRuntimes(t *testing.T) {
 
 func Test_DetectRuntimesInline_IncludesVersion(t *testing.T) {
 	// This test verifies that runtime detection includes versions in inline format
-	runtimesInline := detectRuntimesInline()
+	runtimesInline := detectRuntimesInline(t.Context())
 	// If any runtimes are detected, they should include version info in parentheses
 	if runtimesInline != "" {
 		// Check that at least one runtime has version info (contains parentheses)
