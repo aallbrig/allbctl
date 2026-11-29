@@ -68,8 +68,14 @@ func commandGateway(ctx context.Context, parse func(output string) (string, bool
 // netRouteScript prints the Windows default routes as JSON. Its property
 // names are the same in every display language. A missing address family
 // is not an error: the other one may still have a default route.
-const netRouteScript = "Get-NetRoute -DestinationPrefix '0.0.0.0/0','::/0' -ErrorAction SilentlyContinue | " +
-	"Select-Object -Property DestinationPrefix,NextHop,RouteMetric,InterfaceMetric | ConvertTo-Json -Compress"
+//
+// The routes are collected first and printed by a separate statement.
+// PowerShell exits non-zero when the last statement it ran had a failing
+// command in it, even a silenced one, and on a host without an IPv6 default
+// route Get-NetRoute is exactly that: as a single pipeline the script
+// "failed" on most machines despite printing the right answer.
+const netRouteScript = "$routes = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0','::/0' -ErrorAction SilentlyContinue); " +
+	"$routes | Select-Object -Property DestinationPrefix,NextHop,RouteMetric,InterfaceMetric | ConvertTo-Json -Compress"
 
 // netRoute is one default route as Get-NetRoute reports it.
 type netRoute struct {
