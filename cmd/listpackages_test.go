@@ -328,6 +328,7 @@ func TestGetPackages_UnknownManager(t *testing.T) {
 }
 
 func TestGetPackages_DetectedManagers(t *testing.T) {
+	requireHostProbes(t)
 	managers := getDetectedPackageManagers()
 	listings := collectPackages(t.Context(), managers)
 	if len(listings) != len(managers) {
@@ -345,6 +346,7 @@ func TestGetRecentPackages_UnknownManager(t *testing.T) {
 }
 
 func TestGetRecentPackages_KnownManagersDoNotFail(t *testing.T) {
+	requireHostProbes(t)
 	for manager := range recentPackagesQueries {
 		for line := range strings.SplitSeq(getRecentPackages(t.Context(), manager), "\n") {
 			if line != "" && !strings.HasPrefix(line, "  ") {

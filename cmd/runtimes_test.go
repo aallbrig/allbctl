@@ -7,6 +7,7 @@ import (
 )
 
 func Test_RuntimesCommand_DetectsRuntimes(t *testing.T) {
+	requireHostProbes(t)
 	buf := new(bytes.Buffer)
 	RuntimesCmd.SetOut(buf)
 	RuntimesCmd.SetArgs([]string{})
@@ -18,6 +19,7 @@ func Test_RuntimesCommand_DetectsRuntimes(t *testing.T) {
 }
 
 func Test_DetectRuntimesInline_IncludesVersion(t *testing.T) {
+	requireHostProbes(t)
 	// This test verifies that runtime detection includes versions in inline format
 	runtimesInline := detectRuntimesInline(t.Context())
 	// If any runtimes are detected, they should include version info in parentheses

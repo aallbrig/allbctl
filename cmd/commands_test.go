@@ -76,6 +76,7 @@ func TestAllStatusSubcommandsRegistered(t *testing.T) {
 
 // TestPrintContainersInfo verifies the function produces output without panicking.
 func TestPrintContainersInfo(t *testing.T) {
+	requireHostProbes(t)
 	output := captureOutput(func() { PrintContainersInfo(t.Context()) })
 	if !strings.Contains(output, "Containers") {
 		t.Errorf("PrintContainersInfo() output missing 'Containers'\noutput:\n%s", output)
@@ -121,6 +122,7 @@ func TestDbCmdRegistered(t *testing.T) {
 
 // TestPrintPortsInfo verifies the function produces output without panicking.
 func TestPrintPortsInfo(t *testing.T) {
+	requireHostProbes(t)
 	output := captureOutput(func() { PrintPortsInfo(t.Context()) })
 	if !strings.Contains(output, "Ports") {
 		t.Errorf("PrintPortsInfo() output missing 'Ports'\noutput:\n%s", output)
@@ -129,6 +131,7 @@ func TestPrintPortsInfo(t *testing.T) {
 
 // TestGatherPortsInfo verifies gatherListeningPorts returns a non-nil struct.
 func TestGatherPortsInfo(t *testing.T) {
+	requireHostProbes(t)
 	info := gatherListeningPorts(t.Context())
 	if info == nil {
 		t.Fatal("gatherListeningPorts() returned nil")
@@ -206,6 +209,7 @@ func TestGatherGitConfigInfo(t *testing.T) {
 
 // TestPrintSecurityInfo verifies the function produces output without panicking.
 func TestPrintSecurityInfo(t *testing.T) {
+	requireHostProbes(t)
 	output := captureOutput(func() { PrintSecurityInfo(t.Context()) })
 	if !strings.Contains(output, "SSH Keys") {
 		t.Errorf("PrintSecurityInfo() output missing 'SSH Keys'\noutput:\n%s", output)
@@ -214,6 +218,7 @@ func TestPrintSecurityInfo(t *testing.T) {
 
 // TestGatherSecurityInfo verifies gatherSecurityInfo returns an initialized struct.
 func TestGatherSecurityInfo(t *testing.T) {
+	requireHostProbes(t)
 	info := gatherSecurityInfo(t.Context())
 	if info == nil {
 		t.Fatal("gatherSecurityInfo() returned nil")

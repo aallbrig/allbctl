@@ -159,6 +159,7 @@ func TestCheckPackageUpdates_UnknownManager(t *testing.T) {
 }
 
 func TestCheckPackageUpdates_InstalledManagers(t *testing.T) {
+	requireHostProbes(t)
 	requiredBinary := map[string][]string{
 		"apt":     {"apt"},
 		"flatpak": {"flatpak"},

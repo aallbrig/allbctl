@@ -58,6 +58,7 @@ func TestExtractCloudCLIVersion(t *testing.T) {
 }
 
 func TestDetectCloudCLIs(t *testing.T) {
+	requireHostProbes(t)
 	// This test verifies the function runs without errors
 	// Actual CLI detection depends on system state
 	clis := detectCloudCLIs(t.Context())
@@ -69,6 +70,7 @@ func TestDetectCloudCLIs(t *testing.T) {
 }
 
 func TestGetAWSProfiles(t *testing.T) {
+	requireHostProbes(t)
 	// This test verifies the function runs without errors
 	// Actual profiles depend on system configuration
 	profiles := getAWSProfiles(t.Context())
@@ -80,6 +82,7 @@ func TestGetAWSProfiles(t *testing.T) {
 }
 
 func TestGetGCloudProfiles(t *testing.T) {
+	requireHostProbes(t)
 	// This test verifies the function runs without errors
 	// Actual profiles depend on system configuration
 	profiles := getGCloudProfiles(t.Context())
@@ -91,6 +94,7 @@ func TestGetGCloudProfiles(t *testing.T) {
 }
 
 func TestGetAzureProfiles(t *testing.T) {
+	requireHostProbes(t)
 	// This test verifies the function runs without errors
 	// Actual profiles depend on system configuration
 	profiles := getAzureProfiles(t.Context())
@@ -102,6 +106,7 @@ func TestGetAzureProfiles(t *testing.T) {
 }
 
 func TestGetKubeContexts(t *testing.T) {
+	requireHostProbes(t)
 	// This test verifies the function runs without errors
 	// Actual contexts depend on system configuration
 	contexts := getKubeContexts(t.Context())
