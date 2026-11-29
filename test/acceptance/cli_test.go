@@ -173,6 +173,76 @@ func TestUnknownFlagFails(t *testing.T) {
 	}
 }
 
+// TestErrorsAreReportedOnceOnStderr is the regression test for failures
+// being printed twice: once by cobra on stderr and again on stdout.
+func TestErrorsAreReportedOnceOnStderr(t *testing.T) {
+	failures := map[string][]string{
+		"unknown command": {"definitely-not-a-command"},
+		"unknown flag":    {"status", "--definitely-not-a-flag"},
+	}
+
+	for message, args := range failures {
+		t.Run(message, func(t *testing.T) {
+			res := run(t, nil, args...)
+			if res.exitCode == 0 {
+				t.Fatal("exit code = 0, want non-zero")
+			}
+			if strings.Contains(res.stdout, message) {
+				t.Errorf("the error was printed on stdout, where it corrupts piped output:\n%s", res.stdout)
+			}
+			if n := strings.Count(res.stderr, message); n != 1 {
+				t.Errorf("the error appears %d times on stderr, want exactly once:\n%s", n, res.stderr)
+			}
+		})
+	}
+}
+
+// TestConfigFileNoticeStaysOffStdout checks that loading a config file does
+// not add a diagnostic line to a command's output.
+func TestConfigFileNoticeStaysOffStdout(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "allbctl.yaml")
+	if err := os.WriteFile(config, []byte("{}\n"), 0o600); err != nil {
+		t.Fatalf("writing config file: %v", err)
+	}
+
+	plain := run(t, nil, "version")
+	res := run(t, nil, "--config", config, "version")
+	if res.exitCode != 0 {
+		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.combined())
+	}
+	if res.stdout != plain.stdout {
+		t.Errorf("stdout changed when a config file was loaded:\n  without: %q\n  with:    %q", plain.stdout, res.stdout)
+	}
+	if !strings.Contains(res.stderr, "Using config file:") {
+		t.Errorf("stderr does not say which config file was used:\n%s", res.stderr)
+	}
+}
+
+func TestListPackagesReportsAnUnknownManager(t *testing.T) {
+	res := run(t, nil, "status", "list-packages", "definitely-not-a-manager")
+	if res.exitCode != 0 {
+		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.combined())
+	}
+	if !strings.Contains(res.stdout, "Package manager 'definitely-not-a-manager' not found on this system.") {
+		t.Errorf("output does not say the manager is missing:\n%s", res.stdout)
+	}
+}
+
+func TestUpdateDryRunSkipsAnUnknownManager(t *testing.T) {
+	res := run(t, nil, "update", "--dry-run", "--managers", "definitely-not-a-manager")
+	if res.exitCode != 0 {
+		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.combined())
+	}
+	for _, want := range []string{
+		"Skipping definitely-not-a-manager: not detected on this system",
+		"No updatable package managers detected on this system.",
+	} {
+		if !strings.Contains(res.stdout, want) {
+			t.Errorf("output is missing %q:\n%s", want, res.stdout)
+		}
+	}
+}
+
 // TestStatusSubcommandsTerminate runs every read-only status subcommand on
 // the real host. Output is host-dependent, so the contract checked is the
 // durable one: exit 0, print something, and finish inside the budget.
