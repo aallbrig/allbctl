@@ -383,7 +383,7 @@ func parseKeyctlShow(output string) string {
 	if keyCount == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d keys in user keyring", keyCount)
+	return quantity(keyCount, "key") + " in user keyring"
 }
 
 // countKeyringKeys counts the key rows of `keyctl show @u` output.

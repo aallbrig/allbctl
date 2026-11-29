@@ -205,10 +205,10 @@ func TestFormatPackageCount(t *testing.T) {
 		{"packages", "brew", 42, 0, "brew:           42 packages"},
 		{"packages wanting updates", "apt", 120, 3, "apt:            120 packages (3 want updates)"},
 		{"ollama counts models", "ollama", 2, 0, "ollama:         2 models"},
-		{"ollama models wanting updates", "ollama", 2, 1, "ollama:         2 models (1 want updates)"},
-		{"vagrant counts VMs", "vagrant", 1, 0, "vagrant:        1 VMs"},
+		{"ollama models wanting updates", "ollama", 2, 1, "ollama:         2 models (1 wants an update)"},
+		{"vagrant counts VMs", "vagrant", 1, 0, "vagrant:        1 VM"},
 		{"vboxmanage counts VMs", "vboxmanage", 4, 0, "vboxmanage:     4 VMs"},
-		{"unknown managers count packages", "mystery", 1, 0, "mystery:        1 packages"},
+		{"unknown managers count packages", "mystery", 1, 0, "mystery:        1 package"},
 	}
 
 	for _, tt := range tests {

@@ -244,7 +244,7 @@ func Test_FormatCPUInfo(t *testing.T) {
 				"  Arch:      x86_64\n" +
 				"  Clock:     3.50 GHz\n" +
 				"  Cores:     8 physical, 16 logical (2 threads/core)\n" +
-				"  Layout:    2 socket(s), 4 core(s) per socket\n",
+				"  Layout:    2 sockets, 4 cores per socket\n",
 		},
 		{
 			name: "performance and efficiency cores",

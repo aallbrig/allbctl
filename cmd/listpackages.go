@@ -162,9 +162,11 @@ func formatPackageSummary(results []PackageResult, indent string) string {
 // formatPackageCount renders one summary row, e.g.
 // "brew:           42 packages (3 want updates)".
 func formatPackageCount(manager string, count, updateCount int) string {
-	line := fmt.Sprintf("%-15s %d %s", manager+":", count, packageUnit(manager))
+	// Units are plural nouns ("packages", "models", "VMs").
+	unit := strings.TrimSuffix(packageUnit(manager), "s")
+	line := fmt.Sprintf("%-15s %s", manager+":", quantity(count, unit))
 	if updateCount > 0 {
-		line += fmt.Sprintf(" (%d want updates)", updateCount)
+		line += fmt.Sprintf(" (%d %s)", updateCount, plural(updateCount, "wants an update", "want updates"))
 	}
 	return line
 }

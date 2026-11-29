@@ -420,13 +420,17 @@ func (s updateSummary) err(interrupted bool) error {
 		return nil
 	}
 
-	attempted := len(s.succeeded) + len(s.failed)
 	var message strings.Builder
-	fmt.Fprintf(&message, "%d of %d package managers failed to update:", len(s.failed), attempted)
+	message.WriteString(updateFailureMessage(len(s.failed), len(s.succeeded)+len(s.failed)))
 	for _, result := range s.failed {
 		fmt.Fprintf(&message, "\n  - %s: %v", result.Manager, result.Err)
 	}
 	return errors.New(message.String())
+}
+
+// updateFailureMessage heads the list of managers that failed.
+func updateFailureMessage(failed, attempted int) string {
+	return fmt.Sprintf("%d of %s failed to update:", failed, quantity(attempted, "package manager"))
 }
 
 func updateManagerNames(managers []packageManagerUpdate) []string {
@@ -450,7 +454,7 @@ func (u updateRun) printPlan(ctx context.Context, managers []packageManagerUpdat
 func formatUpdatePlanLine(mgr packageManagerUpdate, updateCount int) string {
 	line := fmt.Sprintf("  %-12s %s", mgr.Name+":", mgr.Description)
 	if updateCount > 0 {
-		line += fmt.Sprintf(" (%d updates available)", updateCount)
+		line += fmt.Sprintf(" (%s available)", quantity(updateCount, "update"))
 	}
 	return line
 }

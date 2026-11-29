@@ -407,7 +407,7 @@ func formatAWSRegionReport(region awsRegionReport) string {
 	if region.IsDefault {
 		label += " (default)"
 	}
-	fmt.Fprintf(&b, "%s (Total: %d resources)\n", label, total)
+	fmt.Fprintf(&b, "%s (Total: %s)\n", label, quantity(total, "resource"))
 	for _, resource := range sortedResourceCounts(region.Counts) {
 		fmt.Fprintf(&b, "    %s: %d\n", resource.ResourceType, resource.Count)
 	}

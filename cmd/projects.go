@@ -329,7 +329,7 @@ func recentHeading(shown, limit int) string {
 func buildTotalsLine(total int, repos []RepoInfo, withFiles bool) string {
 	dirtyCount := countDirtyRepos(repos)
 	if dirtyCount > 0 && withFiles {
-		return fmt.Sprintf("Projects: %d total (%d dirty, %d files)", total, dirtyCount, countTotalStatusFiles(repos))
+		return fmt.Sprintf("Projects: %d total (%d dirty, %s)", total, dirtyCount, quantity(countTotalStatusFiles(repos), "file"))
 	}
 	return projectsHeader(total, dirtyCount)
 }
