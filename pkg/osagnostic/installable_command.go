@@ -3,6 +3,7 @@ package osagnostic
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -100,6 +101,10 @@ func (i InstallableCommand) Name() string {
 	return "Installable Command: " + i.CommandName
 }
 
+// errCommandNotFound is read after the step's name, which carries the
+// command: "Installable Command: gh: not found on PATH".
+var errCommandNotFound = errors.New("not found on PATH")
+
 // Validate reports whether the command is on PATH.
 func (i InstallableCommand) Validate(_ context.Context) (*bytes.Buffer, error) {
 	out := bytes.NewBufferString("")
@@ -109,7 +114,7 @@ func (i InstallableCommand) Validate(_ context.Context) (*bytes.Buffer, error) {
 		paint(out, color.FgGreen, "INSTALLED")
 	} else {
 		paint(out, color.FgRed, "NOT FOUND")
-		err = fmt.Errorf("command %s not found on PATH", i.CommandName)
+		err = errCommandNotFound
 	}
 	fmt.Fprintf(out, " %s", i.CommandName)
 

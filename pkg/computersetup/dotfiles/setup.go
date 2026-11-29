@@ -16,6 +16,7 @@ import (
 
 	"github.com/fatih/color"
 
+	"github.com/aallbrig/allbctl/pkg/model"
 	"github.com/aallbrig/allbctl/pkg/proc"
 )
 
@@ -75,7 +76,7 @@ func (d Setup) Validate(ctx context.Context) (*bytes.Buffer, error) {
 	if _, statErr := os.Stat(d.LocalPath); errors.Is(statErr, fs.ErrNotExist) {
 		paint(out, color.FgRed, "NOT CLONED")
 		fmt.Fprintf(out, " %s", d.LocalPath)
-		return out, statErr
+		return out, model.Explain("not cloned to "+d.LocalPath, statErr)
 	}
 
 	if _, statErr := os.Stat(filepath.Join(d.LocalPath, ".git")); errors.Is(statErr, fs.ErrNotExist) {
