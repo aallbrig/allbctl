@@ -10,14 +10,17 @@
   "data": {
     "sshAgent": {
       "installed": false,
+      "status": "notInstalled",
       "keys": []
     },
     "gpg": {
-      "installed": false,
+      "installed": true,
+      "status": "timedOut",
       "keys": []
     },
     "keyring": {
       "supported": false,
+      "status": "unsupported",
       "keyCount": 0
     }
   }

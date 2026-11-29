@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/output"
 	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
@@ -58,11 +59,16 @@ type SecurityInfo struct {
 	GPGPublicKeys []gpgPublicKey
 	KeyringKeys   int
 
-	// Why a tool gave no answer (it timed out); empty when it answered.
-	// Shown in place of "no keys", which would be a guess.
+	// Why a tool gave no answer (it timed out or failed); empty when it
+	// answered. Shown in place of "no keys", which would be a guess.
 	SSHNotice     string
 	GPGNotice     string
 	KeyringNotice string
+
+	// How asking each tool went: one of the output.Probe… values.
+	SSHStatus     string
+	GPGStatus     string
+	KeyringStatus string
 }
 
 // The tools `status security` asks.
@@ -199,36 +205,46 @@ type securityProbe struct {
 	// ready is false when the tool's prerequisite is absent: there is
 	// nothing to list, and running it anyway could create state.
 	ready bool
-	// record stores the tool's output, or the reason there is none.
-	record func(info *SecurityInfo, out, notice string)
+	// answeredDespiteFailure reports whether output from a failed run is
+	// still a complete answer; nil when a failure never is.
+	answeredDespiteFailure func(out string) bool
+	// record stores the tool's answer, or the reason there is none.
+	record func(info *SecurityInfo, answer probeAnswer)
+}
+
+// sshAddHasNoIdentities recognizes an agent that answered with an empty
+// list: `ssh-add -l` then prints "The agent has no identities." and exits 1.
+func sshAddHasNoIdentities(out string) bool {
+	return strings.Contains(out, "has no identities")
 }
 
 func (h securityHost) probes() []securityProbe {
 	probes := []securityProbe{
 		{
 			tool: sshAddBinary, args: []string{"-l"}, ready: h.sshAgentReachable(),
-			record: func(info *SecurityInfo, out, notice string) {
-				info.SSHKeys = parseSSHAddList(out)
-				info.SSHAgentKeys = parseSSHAgentKeys(out)
-				info.SSHNotice = notice
+			answeredDespiteFailure: sshAddHasNoIdentities,
+			record: func(info *SecurityInfo, answer probeAnswer) {
+				info.SSHKeys = parseSSHAddList(answer.out)
+				info.SSHAgentKeys = parseSSHAgentKeys(answer.out)
+				info.SSHNotice, info.SSHStatus = answer.notice, answer.status
 			},
 		},
 		{
 			tool: gpgBinary, args: gpgListKeysArgs, ready: h.gnupgKeyringPresent(),
-			record: func(info *SecurityInfo, out, notice string) {
-				info.GPGKeys = parseGPGKeyList(out)
-				info.GPGPublicKeys = parseGPGPublicKeys(out)
-				info.GPGNotice = notice
+			record: func(info *SecurityInfo, answer probeAnswer) {
+				info.GPGKeys = parseGPGKeyList(answer.out)
+				info.GPGPublicKeys = parseGPGPublicKeys(answer.out)
+				info.GPGNotice, info.GPGStatus = answer.notice, answer.status
 			},
 		},
 	}
 	if h.goos == goosLinux {
 		probes = append(probes, securityProbe{
 			tool: "keyctl", args: []string{"show", "@u"}, ready: true,
-			record: func(info *SecurityInfo, out, notice string) {
-				info.KeyringInfo = parseKeyctlShow(out)
-				info.KeyringKeys = countKeyringKeys(out)
-				info.KeyringNotice = notice
+			record: func(info *SecurityInfo, answer probeAnswer) {
+				info.KeyringInfo = parseKeyctlShow(answer.out)
+				info.KeyringKeys = countKeyringKeys(answer.out)
+				info.KeyringNotice, info.KeyringStatus = answer.notice, answer.status
 			},
 		})
 	}
@@ -237,16 +253,22 @@ func (h securityHost) probes() []securityProbe {
 
 // probeAnswer is what one tool said, or why it said nothing.
 type probeAnswer struct {
-	out    string
+	out string
+	// status is how asking went: one of the output.Probe… values.
+	status string
+	// notice explains a probe that did not complete; empty otherwise.
 	notice string
 }
 
-// ask runs one probe under the per-probe deadline. A tool that is
-// missing, not ready or failing contributes nothing; one that had to be
-// stopped says so, because "no keys" would be a wrong answer.
+// ask runs one probe under the per-probe deadline. A tool that is missing
+// or not ready has nothing to list; one that had to be stopped or that
+// failed says so, because "no keys" would be a guess.
 func (h securityHost) ask(ctx context.Context, probe securityProbe) probeAnswer {
-	if !probe.ready || !h.installed(probe.tool) {
-		return probeAnswer{}
+	if !h.installed(probe.tool) {
+		return probeAnswer{status: output.ProbeNotInstalled}
+	}
+	if !probe.ready {
+		return probeAnswer{status: output.ProbeNotConfigured}
 	}
 	ctx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
@@ -254,11 +276,11 @@ func (h securityHost) ask(ctx context.Context, probe securityProbe) probeAnswer 
 	out, err := h.run(ctx, probe.tool, probe.args...)
 	switch {
 	case errors.Is(err, proc.ErrTimeout):
-		return probeAnswer{notice: timedOutNotice(probe.tool, h.timeout)}
-	case err != nil:
-		return probeAnswer{}
+		return probeAnswer{status: output.ProbeTimedOut, notice: timedOutNotice(probe.tool, h.timeout)}
+	case err == nil, probe.answeredDespiteFailure != nil && probe.answeredDespiteFailure(out):
+		return probeAnswer{out: out, status: output.ProbeOK}
 	}
-	return probeAnswer{out: out}
+	return probeAnswer{status: output.ProbeError, notice: failedNotice(probe.tool)}
 }
 
 // gatherSecurityInfo queries ssh-add, gpg and (on Linux) keyctl.
@@ -269,11 +291,11 @@ func gatherSecurityInfo(ctx context.Context) *SecurityInfo {
 // gather asks every tool at the same time, so the slowest one sets the
 // duration rather than their sum.
 func (h securityHost) gather(ctx context.Context) *SecurityInfo {
-	info := &SecurityInfo{}
+	info := &SecurityInfo{KeyringStatus: output.ProbeUnsupported}
 	probes := h.probes()
 	answers := mapConcurrently(ctx, len(probes), probes, h.ask)
 	for i, probe := range probes {
-		probe.record(info, answers[i].out, answers[i].notice)
+		probe.record(info, answers[i])
 	}
 	return info
 }

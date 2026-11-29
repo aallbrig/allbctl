@@ -92,6 +92,14 @@ so they have no document either: `--output json` is a usage error there.
 - Every field is always present. What allbctl does not know is `null`; it is
   never omitted and never a placeholder string such as `"Unknown"`.
 - A tool that is not installed is still listed, with `"installed": false`.
+- An empty list is only a statement that there is nothing when the probe
+  behind it completed. `StatusSecurity` says so per tool: `data.sshAgent`,
+  `data.gpg` and `data.keyring` each have a `status` of `ok`,
+  `notInstalled`, `notConfigured` (no SSH agent to ask, no GnuPG keyring),
+  `timedOut`, `error`, or — keyring only — `unsupported`. After `timedOut`
+  or `error` the keys are unknown, so `keys` is `[]` and `keyCount` is `0`
+  without that meaning "none"; the text output prints a notice such as
+  `gpg: timed out after 2s` in the same place.
 - Arrays are never `null`; an empty list is `[]`.
 - Ordering is deterministic.
 - A few fields carry lines of another tool's output verbatim

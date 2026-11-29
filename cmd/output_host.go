@@ -91,20 +91,16 @@ func containersData(report containersReport) output.ContainersData {
 // sshKeyTypePattern matches the "(ED25519)" that ends an `ssh-add -l` line.
 var sshKeyTypePattern = regexp.MustCompile(`^(.*?)\s*\(([A-Za-z0-9-]+)\)$`)
 
-// securityTools says which of the tools `status security` asks are
-// installed.
-type securityTools struct {
-	SSHAdd bool
-	GPG    bool
-}
-
-// securityData converts the key inventory. keyringSupported is whether the
-// kernel keyring exists on this operating system.
-func securityData(info *SecurityInfo, tools securityTools, keyringSupported bool) output.SecurityData {
+// securityData converts the key inventory.
+func securityData(info *SecurityInfo) output.SecurityData {
 	data := output.SecurityData{
-		SSHAgent: output.SSHAgent{Installed: tools.SSHAdd},
-		GPG:      output.GPG{Installed: tools.GPG},
-		Keyring:  output.Keyring{Supported: keyringSupported, KeyCount: info.KeyringKeys},
+		SSHAgent: output.SSHAgent{Installed: info.SSHStatus != output.ProbeNotInstalled, Status: info.SSHStatus},
+		GPG:      output.GPG{Installed: info.GPGStatus != output.ProbeNotInstalled, Status: info.GPGStatus},
+		Keyring: output.Keyring{
+			Supported: info.KeyringStatus != output.ProbeUnsupported,
+			Status:    info.KeyringStatus,
+			KeyCount:  info.KeyringKeys,
+		},
 	}
 
 	for _, key := range info.SSHAgentKeys {
@@ -130,8 +126,7 @@ func securityData(info *SecurityInfo, tools securityTools, keyringSupported bool
 
 // gatherSecurityData gathers the key inventory for a document.
 func gatherSecurityData(ctx context.Context) output.SecurityData {
-	tools := securityTools{SSHAdd: proc.Exists(sshAddBinary), GPG: proc.Exists(gpgBinary)}
-	return securityData(gatherSecurityInfo(ctx), tools, runtime.GOOS == goosLinux)
+	return securityData(gatherSecurityInfo(ctx))
 }
 
 // systemctlData converts the service counts. info is nil when systemd

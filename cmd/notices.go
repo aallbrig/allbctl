@@ -11,6 +11,12 @@ func timedOutNotice(thing string, limit time.Duration) string {
 	return fmt.Sprintf("%s: timed out after %s", thing, limit)
 }
 
+// failedNotice says that a tool was run and failed, so what it would have
+// reported is unknown.
+func failedNotice(thing string) string {
+	return thing + ": failed, so its answer is unknown"
+}
+
 // A status subcommand asked about a tool that is absent answers with a
 // one-line notice on stdout and succeeds: "git is not here" is the status
 // that was asked for, not a failure. Every command words it the same way,

@@ -213,10 +213,30 @@ type SecurityData struct {
 	Keyring  Keyring  `json:"keyring"`
 }
 
+// How asking one of the key-inventory tools went. Only ProbeOK makes the
+// keys (or key count) next to it a complete answer.
+const (
+	// ProbeOK: the tool answered.
+	ProbeOK = "ok"
+	// ProbeNotInstalled: the tool is not on this machine.
+	ProbeNotInstalled = "notInstalled"
+	// ProbeNotConfigured: the tool has nothing to ask (no reachable SSH
+	// agent, no GnuPG keyring), so it was not run.
+	ProbeNotConfigured = "notConfigured"
+	// ProbeTimedOut: the tool was stopped for not answering in time.
+	ProbeTimedOut = "timedOut"
+	// ProbeError: the tool ran and failed.
+	ProbeError = "error"
+	// ProbeUnsupported: this operating system has no such thing.
+	ProbeUnsupported = "unsupported"
+)
+
 // SSHAgent lists the identities loaded in the SSH agent.
 type SSHAgent struct {
-	Installed bool     `json:"installed"`
-	Keys      []SSHKey `json:"keys"`
+	Installed bool `json:"installed"`
+	// Status is one of the Probe… constants.
+	Status string   `json:"status"`
+	Keys   []SSHKey `json:"keys"`
 }
 
 // SSHKey is one identity of the SSH agent.
@@ -229,8 +249,10 @@ type SSHKey struct {
 
 // GPG lists the GPG public keys.
 type GPG struct {
-	Installed bool     `json:"installed"`
-	Keys      []GPGKey `json:"keys"`
+	Installed bool `json:"installed"`
+	// Status is one of the Probe… constants.
+	Status string   `json:"status"`
+	Keys   []GPGKey `json:"keys"`
 }
 
 // GPGKey is one GPG public key.
@@ -243,7 +265,9 @@ type GPGKey struct {
 // Keyring summarizes the Linux kernel user keyring.
 type Keyring struct {
 	Supported bool `json:"supported"`
-	KeyCount  int  `json:"keyCount"`
+	// Status is one of the Probe… constants.
+	Status   string `json:"status"`
+	KeyCount int    `json:"keyCount"`
 }
 
 // Reasons systemd cannot be queried.

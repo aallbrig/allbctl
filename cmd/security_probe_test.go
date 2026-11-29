@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aallbrig/allbctl/pkg/output"
 	"github.com/aallbrig/allbctl/pkg/proc"
 )
 
@@ -22,6 +23,8 @@ type fakeSecurityTools struct {
 	outputs map[string]string
 	// hang names the tools that never answer on their own.
 	hang map[string]bool
+	// fail names the tools that exit non-zero after printing their output.
+	fail map[string]bool
 }
 
 func (f *fakeSecurityTools) run(ctx context.Context, name string, args ...string) (string, error) {
@@ -32,6 +35,9 @@ func (f *fakeSecurityTools) run(ctx context.Context, name string, args ...string
 	if f.hang[name] {
 		<-ctx.Done()
 		return "", fmt.Errorf("%s: %w", name, proc.ErrTimeout)
+	}
+	if f.fail[name] {
+		return f.outputs[name], fmt.Errorf("%s: exit status 1", name)
 	}
 	return f.outputs[name], nil
 }
@@ -74,6 +80,45 @@ func TestSecurityHostGathersEveryTool(t *testing.T) {
 	if info.SSHNotice != "" || info.GPGNotice != "" || info.KeyringNotice != "" {
 		t.Errorf("gather() left notices %q %q %q, want none", info.SSHNotice, info.GPGNotice, info.KeyringNotice)
 	}
+	assertStrings(t, []string{info.SSHStatus, info.GPGStatus, info.KeyringStatus},
+		[]string{output.ProbeOK, output.ProbeOK, output.ProbeOK})
+}
+
+// A tool that ran and failed has not said "there are no keys"; neither the
+// text nor the status may claim it did.
+func TestFailedSecurityToolIsReportedAsUnknown(t *testing.T) {
+	tools := &fakeSecurityTools{
+		outputs: map[string]string{sshAddBinary: sampleSSHAddList},
+		fail:    map[string]bool{gpgBinary: true},
+	}
+
+	info := fakeSecurityHost(goosDarwin, tools).gather(t.Context())
+
+	if info.GPGStatus != output.ProbeError || info.SSHStatus != output.ProbeOK {
+		t.Errorf("statuses = ssh %q, gpg %q; want ok, error", info.SSHStatus, info.GPGStatus)
+	}
+	text := formatSecurityInfo(info, false)
+	if !strings.Contains(text, "  GPG Keys:\n    gpg: failed, so its answer is unknown\n") || strings.Contains(text, "No GPG keys found") {
+		t.Errorf("formatSecurityInfo() does not report the failure:\n%s", text)
+	}
+}
+
+// `ssh-add -l` exits 1 when the agent answers with an empty list; that is
+// an answer, not a failure.
+func TestSSHAgentWithNoIdentitiesIsAnAnswer(t *testing.T) {
+	tools := &fakeSecurityTools{
+		outputs: map[string]string{sshAddBinary: "The agent has no identities."},
+		fail:    map[string]bool{sshAddBinary: true},
+	}
+
+	info := fakeSecurityHost(goosDarwin, tools).gather(t.Context())
+
+	if info.SSHStatus != output.ProbeOK || info.SSHNotice != "" || len(info.SSHKeys) != 0 {
+		t.Errorf("ssh = status %q, notice %q, keys %v; want ok, no notice, no keys", info.SSHStatus, info.SSHNotice, info.SSHKeys)
+	}
+	if text := formatSecurityInfo(info, false); !strings.Contains(text, "    No keys loaded\n") {
+		t.Errorf("formatSecurityInfo() = %q, want \"No keys loaded\"", text)
+	}
 }
 
 // TestGPGProbeCannotStartDaemons pins the flags that keep gpg from
@@ -106,6 +151,12 @@ func TestSecurityProbesAreSkippedWithoutTheirPrerequisite(t *testing.T) {
 	}
 	if len(info.SSHKeys) != 0 || len(info.GPGKeys) != 0 {
 		t.Errorf("gather() = %v, %v; want no keys", info.SSHKeys, info.GPGKeys)
+	}
+	if info.SSHStatus != output.ProbeNotConfigured || info.GPGStatus != output.ProbeNotConfigured {
+		t.Errorf("statuses = %q, %q; want notConfigured", info.SSHStatus, info.GPGStatus)
+	}
+	if info.KeyringStatus != output.ProbeUnsupported {
+		t.Errorf("KeyringStatus = %q on macOS, want unsupported", info.KeyringStatus)
 	}
 }
 
@@ -140,6 +191,9 @@ func TestStuckSecurityToolIsReportedNotWaitedFor(t *testing.T) {
 	}
 	if want := "gpg: timed out after 20ms"; info.GPGNotice != want {
 		t.Errorf("GPGNotice = %q, want %q", info.GPGNotice, want)
+	}
+	if info.GPGStatus != output.ProbeTimedOut {
+		t.Errorf("GPGStatus = %q, want %q", info.GPGStatus, output.ProbeTimedOut)
 	}
 	text := formatSecurityInfo(info, false)
 	if !strings.Contains(text, "  GPG Keys:\n    gpg: timed out after 20ms\n") || strings.Contains(text, "No GPG keys found") {
