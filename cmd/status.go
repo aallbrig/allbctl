@@ -95,7 +95,7 @@ func init() {
 	// Inherited by every status subcommand.
 	addOutputFlag(StatusCmd.PersistentFlags())
 	StatusCmd.PersistentFlags().BoolVar(&refreshUpdates, refreshFlagName, false,
-		"Ignore the cached update checks (outdated package counts, newest upstream versions) and ask again")
+		"Ignore every cached answer (tool versions, package counts, update checks, CI status, cloud connectivity) and ask again")
 }
 
 // systemSummary holds the one-line facts shown at the top of `allbctl status`.

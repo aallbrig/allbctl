@@ -65,12 +65,32 @@ while the slower ones (package managers, cloud CLIs) are still being asked.
 - **Cloud Native**: Cloud CLI tools (AWS CLI, gcloud, Azure CLI, kubectl) with profile counts
 - **Projects**: Git repositories in ~/src directory, the five most recently touched
 
-The update hints (`current → newer`, `(N want updates)`) are cached in the
-user cache directory (`$XDG_CACHE_HOME/allbctl/updates`, or the operating
-system's default): the newest upstream release of a tool for 24 hours, a
-package manager's count of outdated packages for 6 hours or until
-`allbctl update` runs that manager. A check that failed is asked again after
-an hour. `allbctl status --refresh` ignores the cache and asks again. With
+Most of this is learned by running other tools, and most of those answers
+only change when the tool, or what it reports on, changes. They are therefore
+cached in the user cache directory (`$XDG_CACHE_HOME/allbctl/updates`, or the
+operating system's default), each under a fingerprint of what it depends on
+and for a limited time:
+
+| Answer | Served from the cache until |
+|---|---|
+| Version of a tool (`--version`) | the tool's executable changes (path, size or modification time), a version pin file in the working directory changes (`go.mod`, `rust-toolchain`, `.tool-versions`, …), or 6 hours pass. Launchers of version managers (`…/shims/…`) are always asked. |
+| Package count of a manager | the manager's record of installed packages changes (Homebrew's `Cellar`/`Caskroom`, npm's global `node_modules`, pip's `site-packages`, `~/.cargo/.crates.toml`, …) or 6 hours pass; 10 minutes for a manager without such a record. `ollama` and `go` are always asked. |
+| Outdated packages of a manager | 6 hours pass, or `allbctl update` runs that manager |
+| Newest upstream release of a tool | 24 hours pass |
+| CI status of a repository's branch (one GitHub API call each) | the branch gets a new commit or 10 minutes pass; a failed look-up is remembered just as long, and once one look-up times out (5 seconds) the remaining repositories of that run are not asked |
+| A repository's remote | its or your git configuration changes, or 24 hours pass |
+| "AWS accepts this profile's credentials" (`aws sts get-caller-identity`) | the AWS configuration or the single sign-on cache changes or 1 hour passes; "not connected" for 10 minutes |
+| "kubectl reaches a cluster" (`kubectl cluster-info`) | the kubeconfig changes or 10 minutes pass |
+| GPUs of a Mac (`system_profiler`) | the machine restarts or 7 days pass |
+
+A check that failed is asked again after an hour at the latest. The cache
+never holds a credential or an account identifier: of a network call made
+with your credentials only what `status` prints is kept (whether it
+succeeded; the name and conclusion of a check run). Everything else — the
+state of every repository's working tree, listening ports, running servers,
+disks, memory, the network — is asked for on every run.
+
+`allbctl status --refresh` ignores the cache and asks everything again. With
 `--debug`, stderr shows whether each answer came from the cache and how old it
 was (`update-cache.hit` / `update-cache.miss`) and how long every section took
 (`status.section`).
