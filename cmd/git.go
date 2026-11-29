@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -11,14 +10,19 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
+// gitNotSet is shown for a global setting that has no value.
+const gitNotSet = "(not set)"
+
+// GitConfigCmd prints the identity and editor from the global git config.
 var GitConfigCmd = &cobra.Command{
 	Use:   "git",
 	Short: "Display git global configuration",
 	Long:  `Display git global configuration including user name, email, and editor.`,
-	Run: func(cmd *cobra.Command, args []string) {
+	Run: func(cmd *cobra.Command, _ []string) {
 		ctx := cmd.Context()
 		if ctx == nil {
 			ctx = context.Background()
@@ -29,42 +33,27 @@ var GitConfigCmd = &cobra.Command{
 	},
 }
 
+// GitConfigInfo holds the global git settings `status git` reports. A
+// field is empty when the setting is not configured.
 type GitConfigInfo struct {
 	UserName   string
 	UserEmail  string
 	CoreEditor string
 }
 
+// PrintGitConfigInfo prints the global git identity and editor, or a
+// one-line notice when git is not installed.
 func PrintGitConfigInfo(ctx context.Context) {
-	if !exists("git") {
+	if !proc.Exists("git") {
 		fmt.Println("Git is not installed")
 		telemetry.Logger.InfoContext(ctx, "status.git", "installed", false)
 		return
 	}
 
-	fmt.Println("Git Global Configuration:")
-	fmt.Println()
+	info := gatherGitConfigInfo(ctx)
+	fmt.Print(formatGitConfigInfo(info))
 
-	info := gatherGitConfigInfo()
-
-	if info.UserName != "" {
-		fmt.Printf("  User Name:  %s\n", info.UserName)
-	} else {
-		fmt.Printf("  User Name:  (not set)\n")
-	}
-
-	if info.UserEmail != "" {
-		fmt.Printf("  User Email: %s\n", info.UserEmail)
-	} else {
-		fmt.Printf("  User Email: (not set)\n")
-	}
-
-	if info.CoreEditor != "" {
-		fmt.Printf("  Editor:     %s\n", info.CoreEditor)
-	} else {
-		fmt.Printf("  Editor:     (not set)\n")
-	}
-
+	// Only whether each value is set is recorded, never the value itself.
 	telemetry.Logger.InfoContext(ctx, "status.git",
 		"installed", true,
 		"user_name_set", info.UserName != "",
@@ -79,29 +68,38 @@ func PrintGitConfigInfo(ctx context.Context) {
 	)
 }
 
-func gatherGitConfigInfo() *GitConfigInfo {
-	info := &GitConfigInfo{}
+// formatGitConfigInfo renders the `status git` output.
+func formatGitConfigInfo(info *GitConfigInfo) string {
+	var b strings.Builder
+	b.WriteString("Git Global Configuration:\n\n")
+	fmt.Fprintf(&b, "  User Name:  %s\n", valueOrNotSet(info.UserName))
+	fmt.Fprintf(&b, "  User Email: %s\n", valueOrNotSet(info.UserEmail))
+	fmt.Fprintf(&b, "  Editor:     %s\n", valueOrNotSet(info.CoreEditor))
+	return b.String()
+}
 
-	// Get user.name
-	cmd := exec.Command("git", "config", "--global", "user.name")
-	out, err := cmd.Output()
-	if err == nil {
-		info.UserName = strings.TrimSpace(string(out))
+func valueOrNotSet(value string) string {
+	if value == "" {
+		return gitNotSet
 	}
+	return value
+}
 
-	// Get user.email
-	cmd = exec.Command("git", "config", "--global", "user.email")
-	out, err = cmd.Output()
-	if err == nil {
-		info.UserEmail = strings.TrimSpace(string(out))
+// gatherGitConfigInfo reads the global git settings.
+func gatherGitConfigInfo(ctx context.Context) *GitConfigInfo {
+	return &GitConfigInfo{
+		UserName:   gitGlobalConfig(ctx, "user.name"),
+		UserEmail:  gitGlobalConfig(ctx, "user.email"),
+		CoreEditor: gitGlobalConfig(ctx, "core.editor"),
 	}
+}
 
-	// Get core.editor
-	cmd = exec.Command("git", "config", "--global", "core.editor")
-	out, err = cmd.Output()
-	if err == nil {
-		info.CoreEditor = strings.TrimSpace(string(out))
+// gitGlobalConfig returns one global git setting, or "" when it is unset
+// (git exits non-zero for a missing key).
+func gitGlobalConfig(ctx context.Context, key string) string {
+	value, err := proc.OutputString(ctx, "git", "config", "--global", key)
+	if err != nil {
+		return ""
 	}
-
-	return info
+	return value
 }

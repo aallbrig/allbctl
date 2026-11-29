@@ -16,9 +16,24 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/aallbrig/allbctl/pkg/fsscan"
+	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/redact"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
+
+// Names and arguments shared by several database configurations.
+const (
+	dbPostgres         = "postgres"
+	cliVersionFlag     = "--version"
+	dbShortVersionFlag = "-version"
+	dbProcessFinder    = "pgrep"
+	dbStatusInstalled  = "installed"
+	dbStatusRunning    = "running"
+)
+
+// dbSummaryVersionWidth is the longest version string shown in the
+// one-line-per-database summary before it is truncated.
+const dbSummaryVersionWidth = 60
 
 var (
 	dbDetailFlag bool
@@ -48,31 +63,28 @@ Examples:
 
 		if len(args) > 0 {
 			dbName := args[0]
-			showDatabaseInfo(dbName, dbDetailFlag)
+			showDatabaseInfo(ctx, dbName, dbDetailFlag)
 			telemetry.Logger.InfoContext(ctx, "status.db",
 				"database", dbName,
 				"detail", dbDetailFlag,
 			)
 			span.SetAttributes(attribute.String("db.filter", dbName))
-		} else {
-			// Detect all for telemetry before showing
-			var detectedNames []string
-			for dbName := range databaseConfigs {
-				if info := detectDatabase(dbName); info != nil {
-					detectedNames = append(detectedNames, dbName)
-				}
-			}
-			showAllDatabases(dbDetailFlag)
-			telemetry.Logger.InfoContext(ctx, "status.db",
-				"detected_count", len(detectedNames),
-				"databases", detectedNames,
-				"detail", dbDetailFlag,
-			)
-			span.SetAttributes(
-				attribute.Int("db.detected_count", len(detectedNames)),
-				attribute.StringSlice("db.databases", detectedNames),
-			)
+			return
 		}
+
+		detected := detectAllDatabases(ctx)
+		fmt.Print(formatAllDatabases(detected, dbDetailFlag))
+
+		detectedNames := databaseNames(detected)
+		telemetry.Logger.InfoContext(ctx, "status.db",
+			"detected_count", len(detectedNames),
+			"databases", detectedNames,
+			"detail", dbDetailFlag,
+		)
+		span.SetAttributes(
+			attribute.Int("db.detected_count", len(detectedNames)),
+			attribute.StringSlice("db.databases", detectedNames),
+		)
 	},
 }
 
@@ -80,6 +92,7 @@ func init() {
 	DbCmd.Flags().BoolVarP(&dbDetailFlag, "detail", "d", false, "Show detailed information including database files and environment variables")
 }
 
+// DatabaseInfo describes one database system found on the host.
 type DatabaseInfo struct {
 	Name          string
 	ClientBinary  string
@@ -88,70 +101,76 @@ type DatabaseInfo struct {
 	ServerVersion string
 	IsRunning     bool
 	DatabaseFiles []string
+	// EnvVars holds raw values; redact them before display.
 	EnvVars       map[string]string
 	OtherBinaries []string
 }
 
-// Database configurations
-var databaseConfigs = map[string]struct {
-	clientBinary   string
-	serverBinary   string
-	versionArgs    []string
+// databaseConfig says how to detect one database system.
+type databaseConfig struct {
+	clientBinary string
+	serverBinary string
+	// versionArgs make either binary print its version.
+	versionArgs []string
+	// serverCheck is a command that succeeds when the server is running.
 	serverCheck    []string
 	fileExtensions []string
 	envVarPrefixes []string
-}{
+}
+
+// Database configurations
+var databaseConfigs = map[string]databaseConfig{
 	"sqlite3": {
 		clientBinary:   "sqlite3",
-		versionArgs:    []string{"--version"},
+		versionArgs:    []string{cliVersionFlag},
 		fileExtensions: []string{".db", ".sqlite", ".sqlite3"},
 		envVarPrefixes: []string{"SQLITE_"},
 	},
 	"mysql": {
 		clientBinary:   "mysql",
 		serverBinary:   "mysqld",
-		versionArgs:    []string{"--version"},
-		serverCheck:    []string{"pgrep", "-x", "mysqld"},
+		versionArgs:    []string{cliVersionFlag},
+		serverCheck:    []string{dbProcessFinder, "-x", "mysqld"},
 		envVarPrefixes: []string{"MYSQL_"},
 	},
 	"mariadb": {
 		clientBinary:   "mariadb",
 		serverBinary:   "mariadbd",
-		versionArgs:    []string{"--version"},
-		serverCheck:    []string{"pgrep", "-x", "mariadbd"},
+		versionArgs:    []string{cliVersionFlag},
+		serverCheck:    []string{dbProcessFinder, "-x", "mariadbd"},
 		envVarPrefixes: []string{"MYSQL_", "MARIADB_"},
 	},
-	"postgres": {
+	dbPostgres: {
 		clientBinary:   "psql",
-		serverBinary:   "postgres",
-		versionArgs:    []string{"--version"},
-		serverCheck:    []string{"pgrep", "-x", "postgres"},
+		serverBinary:   dbPostgres,
+		versionArgs:    []string{cliVersionFlag},
+		serverCheck:    []string{dbProcessFinder, "-x", dbPostgres},
 		envVarPrefixes: []string{"PG", "POSTGRES_"},
 	},
 	"mongodb": {
 		clientBinary:   "mongosh",
 		serverBinary:   "mongod",
-		versionArgs:    []string{"--version"},
-		serverCheck:    []string{"pgrep", "-x", "mongod"},
+		versionArgs:    []string{cliVersionFlag},
+		serverCheck:    []string{dbProcessFinder, "-x", "mongod"},
 		envVarPrefixes: []string{"MONGO_"},
 	},
 	"redis": {
 		clientBinary:   "redis-cli",
 		serverBinary:   "redis-server",
-		versionArgs:    []string{"--version"},
-		serverCheck:    []string{"pgrep", "-x", "redis-server"},
+		versionArgs:    []string{cliVersionFlag},
+		serverCheck:    []string{dbProcessFinder, "-x", "redis-server"},
 		envVarPrefixes: []string{"REDIS_"},
 	},
 	"cassandra": {
 		clientBinary:   "cqlsh",
 		serverBinary:   "cassandra",
-		versionArgs:    []string{"--version"},
-		serverCheck:    []string{"pgrep", "-f", "cassandra"},
+		versionArgs:    []string{cliVersionFlag},
+		serverCheck:    []string{dbProcessFinder, "-f", "cassandra"},
 		envVarPrefixes: []string{"CASSANDRA_"},
 	},
 	"oracle": {
 		clientBinary:   "sqlplus",
-		versionArgs:    []string{"-version"},
+		versionArgs:    []string{dbShortVersionFlag},
 		envVarPrefixes: []string{"ORACLE_", "TNS_"},
 	},
 	"sqlserver": {
@@ -161,54 +180,41 @@ var databaseConfigs = map[string]struct {
 	},
 }
 
-func detectDatabase(dbName string) *DatabaseInfo {
-	config, exists := databaseConfigs[dbName]
-	if !exists {
+// knownDatabaseNames returns every configured database name, sorted, so
+// that output order does not depend on map iteration.
+func knownDatabaseNames() []string {
+	names := make([]string, 0, len(databaseConfigs))
+	for name := range databaseConfigs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// detectDatabase reports on one database system, or nil when its client
+// is not installed (or the name is not a known database).
+func detectDatabase(ctx context.Context, dbName string) *DatabaseInfo {
+	config, known := databaseConfigs[dbName]
+	if !known {
 		return nil
+	}
+
+	clientPath, err := exec.LookPath(config.clientBinary)
+	if err != nil {
+		return nil // Client not installed
 	}
 
 	info := &DatabaseInfo{
 		Name:          dbName,
-		ClientBinary:  config.clientBinary,
+		ClientBinary:  clientPath,
+		ClientVersion: binaryVersion(ctx, config.clientBinary, config.versionArgs),
 		ServerBinary:  config.serverBinary,
-		EnvVars:       make(map[string]string),
+		EnvVars:       envVarsWithPrefixes(os.Environ(), config.envVarPrefixes),
 		OtherBinaries: []string{},
 	}
 
-	// Check client binary
-	if clientPath, err := exec.LookPath(config.clientBinary); err == nil {
-		info.ClientBinary = clientPath
-		// Get version
-		if len(config.versionArgs) > 0 {
-			cmd := exec.Command(config.clientBinary, config.versionArgs...)
-			if output, err := cmd.CombinedOutput(); err == nil {
-				info.ClientVersion = strings.TrimSpace(string(output))
-			}
-		}
-	} else {
-		return nil // Client not installed
-	}
-
-	// Check server binary
 	if config.serverBinary != "" {
-		if serverPath, err := exec.LookPath(config.serverBinary); err == nil {
-			info.ServerBinary = serverPath
-			// Get server version (often same as client)
-			if len(config.versionArgs) > 0 {
-				cmd := exec.Command(config.serverBinary, config.versionArgs...)
-				if output, err := cmd.CombinedOutput(); err == nil {
-					info.ServerVersion = strings.TrimSpace(string(output))
-				}
-			}
-		}
-
-		// Check if server is running
-		if len(config.serverCheck) > 0 {
-			cmd := exec.Command(config.serverCheck[0], config.serverCheck[1:]...)
-			if err := cmd.Run(); err == nil {
-				info.IsRunning = true
-			}
-		}
+		detectDatabaseServer(ctx, config, info)
 	}
 
 	// Find database files (only for file-based databases)
@@ -216,22 +222,47 @@ func detectDatabase(dbName string) *DatabaseInfo {
 		info.DatabaseFiles = findDatabaseFiles(config.fileExtensions)
 	}
 
-	// Collect environment variables
-	for _, envVar := range os.Environ() {
-		parts := strings.SplitN(envVar, "=", 2)
-		if len(parts) == 2 {
-			key := parts[0]
-			value := parts[1]
-			for _, prefix := range config.envVarPrefixes {
-				if strings.HasPrefix(key, prefix) {
-					info.EnvVars[key] = value
-					break
-				}
-			}
-		}
+	return info
+}
+
+// detectDatabaseServer fills in the server binary's location and version
+// and whether a server process is running.
+func detectDatabaseServer(ctx context.Context, config databaseConfig, info *DatabaseInfo) {
+	if serverPath, err := exec.LookPath(config.serverBinary); err == nil {
+		info.ServerBinary = serverPath
+		// Often the same as the client's.
+		info.ServerVersion = binaryVersion(ctx, config.serverBinary, config.versionArgs)
 	}
 
-	return info
+	if len(config.serverCheck) > 0 {
+		info.IsRunning = proc.Run(ctx, config.serverCheck[0], config.serverCheck[1:]...) == nil
+	}
+}
+
+// binaryVersion runs binary with versionArgs and returns what it printed,
+// or "" when there are no arguments to ask with or the command fails.
+func binaryVersion(ctx context.Context, binary string, versionArgs []string) string {
+	if len(versionArgs) == 0 {
+		return ""
+	}
+	output, err := proc.CombinedOutput(ctx, binary, versionArgs...)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(output))
+}
+
+// envVarsWithPrefixes picks the "KEY=value" entries of environ whose key
+// starts with one of prefixes.
+func envVarsWithPrefixes(environ, prefixes []string) map[string]string {
+	matched := make(map[string]string)
+	for _, entry := range environ {
+		key, value, found := strings.Cut(entry, "=")
+		if found && hasAnyPrefix(key, prefixes) {
+			matched[key] = value
+		}
+	}
+	return matched
 }
 
 // databaseFileScanBudget caps how long status spends looking for database
@@ -266,7 +297,12 @@ var scanDatabaseFiles = sync.OnceValue(func() map[string][]string {
 func findDatabaseFiles(extensions []string) []string {
 	byExtension := scanDatabaseFiles()
 
-	var files []string
+	total := 0
+	for _, ext := range extensions {
+		total += len(byExtension[strings.ToLower(ext)])
+	}
+
+	files := make([]string, 0, total)
 	for _, ext := range extensions {
 		files = append(files, byExtension[strings.ToLower(ext)]...)
 	}
@@ -274,69 +310,76 @@ func findDatabaseFiles(extensions []string) []string {
 	return files
 }
 
-func showDatabaseInfo(dbName string, detailed bool) {
-	info := detectDatabase(dbName)
+func showDatabaseInfo(ctx context.Context, dbName string, detailed bool) {
+	info := detectDatabase(ctx, dbName)
 	if info == nil {
 		fmt.Printf("Database '%s' not detected on this system\n", dbName)
 		os.Exit(1)
 	}
 
-	printDatabaseInfo(info, detailed)
+	fmt.Print(formatDatabaseInfo(info, detailed, userHomeDir()))
 }
 
-func showAllDatabases(detailed bool) {
-	var detectedDatabases []string
-	var allInfo []*DatabaseInfo
-
-	// Detect all databases
-	for dbName := range databaseConfigs {
-		if info := detectDatabase(dbName); info != nil {
-			detectedDatabases = append(detectedDatabases, dbName)
-			allInfo = append(allInfo, info)
-		}
+// userHomeDir returns the home directory, or "" when it cannot be found.
+func userHomeDir() string {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return ""
 	}
-
-	if len(detectedDatabases) == 0 {
-		fmt.Println("No databases detected")
-		return
-	}
-
-	// Print summary or detailed info
-	if detailed {
-		for i, info := range allInfo {
-			if i > 0 {
-				fmt.Println()
-			}
-			printDatabaseInfo(info, true)
-		}
-		// Print summary at the end
-		fmt.Printf("\nDatabases detected: %s\n", strings.Join(detectedDatabases, ", "))
-	} else {
-		for _, info := range allInfo {
-			printDatabaseSummary(info)
-		}
-	}
+	return homeDir
 }
 
-func printDatabaseSummary(info *DatabaseInfo) {
-	status := "installed"
+// detectAllDatabases reports on every known database whose client is
+// installed, in name order.
+func detectAllDatabases(ctx context.Context) []*DatabaseInfo {
+	var detected []*DatabaseInfo
+	for _, dbName := range knownDatabaseNames() {
+		if info := detectDatabase(ctx, dbName); info != nil {
+			detected = append(detected, info)
+		}
+	}
+	return detected
+}
+
+func databaseNames(databases []*DatabaseInfo) []string {
+	names := make([]string, 0, len(databases))
+	for _, info := range databases {
+		names = append(names, info.Name)
+	}
+	return names
+}
+
+// formatAllDatabases renders `status db`: one summary line per database,
+// or with detailed set, a full block each followed by a roll-up line.
+func formatAllDatabases(databases []*DatabaseInfo, detailed bool) string {
+	if len(databases) == 0 {
+		return "No databases detected\n"
+	}
+
+	var b strings.Builder
+	if !detailed {
+		for _, info := range databases {
+			b.WriteString(formatDatabaseSummary(info))
+		}
+		return b.String()
+	}
+
+	homeDir := userHomeDir()
+	for i, info := range databases {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(formatDatabaseInfo(info, true, homeDir))
+	}
+	fmt.Fprintf(&b, "\nDatabases detected: %s\n", strings.Join(databaseNames(databases), ", "))
+	return b.String()
+}
+
+// formatDatabaseSummary renders the one-line summary of a database.
+func formatDatabaseSummary(info *DatabaseInfo) string {
+	status := dbStatusInstalled
 	if info.IsRunning {
-		status = "running"
-	}
-
-	version := info.ClientVersion
-	if version == "" {
-		version = "unknown"
-	} else {
-		// Shorten version for summary
-		lines := strings.Split(version, "\n")
-		if len(lines) > 0 {
-			version = strings.TrimSpace(lines[0])
-			// Truncate if too long
-			if len(version) > 60 {
-				version = version[:57] + "..."
-			}
-		}
+		status = dbStatusRunning
 	}
 
 	fileCount := ""
@@ -344,142 +387,181 @@ func printDatabaseSummary(info *DatabaseInfo) {
 		fileCount = fmt.Sprintf(", %d .db files", len(info.DatabaseFiles))
 	}
 
-	fmt.Printf("%-12s %-10s %s%s\n", info.Name+":", status, version, fileCount)
+	return fmt.Sprintf("%-12s %-10s %s%s\n", info.Name+":", status, summaryVersion(info.ClientVersion), fileCount)
 }
 
-func printDatabaseInfo(info *DatabaseInfo, detailed bool) {
+// summaryVersion shortens version output to its first line, truncated to
+// fit the summary column.
+func summaryVersion(version string) string {
+	if version == "" {
+		return "unknown"
+	}
+	firstLine, _, _ := strings.Cut(version, "\n")
+	firstLine = strings.TrimSpace(firstLine)
+	if len(firstLine) > dbSummaryVersionWidth {
+		return firstLine[:dbSummaryVersionWidth-3] + "..."
+	}
+	return firstLine
+}
+
+// formatDatabaseInfo renders the full block for one database. homeDir, when
+// not empty, is abbreviated to "~" in file paths.
+func formatDatabaseInfo(info *DatabaseInfo, detailed bool, homeDir string) string {
+	var b strings.Builder
+
 	// Capitalize first letter (simple replacement for deprecated strings.Title)
 	displayName := strings.ToUpper(info.Name[:1]) + info.Name[1:]
-	fmt.Printf("%s:\n", displayName)
-	fmt.Println("----------------------------------------")
+	fmt.Fprintf(&b, "%s:\n", displayName)
+	b.WriteString("----------------------------------------\n")
 
-	// Client information
-	fmt.Printf("  Client Binary:  %s\n", info.ClientBinary)
+	fmt.Fprintf(&b, "  Client Binary:  %s\n", info.ClientBinary)
 	if info.ClientVersion != "" {
-		fmt.Printf("  Client Version: %s\n", info.ClientVersion)
+		fmt.Fprintf(&b, "  Client Version: %s\n", info.ClientVersion)
 	}
 
-	// Server information
-	if info.ServerBinary != "" {
-		fmt.Printf("  Server Binary:  %s\n", info.ServerBinary)
-		if info.ServerVersion != "" && info.ServerVersion != info.ClientVersion {
-			fmt.Printf("  Server Version: %s\n", info.ServerVersion)
-		}
-		if info.IsRunning {
-			fmt.Printf("  Status:         RUNNING\n")
-		} else {
-			fmt.Printf("  Status:         not running\n")
-		}
+	writeDatabaseServer(&b, info)
+
+	switch {
+	case detailed:
+		writeDatabaseFiles(&b, info.DatabaseFiles, homeDir)
+		writeDatabaseEnvVars(&b, info.EnvVars)
+	case len(info.DatabaseFiles) > 0:
+		fmt.Fprintf(&b, "  Database Files: %d found in ~/src\n", len(info.DatabaseFiles))
 	}
+	return b.String()
+}
 
-	if detailed {
-		// Database files
-		if len(info.DatabaseFiles) > 0 {
-			fmt.Printf("  Database Files: (%d found in ~/src)\n", len(info.DatabaseFiles))
-			for _, file := range info.DatabaseFiles {
-				// Convert to relative path from home
-				if homeDir, err := os.UserHomeDir(); err == nil {
-					relPath := strings.Replace(file, homeDir, "~", 1)
-					fmt.Printf("    - %s\n", relPath)
-				} else {
-					fmt.Printf("    - %s\n", file)
-				}
-			}
-		}
+func writeDatabaseServer(b *strings.Builder, info *DatabaseInfo) {
+	if info.ServerBinary == "" {
+		return
+	}
+	fmt.Fprintf(b, "  Server Binary:  %s\n", info.ServerBinary)
+	if info.ServerVersion != "" && info.ServerVersion != info.ClientVersion {
+		fmt.Fprintf(b, "  Server Version: %s\n", info.ServerVersion)
+	}
+	if info.IsRunning {
+		b.WriteString("  Status:         RUNNING\n")
+	} else {
+		b.WriteString("  Status:         not running\n")
+	}
+}
 
-		// Environment variables
-		if len(info.EnvVars) > 0 {
-			fmt.Printf("  Environment Variables:\n")
-			keys := make([]string, 0, len(info.EnvVars))
-			for key := range info.EnvVars {
-				keys = append(keys, key)
-			}
-			sort.Strings(keys)
-			for _, key := range keys {
-				fmt.Printf("    %s=%s\n", key, redact.EnvValue(key, info.EnvVars[key]))
-			}
+func writeDatabaseFiles(b *strings.Builder, files []string, homeDir string) {
+	if len(files) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "  Database Files: (%d found in ~/src)\n", len(files))
+	for _, file := range files {
+		if homeDir != "" {
+			file = strings.Replace(file, homeDir, "~", 1)
 		}
-	} else if len(info.DatabaseFiles) > 0 {
-		fmt.Printf("  Database Files: %d found in ~/src\n", len(info.DatabaseFiles))
+		fmt.Fprintf(b, "    - %s\n", file)
+	}
+}
+
+// writeDatabaseEnvVars lists the database-related environment variables in
+// key order, with credential-shaped values masked.
+func writeDatabaseEnvVars(b *strings.Builder, envVars map[string]string) {
+	if len(envVars) == 0 {
+		return
+	}
+	b.WriteString("  Environment Variables:\n")
+	keys := make([]string, 0, len(envVars))
+	for key := range envVars {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		fmt.Fprintf(b, "    %s=%s\n", key, redact.EnvValue(key, envVars[key]))
 	}
 }
 
 // PrintDatabaseSummaryForStatus prints a one-line summary for the main status command
 func PrintDatabaseSummaryForStatus() {
-	var detected []string
+	fmt.Print(formatDatabaseStatusLine(detectAllDatabases(context.Background()), formatVersionWithUpdate))
+}
 
-	for dbName := range databaseConfigs {
-		if info := detectDatabase(dbName); info != nil {
-			// Extract version number
-			version := extractDatabaseVersion(dbName, info.ClientVersion)
+// formatDatabaseStatusLine renders the "Databases:" line of `allbctl
+// status`, or "" when no database was detected. describeVersion decorates
+// a database's version number (e.g. with an available-update marker).
+func formatDatabaseStatusLine(databases []*DatabaseInfo, describeVersion func(name, version string) string) string {
+	if len(databases) == 0 {
+		return ""
+	}
 
-			var dbStr string
-			if version != "" {
-				versionStr := formatVersionWithUpdate(dbName, version)
-				dbStr = fmt.Sprintf("%s (%s)", dbName, versionStr)
-			} else {
-				dbStr = dbName
-			}
-
-			if info.IsRunning {
-				dbStr += " [running]"
-			}
-
-			detected = append(detected, dbStr)
+	entries := make([]string, 0, len(databases))
+	for _, info := range databases {
+		entry := info.Name
+		if version := extractDatabaseVersion(info.Name, info.ClientVersion); version != "" {
+			entry = fmt.Sprintf("%s (%s)", info.Name, describeVersion(info.Name, version))
 		}
+		if info.IsRunning {
+			entry += " [running]"
+		}
+		entries = append(entries, entry)
 	}
+	return fmt.Sprintf("Databases: %s\n", strings.Join(entries, ", "))
+}
 
-	if len(detected) > 0 {
-		fmt.Printf("Databases: %s\n", strings.Join(detected, ", "))
-	}
+// databaseVersionExtractors pull the bare version number out of each
+// client's version output.
+var databaseVersionExtractors = map[string]func(output string) string{
+	"sqlite3":  firstField,           // "3.45.1 2024-01-30 16:01:20 ..." -> "3.45.1"
+	"mysql":    mysqlClientVersion,   // "mysql  Ver 8.0.39 for Linux..." -> "8.0.39"
+	"mariadb":  mysqlClientVersion,   // same banner format as mysql
+	dbPostgres: psqlVersion,          // "psql (PostgreSQL) 16.6" -> "16.6"
+	"mongodb":  firstVersionLikeWord, // "2.3.7" or similar
+	"redis":    secondField,          // "redis-cli 7.0.15" -> "7.0.15"
 }
 
 // extractDatabaseVersion extracts version number from database version output
 func extractDatabaseVersion(dbName, versionOutput string) string {
-	output := strings.TrimSpace(versionOutput)
+	extract, known := databaseVersionExtractors[dbName]
+	if !known {
+		return ""
+	}
+	return extract(strings.TrimSpace(versionOutput))
+}
 
-	switch dbName {
-	case "sqlite3":
-		// "3.45.1 2024-01-30 16:01:20 ..." -> "3.45.1"
-		parts := strings.Fields(output)
-		if len(parts) > 0 {
-			return parts[0]
-		}
-	case "mysql", "mariadb":
-		// "mysql  Ver 8.0.39 for Linux..." -> "8.0.39"
-		if strings.Contains(output, "Ver ") {
-			parts := strings.Split(output, "Ver ")
-			if len(parts) >= 2 {
-				versionPart := strings.Fields(parts[1])
-				if len(versionPart) > 0 {
-					return versionPart[0]
-				}
-			}
-		}
-	case "postgres":
-		// "psql (PostgreSQL) 16.6" -> "16.6"
-		if strings.Contains(output, "(PostgreSQL)") {
-			parts := strings.Split(output, "(PostgreSQL)")
-			if len(parts) >= 2 {
-				version := strings.TrimSpace(parts[1])
-				return strings.Trim(version, "()")
-			}
-		}
-	case "mongodb":
-		// "2.3.7" or similar
-		parts := strings.Fields(output)
-		for _, part := range parts {
-			if strings.Contains(part, ".") && (part[0] >= '0' && part[0] <= '9') {
-				return part
-			}
-		}
-	case "redis":
-		// "redis-cli 7.0.15" -> "7.0.15"
-		parts := strings.Fields(output)
-		if len(parts) >= 2 {
-			return parts[1]
+func firstField(output string) string {
+	if fields := strings.Fields(output); len(fields) > 0 {
+		return fields[0]
+	}
+	return ""
+}
+
+func secondField(output string) string {
+	if fields := strings.Fields(output); len(fields) >= 2 {
+		return fields[1]
+	}
+	return ""
+}
+
+// mysqlClientVersion returns the word after "Ver " in a mysql/mariadb banner.
+func mysqlClientVersion(output string) string {
+	_, afterVer, found := strings.Cut(output, "Ver ")
+	if !found {
+		return ""
+	}
+	return firstField(afterVer)
+}
+
+// psqlVersion returns what follows "(PostgreSQL)" in psql's banner.
+func psqlVersion(output string) string {
+	parts := strings.Split(output, "(PostgreSQL)")
+	if len(parts) < 2 {
+		return ""
+	}
+	return strings.Trim(strings.TrimSpace(parts[1]), "()")
+}
+
+// firstVersionLikeWord returns the first word that starts with a digit and
+// contains a dot.
+func firstVersionLikeWord(output string) string {
+	for word := range strings.FieldsSeq(output) {
+		if strings.Contains(word, ".") && word[0] >= '0' && word[0] <= '9' {
+			return word
 		}
 	}
-
 	return ""
 }

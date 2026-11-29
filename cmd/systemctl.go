@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"runtime"
 	"strings"
 
@@ -12,14 +11,22 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
+// systemd unit states `status systemctl` counts.
+const (
+	unitStateRunning = "running"
+	unitStateFailed  = "failed"
+)
+
+// SystemctlCmd prints running and failed systemd service counts.
 var SystemctlCmd = &cobra.Command{
 	Use:   "systemctl",
 	Short: "Display systemd service status",
 	Long:  `Display count of running system and user services, and any failed services.`,
-	Run: func(cmd *cobra.Command, args []string) {
+	Run: func(cmd *cobra.Command, _ []string) {
 		ctx := cmd.Context()
 		if ctx == nil {
 			ctx = context.Background()
@@ -30,6 +37,8 @@ var SystemctlCmd = &cobra.Command{
 	},
 }
 
+// SystemctlInfo holds service counts for the system manager and for the
+// current user's manager.
 type SystemctlInfo struct {
 	SystemRunning int
 	SystemFailed  int
@@ -37,40 +46,23 @@ type SystemctlInfo struct {
 	UserFailed    int
 }
 
+// PrintSystemctlInfo prints the systemd service counts, or a one-line
+// explanation when systemd is not available on this host.
 func PrintSystemctlInfo(ctx context.Context) {
-	if runtime.GOOS != "linux" {
+	if runtime.GOOS != goosLinux {
 		fmt.Println("Systemctl is only available on Linux systems")
 		telemetry.Logger.InfoContext(ctx, "status.systemctl", "available", false, "reason", "non-linux")
 		return
 	}
 
-	if !exists("systemctl") {
+	if !proc.Exists("systemctl") {
 		fmt.Println("Systemctl not found on this system")
 		telemetry.Logger.InfoContext(ctx, "status.systemctl", "available", false, "reason", "not-installed")
 		return
 	}
 
-	fmt.Println("Systemd Services:")
-	fmt.Println()
-
-	info := gatherSystemctlInfo()
-
-	// System services
-	fmt.Printf("  System Services:\n")
-	if info.SystemFailed > 0 {
-		fmt.Printf("    Running: %d (%d failed)\n", info.SystemRunning, info.SystemFailed)
-	} else {
-		fmt.Printf("    Running: %d\n", info.SystemRunning)
-	}
-	fmt.Println()
-
-	// User services
-	fmt.Printf("  User Services:\n")
-	if info.UserFailed > 0 {
-		fmt.Printf("    Running: %d (%d failed)\n", info.UserRunning, info.UserFailed)
-	} else {
-		fmt.Printf("    Running: %d\n", info.UserRunning)
-	}
+	info := gatherSystemctlInfo(ctx)
+	fmt.Print(formatSystemctlInfo(info))
 
 	telemetry.Logger.InfoContext(ctx, "status.systemctl",
 		"available", true,
@@ -88,56 +80,58 @@ func PrintSystemctlInfo(ctx context.Context) {
 	)
 }
 
-func gatherSystemctlInfo() *SystemctlInfo {
-	info := &SystemctlInfo{}
+// formatSystemctlInfo renders the `status systemctl` output.
+func formatSystemctlInfo(info *SystemctlInfo) string {
+	var b strings.Builder
+	b.WriteString("Systemd Services:\n\n")
+	b.WriteString("  System Services:\n")
+	b.WriteString(formatServiceCounts(info.SystemRunning, info.SystemFailed))
+	b.WriteString("\n")
+	b.WriteString("  User Services:\n")
+	b.WriteString(formatServiceCounts(info.UserRunning, info.UserFailed))
+	return b.String()
+}
 
-	// Count system running services
-	cmd := exec.Command("systemctl", "list-units", "--type=service", "--state=running", "--no-pager", "--no-legend")
-	out, err := cmd.Output()
-	if err == nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		if len(lines) == 1 && lines[0] == "" {
-			info.SystemRunning = 0
-		} else {
-			info.SystemRunning = len(lines)
-		}
+func formatServiceCounts(running, failed int) string {
+	if failed > 0 {
+		return fmt.Sprintf("    Running: %d (%d failed)\n", running, failed)
 	}
+	return fmt.Sprintf("    Running: %d\n", running)
+}
 
-	// Count system failed services
-	cmd = exec.Command("systemctl", "list-units", "--type=service", "--state=failed", "--no-pager", "--no-legend")
-	out, err = cmd.Output()
-	if err == nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		if len(lines) == 1 && lines[0] == "" {
-			info.SystemFailed = 0
-		} else {
-			info.SystemFailed = len(lines)
-		}
+// gatherSystemctlInfo counts running and failed services for the system
+// and user managers. A query that fails counts as zero.
+func gatherSystemctlInfo(ctx context.Context) *SystemctlInfo {
+	return &SystemctlInfo{
+		SystemRunning: countServiceUnits(ctx, false, unitStateRunning),
+		SystemFailed:  countServiceUnits(ctx, false, unitStateFailed),
+		UserRunning:   countServiceUnits(ctx, true, unitStateRunning),
+		UserFailed:    countServiceUnits(ctx, true, unitStateFailed),
 	}
+}
 
-	// Count user running services
-	cmd = exec.Command("systemctl", "--user", "list-units", "--type=service", "--state=running", "--no-pager", "--no-legend")
-	out, err = cmd.Output()
-	if err == nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		if len(lines) == 1 && lines[0] == "" {
-			info.UserRunning = 0
-		} else {
-			info.UserRunning = len(lines)
-		}
+// countServiceUnits counts the service units in the given state, for the
+// user manager when user is set and the system manager otherwise.
+func countServiceUnits(ctx context.Context, user bool, state string) int {
+	out, err := proc.OutputString(ctx, "systemctl", listUnitsArgs(user, state)...)
+	if err != nil {
+		return 0
 	}
+	return countUnitLines(out)
+}
 
-	// Count user failed services
-	cmd = exec.Command("systemctl", "--user", "list-units", "--type=service", "--state=failed", "--no-pager", "--no-legend")
-	out, err = cmd.Output()
-	if err == nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		if len(lines) == 1 && lines[0] == "" {
-			info.UserFailed = 0
-		} else {
-			info.UserFailed = len(lines)
-		}
+// listUnitsArgs builds the systemctl arguments that list service units in
+// one state with no header, footer or pager.
+func listUnitsArgs(user bool, state string) []string {
+	var args []string
+	if user {
+		args = append(args, "--user")
 	}
+	return append(args, "list-units", "--type=service", "--state="+state, "--no-pager", "--no-legend")
+}
 
-	return info
+// countUnitLines counts the units in `systemctl list-units --no-legend`
+// output, which prints one unit per line.
+func countUnitLines(output string) int {
+	return len(outputLines(output))
 }

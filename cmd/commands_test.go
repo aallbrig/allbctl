@@ -1,10 +1,10 @@
 package cmd
 
 import (
-	"context"
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,15 +16,26 @@ func captureOutput(fn func()) string {
 	if err != nil {
 		panic("captureOutput: failed to create pipe: " + err.Error())
 	}
+
+	// Drain concurrently so fn cannot block on a full pipe buffer.
+	captured := make(chan string, 1)
+	go func() {
+		var sb strings.Builder
+		if _, err := io.Copy(&sb, r); err != nil {
+			panic("captureOutput: failed to read pipe: " + err.Error())
+		}
+		captured <- sb.String()
+	}()
+
 	os.Stdout = w
-	fn()
-	w.Close()
-	os.Stdout = old
-	var sb strings.Builder
-	if _, err := io.Copy(&sb, r); err != nil {
-		panic(err)
+	func() {
+		defer func() { os.Stdout = old }()
+		fn()
+	}()
+	if err := w.Close(); err != nil {
+		panic("captureOutput: failed to close pipe: " + err.Error())
 	}
-	return sb.String()
+	return <-captured
 }
 
 // ---------------------------------------------------------------------------
@@ -65,7 +76,7 @@ func TestAllStatusSubcommandsRegistered(t *testing.T) {
 
 // TestPrintContainersInfo verifies the function produces output without panicking.
 func TestPrintContainersInfo(t *testing.T) {
-	output := captureOutput(func() { PrintContainersInfo(context.Background()) })
+	output := captureOutput(func() { PrintContainersInfo(t.Context()) })
 	if !strings.Contains(output, "Containers") {
 		t.Errorf("PrintContainersInfo() output missing 'Containers'\noutput:\n%s", output)
 	}
@@ -117,7 +128,7 @@ func TestDbCmdRegistered(t *testing.T) {
 
 // TestPrintPortsInfo verifies the function produces output without panicking.
 func TestPrintPortsInfo(t *testing.T) {
-	output := captureOutput(func() { PrintPortsInfo(context.Background()) })
+	output := captureOutput(func() { PrintPortsInfo(t.Context()) })
 	if !strings.Contains(output, "Ports") {
 		t.Errorf("PrintPortsInfo() output missing 'Ports'\noutput:\n%s", output)
 	}
@@ -144,7 +155,7 @@ func TestGatherPortsInfo(t *testing.T) {
 
 // TestPrintSystemctlInfo verifies the function handles non-Linux gracefully.
 func TestPrintSystemctlInfo(t *testing.T) {
-	output := captureOutput(func() { PrintSystemctlInfo(context.Background()) })
+	output := captureOutput(func() { PrintSystemctlInfo(t.Context()) })
 	if runtime.GOOS != "linux" {
 		if !strings.Contains(output, "only available on Linux") {
 			t.Errorf("PrintSystemctlInfo() on non-Linux should say 'only available on Linux'\noutput:\n%s", output)
@@ -160,7 +171,7 @@ func TestPrintSystemctlInfo(t *testing.T) {
 
 // TestGatherSystemctlInfo verifies gatherSystemctlInfo never returns nil.
 func TestGatherSystemctlInfo(t *testing.T) {
-	info := gatherSystemctlInfo()
+	info := gatherSystemctlInfo(t.Context())
 	if info == nil {
 		t.Fatal("gatherSystemctlInfo() returned nil")
 	}
@@ -177,7 +188,7 @@ func TestGatherSystemctlInfo(t *testing.T) {
 
 // TestPrintGitConfigInfo verifies the function produces output without panicking.
 func TestPrintGitConfigInfo(t *testing.T) {
-	output := captureOutput(func() { PrintGitConfigInfo(context.Background()) })
+	output := captureOutput(func() { PrintGitConfigInfo(t.Context()) })
 	// Either shows git config or "Git is not installed" — must produce something.
 	if output == "" {
 		t.Error("PrintGitConfigInfo() produced no output")
@@ -187,7 +198,7 @@ func TestPrintGitConfigInfo(t *testing.T) {
 
 // TestGatherGitConfigInfo verifies gatherGitConfigInfo never returns nil.
 func TestGatherGitConfigInfo(t *testing.T) {
-	info := gatherGitConfigInfo()
+	info := gatherGitConfigInfo(t.Context())
 	if info == nil {
 		t.Fatal("gatherGitConfigInfo() returned nil")
 	}
@@ -202,7 +213,7 @@ func TestGatherGitConfigInfo(t *testing.T) {
 
 // TestPrintSecurityInfo verifies the function produces output without panicking.
 func TestPrintSecurityInfo(t *testing.T) {
-	output := captureOutput(func() { PrintSecurityInfo(context.Background()) })
+	output := captureOutput(func() { PrintSecurityInfo(t.Context()) })
 	if !strings.Contains(output, "SSH Keys") {
 		t.Errorf("PrintSecurityInfo() output missing 'SSH Keys'\noutput:\n%s", output)
 	}
@@ -210,7 +221,7 @@ func TestPrintSecurityInfo(t *testing.T) {
 
 // TestGatherSecurityInfo verifies gatherSecurityInfo returns an initialized struct.
 func TestGatherSecurityInfo(t *testing.T) {
-	info := gatherSecurityInfo()
+	info := gatherSecurityInfo(t.Context())
 	if info == nil {
 		t.Fatal("gatherSecurityInfo() returned nil")
 	}
@@ -223,4 +234,24 @@ func TestGatherSecurityInfo(t *testing.T) {
 	}
 	t.Logf("gatherSecurityInfo(): sshKeys=%d gpgKeys=%d keyring=%q",
 		len(info.SSHKeys), len(info.GPGKeys), info.KeyringInfo)
+}
+
+// ---------------------------------------------------------------------------
+// shared assertions
+// ---------------------------------------------------------------------------
+
+// assertStrings fails the test when got and want differ in length or content.
+func assertStrings(t *testing.T, got, want []string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// assertText fails the test when two rendered blocks of output differ.
+func assertText(t *testing.T, got, want string) {
+	t.Helper()
+	if got != want {
+		t.Errorf("output mismatch\n--- got ---\n%s\n--- want ---\n%s", got, want)
+	}
 }
