@@ -52,14 +52,20 @@ On macOS and Windows there is no kernel keyring, so that block is left out.
 - Lists SSH keys currently loaded in `ssh-agent`
 - Shows key size (bits), a shortened fingerprint, the comment and the algorithm;
   the full fingerprint is never printed
-- Detected via `ssh-add -l`
+- Detected via `ssh-add -l`, which is only run when `SSH_AUTH_SOCK` names an
+  existing socket (on Windows the agent's named pipe is always tried)
 
 ### GPG Keys
 - Lists the public keys in the user's GnuPG keyring, as `algorithm/key ID - user ID`
-- Detected via `gpg --list-keys --keyid-format SHORT`
-- `gpg` is only asked when a GnuPG home directory already exists: running it
-  for the first time would create one and start a background daemon, which a
-  read-only status command must not do
+- Detected via `gpg --batch --no-tty --no-autostart --no-auto-check-trustdb
+  --list-keys --keyid-format SHORT`: gpg can neither prompt nor start
+  `gpg-agent`, `keyboxd` or `dirmngr`
+- `gpg` is only asked when the GnuPG home directory already holds a public
+  keyring (`pubring.kbx`, `pubring.gpg` or `public-keys.d`): without one
+  there are no keys, and gpg would create files, which a read-only status
+  command must not do
+- When the keyring is kept by `keyboxd` (`use-keyboxd`) and that daemon is
+  not running, the keys cannot be listed and the block shows the "none" line
 
 ### Kernel Keyring
 - Count of keys in the user's kernel keyring
@@ -71,6 +77,11 @@ On macOS and Windows there is no kernel keyring, so that block is left out.
 - SSH keys are only shown if `ssh-agent` is running and has keys loaded
 - A tool that is not installed, or that fails, contributes nothing: its block
   shows the "none" line
+- The tools are asked at the same time and each gets 2 seconds. One that does
+  not answer is stopped and its block says so instead of "none", for example
+  `gpg: timed out after 2s`. A common cause is a stale lock file left in the
+  GnuPG home by a process that no longer exists
+  (`~/.gnupg/public-keys.d/pubring.db.lock`)
 - Only public key material is ever read; no private key is opened
 
 ## Integration
