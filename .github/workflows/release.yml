@@ -5,21 +5,23 @@ on:
     tags:
       - 'v*'
 
-permissions:
-  contents: write
-  packages: write
+# Least privilege: nothing is granted by default; each job asks for exactly
+# what it needs.
+permissions: {}
 
 jobs:
   build:
     name: Build and Package Binaries
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.x'
           cache: true
@@ -46,7 +48,7 @@ jobs:
             allbctl-windows-arm64.zip \
             > SHA256SUMS
       - name: Upload artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binaries
           path: |
@@ -60,14 +62,17 @@ jobs:
 
   docker:
     name: Push Docker Image to GHCR
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Log in to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -76,7 +81,7 @@ jobs:
         id: version
         run: echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
       - name: Build and push Docker image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true
@@ -90,21 +95,48 @@ jobs:
   release:
     name: Create GitHub Release
     needs: build
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binaries
           path: artifacts
       - name: Create Release and Upload Assets
-        uses: ncipollo/release-action@v1
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
         with:
           artifacts: "artifacts/*"
           token: ${{ secrets.GITHUB_TOKEN }}
           generateReleaseNotes: true
           draft: false
           prerelease: false
+
+  # Signed build provenance for the release archives (verify with
+  # `gh attestation verify <archive> --repo aallbrig/allbctl`). Kept out of the
+  # release job's dependency chain so an attestation outage cannot block a
+  # release.
+  attest:
+    name: Attest Build Provenance
+    needs: build
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-binaries
+          path: artifacts
+      - name: Attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            artifacts/*.tar.gz
+            artifacts/*.zip
 
   # Publishing to the package managers needs long-lived tokens that expire
   # independently of this repo. Check them up front so an expired token shows
@@ -154,12 +186,14 @@ jobs:
     name: Publish Chocolatey Package
     needs: [release, credentials]
     if: needs.credentials.outputs.chocolatey == 'true'
+    permissions:
+      contents: read
     runs-on: windows-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Download release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binaries
           path: artifacts
@@ -188,19 +222,21 @@ jobs:
     name: Publish APT Package
     needs: [release, credentials]
     if: needs.credentials.outputs.apt == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout allbctl (for scripts)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: allbctl
       - name: Download release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binaries
           path: artifacts
       - name: Checkout apt-repo
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: aallbrig/apt-repo
           token: ${{ secrets.APT_REPO_TOKEN }}
@@ -245,19 +281,21 @@ jobs:
     name: Update Homebrew Formula
     needs: [release, credentials]
     if: needs.credentials.outputs.homebrew == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout allbctl (for updater script)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: allbctl
       - name: Download release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binaries
           path: artifacts
       - name: Checkout homebrew-tap
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: aallbrig/homebrew-tap
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
