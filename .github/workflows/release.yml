@@ -190,11 +190,20 @@ jobs:
 
           # Chocolatey has no token-introspection endpoint; presence is all
           # that can be checked before the push itself.
-          if [ -n "$CHOCOLATEY_API_KEY" ]; then
-            echo "chocolatey=true" >> "$GITHUB_OUTPUT"
-          else
+          # The community repository also rejects a new version (403) while
+          # an earlier one is still waiting for human moderation, which can
+          # take days. That is not a failure of this release: skip, and the
+          # next release after approval publishes the then-current version.
+          # If the page cannot be read, fall through and attempt the push.
+          if [ -z "$CHOCOLATEY_API_KEY" ]; then
             echo "chocolatey=false" >> "$GITHUB_OUTPUT"
             echo "::warning title=chocolatey publish skipped::CHOCOLATEY_API_KEY is not set."
+          elif curl -fsSL --max-time 30 https://community.chocolatey.org/packages/allbctl |
+            grep -qi 'awaiting moderation'; then
+            echo "chocolatey=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=chocolatey publish skipped::An earlier allbctl version is still awaiting Chocolatey moderation; the community repository rejects new versions until it is approved."
+          else
+            echo "chocolatey=true" >> "$GITHUB_OUTPUT"
           fi
 
   publish-chocolatey:
