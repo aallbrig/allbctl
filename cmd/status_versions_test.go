@@ -24,7 +24,10 @@ func runVersionCases(t *testing.T, extract func(tool, output string) string, cas
 func Test_ExtractPackageManagerVersion(t *testing.T) {
 	runVersionCases(t, extractPackageManagerVersion, []versionCase{
 		{"apt", "apt 2.8.3 (amd64)", "2.8.3"},
-		{"apt", "apt", "apt"},
+		{"apt", "apt", ""},
+		{"dnf", "dnf5 version 5.2.6.2\ndnf5 plugin API version 2.0", "5.2.6.2"},
+		{"npm", "npm warn Unknown env config\n10.8.2", "10.8.2"},
+		{"choco", "The term 'choco' is not recognized", ""},
 		{"flatpak", "Flatpak 1.14.6", "1.14.6"},
 		{"flatpak", "flatpak build 1.14.6", "1.14.6"},
 		{"snap", "snap    2.63\nsnapd   2.63\nseries  16", "2.63"},
@@ -34,7 +37,7 @@ func Test_ExtractPackageManagerVersion(t *testing.T) {
 		{"gem", "3.5.11", "3.5.11"},
 		{"cargo", "cargo 1.70.0 (7c2f85da6 2023-05-31)", "1.70.0"},
 		{"go", "go version go1.25.5 linux/amd64", "1.25.5"},
-		{"go", "go version", "go version"},
+		{"go", "go version", ""},
 		{"brew", "Homebrew 4.0.0\nHomebrew/homebrew-core (git revision abc)", "4.0.0"},
 		{"brew", "4.0.0", "4.0.0"},
 		{"dnf", "4.14.0\n  Installed: dnf-0:4.14.0", "4.14.0"},
@@ -44,7 +47,7 @@ func Test_ExtractPackageManagerVersion(t *testing.T) {
 		{"winget", "v1.7.10861", "v1.7.10861"},
 		{"vboxmanage", "7.0.14r161095", "7.0.14r161095"},
 		{"some-other-manager", "tool (1.2.3) release", "1.2.3"},
-		{"some-other-manager", "no digits here", "no digits here"},
+		{"some-other-manager", "no digits here", ""},
 		{"npm", "   ", ""},
 	})
 }
@@ -57,12 +60,14 @@ func Test_ExtractVersionManagerVersion(t *testing.T) {
 		{"rbenv", "rbenv 1.2.0", "1.2.0"},
 		{"jenv", "jenv 0.5.6", "0.5.6"},
 		{"rustup", "rustup 1.26.0 (5af9b9484 2023-04-05)\ninfo: This is the version for the rustup toolchain manager", "1.26.0"},
-		{"rustup", "unexpected", "unexpected"},
+		{"rustup", "unexpected", ""},
+		{"asdf", "asdf version 0.16.7", "0.16.7"},
 		{"asdf", "v0.14.0", "0.14.0"},
 		{"asdf", "0.14.0", "0.14.0"},
 		{"sdkman", "SDKMAN 5.18.2", "5.18.2"},
 		{"sdkman", "script: 5.18.2\nnative: 0.4.6", "5.18.2"},
-		{"sdkman", "SDKMAN!", "SDKMAN!"},
+		{"sdkman", "SDKMAN!", ""},
+		{"sdkman", "\nSDKMAN!\nscript: 5.19.0\nnative: 0.5.0 (macos aarch64)\n", "5.19.0"},
 		{"some-other-manager", "tool v3.1.4", "3.1.4"},
 		{"nvm", "", ""},
 	})
@@ -72,15 +77,19 @@ func Test_ExtractAIAgentVersion(t *testing.T) {
 	runVersionCases(t, extractAIAgentVersion, []versionCase{
 		{"copilot", "0.0.365", "0.0.365"},
 		{"copilot", "0.0.365\nCommit: abc1234", "0.0.365"},
+		{"copilot", "GitHub Copilot CLI 0.0.408.\nRun 'copilot update' to check for updates.", "0.0.408"},
+		{"copilot", "GitHub Copilot CLI", ""},
 		{"aider", "aider 0.50.0", "0.50.0"},
 		{"aider", "0.50.0", "0.50.0"},
 		{"ollama", "ollama version is 0.13.5", "0.13.5"},
 		{"ollama", "client version 0.13.5", "0.13.5"},
-		{"ollama", "Warning: could not connect", "Warning: could not connect"},
+		{"ollama", "Warning: could not connect to a running Ollama instance\nWarning: client version is 0.13.5", "0.13.5"},
+		{"ollama", "Warning: could not connect to a running Ollama instance", ""},
 		{"claude", "2.1.0 (Claude Code)", "2.1.0"},
 		{"cursor", "Cursor v1.2.3", "1.2.3"},
-		{"cody", "no version", "no version"},
-		{"unknown-agent", "tool 9.9.9", "tool 9.9.9"},
+		{"cody", "no version", ""},
+		{"cody", "error: not logged in", ""},
+		{"unknown-agent", "tool 9.9.9", "9.9.9"},
 		{"claude", "\n", ""},
 	})
 }
@@ -104,10 +113,9 @@ func Test_VersionRules(t *testing.T) {
 		{"version-like field", versionLikeField(versionTrimCharsV), "tool (v1.2.3)", "1.2.3", true},
 		{"version-like field keeps v", versionLikeField(versionTrimChars), "tool v1.2.3 4.5", "4.5", true},
 		{"version-like field, none", versionLikeField(versionTrimCharsV), "tool a.b", "", false},
+		{"version-like field ending a sentence", versionLikeField(versionTrimCharsV), "Tool CLI 0.0.408.", "0.0.408", true},
 		{"or verbatim, match", orVerbatim(versionAfterPrefix("v")), "v1.2", "1.2", true},
 		{"or verbatim, fallback", orVerbatim(versionAfterPrefix("v")), "1.2", "1.2", true},
-		{"first match", firstMatch(versionAfterPrefix("a "), versionAfterPrefix("b ")), "b 2", "2", true},
-		{"first match, none", firstMatch(versionAfterPrefix("a ")), "c 3", "", false},
 		{"go", goToolVersion, "go version go1.25.5 linux/amd64", "1.25.5", true},
 		{"go, other", goToolVersion, "gccgo 14", "", false},
 		{"pacman", pacmanVersion, "Pacman v6.0.1 - libalpm v13.0.1", "6.0.1", true},
@@ -147,16 +155,21 @@ func Test_ToolVersionFormatting(t *testing.T) {
 	}
 }
 
-func Test_FirstLineTrimmed(t *testing.T) {
-	tests := map[string]string{
-		"":                    "",
-		"  one  ":             "one",
-		"\n\n one \r\ntwo\n":  "one",
-		"single line, no eol": "single line, no eol",
+func Test_IsVersionLike(t *testing.T) {
+	tests := map[string]bool{
+		"1.2.3":             true,
+		"v1.7.10861":        true,
+		"7.0.14r161095":     true,
+		"24":                true,
+		"":                  false,
+		"apt":               false,
+		"version":           false,
+		"1.2.3 (abc)":       false,
+		"Warning: no route": false,
 	}
 	for input, want := range tests {
-		if got := firstLineTrimmed(input); got != want {
-			t.Errorf("firstLineTrimmed(%q) = %q, want %q", input, got, want)
+		if got := isVersionLike(input); got != want {
+			t.Errorf("isVersionLike(%q) = %v, want %v", input, got, want)
 		}
 	}
 }

@@ -56,7 +56,7 @@ func getDetailedCPUInfo(ctx context.Context) CPUDetails {
 	case goosDarwin:
 		applyDarwinSysctl(ctx, &details)
 	case goosWindows:
-		applyWindowsWmic(ctx, &details)
+		applyWindowsCPU(ctx, &details)
 	}
 
 	normalizeCoreCounts(&details)
@@ -94,7 +94,9 @@ func applyLscpu(details *CPUDetails, output string) {
 			continue
 		}
 
-		switch key {
+		// util-linux 2.37 and later indents the fields of a section, so the
+		// key is matched without its leading whitespace.
+		switch strings.TrimSpace(key) {
 		case "Architecture":
 			details.Architecture = strings.TrimSpace(value)
 		case "Thread(s) per core":
@@ -147,20 +149,67 @@ func applyDarwinSysctl(ctx context.Context, details *CPUDetails) {
 	}
 }
 
-// wmicValue returns the value line of `wmic <alias> get <property>` output:
-// the line right after the property-name header.
+// windowsProcessor is one Win32_Processor instance (one CPU socket) as
+// PowerShell prints it.
+type windowsProcessor struct {
+	Name                      string
+	NumberOfCores             int
+	NumberOfLogicalProcessors int
+}
+
+// applyWindowsCPU refines details on Windows: through PowerShell where
+// possible, and through wmic (removed from current Windows 11 builds) only
+// when PowerShell gave no answer.
+func applyWindowsCPU(ctx context.Context, details *CPUDetails) {
+	out, ok := cimInstancesJSON(ctx, "Win32_Processor", "Name", "NumberOfCores", "NumberOfLogicalProcessors")
+	if ok {
+		if processors, err := decodePowerShellJSON[windowsProcessor](out); err == nil && len(processors) > 0 {
+			applyWindowsProcessors(details, processors)
+			return
+		}
+	}
+	applyWindowsWmic(ctx, details)
+}
+
+// applyWindowsProcessors refines details with the processors (sockets)
+// reported by Win32_Processor. Values a processor does not report are left
+// as they were.
+func applyWindowsProcessors(details *CPUDetails, processors []windowsProcessor) {
+	physical, logical := 0, 0
+	for _, processor := range processors {
+		physical += processor.NumberOfCores
+		logical += processor.NumberOfLogicalProcessors
+	}
+	if len(processors) == 0 || physical <= 0 {
+		return
+	}
+
+	if name := strings.TrimSpace(processors[0].Name); name != "" {
+		details.ModelName = name
+	}
+	details.Sockets = len(processors)
+	details.CoresPerSocket = physical / len(processors)
+	details.PhysicalCores = physical
+	if logical >= physical {
+		details.LogicalCores = logical
+		details.ThreadsPerCore = logical / physical
+	}
+}
+
+// wmicValue returns the value of `wmic <alias> get <property>` output: the
+// first non-blank line after the property-name header.
 func wmicValue(output string) (string, bool) {
-	lines := strings.Split(output, "\n")
+	lines := nonEmptyLines(output)
 	if len(lines) < 2 {
 		return "", false
 	}
-	return strings.TrimSpace(lines[1]), true
+	return lines[1], true
 }
 
 // applyWindowsWmic refines details with `wmic cpu` properties.
 func applyWindowsWmic(ctx context.Context, details *CPUDetails) {
 	wmic := func(property string) (string, bool) {
-		out, err := proc.Output(ctx, "wmic", "cpu", "get", property)
+		out, err := proc.Output(ctx, wmicBin, "cpu", "get", property)
 		if err != nil {
 			return "", false
 		}

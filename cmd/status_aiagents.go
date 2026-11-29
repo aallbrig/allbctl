@@ -34,14 +34,16 @@ var aiAgentNames = []string{
 }
 
 // aiAgentVersionRules maps an agent to the way its version output is read.
-// Agents without an entry report their first output line unchanged.
+// Every agent falls back to the first version-like word of a line.
 var aiAgentVersionRules = map[string]versionRule{
-	// "0.0.365" - just the version number
-	agentCopilot: verbatimVersion,
+	// "0.0.365", or "GitHub Copilot CLI 0.0.408." -> "0.0.408"
+	agentCopilot: versionLikeField(versionTrimCharsV),
 	// "aider 0.50.0" -> "0.50.0"
 	agentAider: versionAfterPrefix(agentAider + " "),
-	// "ollama version is 0.13.5" -> "0.13.5"
-	agentOllama:     firstMatch(versionAfterMarker("version is "), versionLikeField(versionTrimCharsV)),
+	// "ollama version is 0.13.5" -> "0.13.5". With its daemon down ollama
+	// prints "Warning: could not connect to a running Ollama instance" and
+	// then "Warning: client version is 0.13.5".
+	agentOllama:     versionAfterMarker("version is "),
 	"cursor":        versionLikeField(versionTrimCharsV),
 	"claude":        versionLikeField(versionTrimCharsV),
 	"continue":      versionLikeField(versionTrimCharsV),
@@ -72,11 +74,7 @@ func getAIAgentVersion(ctx context.Context, agent string) string {
 
 // extractAIAgentVersion extracts clean version from AI agent output
 func extractAIAgentVersion(agent, output string) string {
-	line := firstLineTrimmed(output)
-	if line == "" {
-		return ""
-	}
-	return applyVersionRules(aiAgentVersionRules, nil, agent, line)
+	return extractToolVersion(aiAgentVersionRules, versionLikeField(versionTrimCharsV), agent, output)
 }
 
 // formatAIAgents renders the AI agents line. decorate turns an agent's

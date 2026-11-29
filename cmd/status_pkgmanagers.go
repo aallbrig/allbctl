@@ -246,11 +246,7 @@ func getPackageManagerVersion(ctx context.Context, manager string) string {
 
 // extractPackageManagerVersion extracts clean version from package manager output
 func extractPackageManagerVersion(manager, output string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(output), "\n")
-	if line == "" {
-		return ""
-	}
-	return applyVersionRules(packageManagerVersionRules, versionLikeField(versionTrimChars), manager, line)
+	return extractToolVersion(packageManagerVersionRules, versionLikeField(versionTrimChars), manager, output)
 }
 
 // getVersionManagerVersion returns the version of a language version manager
@@ -264,11 +260,7 @@ func getVersionManagerVersion(ctx context.Context, manager string) string {
 
 // extractVersionManagerVersion extracts clean version from version manager output
 func extractVersionManagerVersion(manager, output string) string {
-	line := firstLineTrimmed(output)
-	if line == "" {
-		return ""
-	}
-	return applyVersionRules(versionManagerVersionRules, versionLikeField(versionTrimCharsV), manager, line)
+	return extractToolVersion(versionManagerVersionRules, versionLikeField(versionTrimCharsV), manager, output)
 }
 
 // packageManagerGroup is one line of the "Package Managers" section.

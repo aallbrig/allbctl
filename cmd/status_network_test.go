@@ -27,7 +27,27 @@ func Test_GatewayParsers(t *testing.T) {
 			name:   "ip route with a truncated default line",
 			parse:  parseIPRouteGateway,
 			output: "default dev\n",
-			want:   "", wantOK: true,
+		},
+		{
+			// A point-to-point default route has no gateway: the word after
+			// "dev" is an interface, not an address.
+			name:  "ip route whose first default route has no gateway",
+			parse: parseIPRouteGateway,
+			output: "default dev tun0 scope link\n" +
+				"default proto dhcp via 192.0.2.1 dev eth0 metric 100\n",
+			want: "192.0.2.1", wantOK: true,
+		},
+		{
+			name:   "ip route mentioning default only in another column",
+			parse:  parseIPRouteGateway,
+			output: "192.0.2.0/24 via 192.0.2.254 dev default0\n",
+		},
+		{
+			name:  "ipconfig with an IPv6 gateway",
+			parse: parseIpconfigGateway,
+			output: "   Default Gateway . . . . . . . . . : fe80::1%12\r\n" +
+				"                                       192.0.2.1\r\n",
+			want: "fe80::1%12", wantOK: true,
 		},
 		{
 			name:  "route get default",
