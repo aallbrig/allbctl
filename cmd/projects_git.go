@@ -23,7 +23,8 @@ import (
 // repositories that was several hundred processes per `allbctl status`, all
 // started at once. Now one `git status` answers every local question, the
 // remote is remembered until the repository's configuration changes, and
-// the CI status is remembered for a few minutes.
+// the CI status is remembered for a few minutes and, when it has to be
+// asked for, asked for all repositories at once (see projects_ci_batch.go).
 const (
 	// projectWorkers bounds how many repositories git inspects at the same
 	// time.
@@ -42,6 +43,10 @@ const (
 	// remoteRepoTTL is how long a repository's remote is served from the
 	// cache while its git configuration is unchanged.
 	remoteRepoTTL = 24 * time.Hour
+
+	// ciCheckRunsPerPage is how many check runs of a commit the
+	// one-repository look-up reads: the most GitHub returns at once.
+	ciCheckRunsPerPage = 100
 
 	answerKindCIStatus   = "ci-status"
 	answerKindRemoteRepo = "remote-repo"
@@ -304,10 +309,17 @@ type ciAnswer struct {
 type ciLookup struct {
 	// query returns the check runs of ref in remoteRepo.
 	query func(ctx context.Context, remoteRepo, ref string) ([]CICheck, error)
+	// batch answers for many branches with one request; nil when every
+	// branch is to be asked about on its own.
+	batch ciBatchQuery
 	// available reports whether there is anything to ask with.
 	available func() bool
 
 	unreachable atomic.Bool
+
+	mu sync.Mutex
+	// batched holds what prefetch learned and status has not yet asked for.
+	batched map[ciBranch]ciBranchAnswer
 }
 
 // errCIUnreachable is the failure of a look-up that was not attempted.
@@ -317,6 +329,7 @@ var errCIUnreachable = errors.New("GitHub was not asked: an earlier look-up in t
 func newCILookup() *ciLookup {
 	return &ciLookup{
 		query:     queryGitHubCheckRuns,
+		batch:     queryGitHubCheckRunsBatch,
 		available: func() bool { return exists(githubCLI) },
 	}
 }
@@ -328,7 +341,8 @@ func queryGitHubCheckRuns(ctx context.Context, remoteRepo, ref string) ([]CIChec
 	defer cancel()
 
 	out, err := proc.Output(ctx, githubCLI, "api",
-		fmt.Sprintf("repos/%s/commits/%s/check-runs", remoteRepo, ref),
+		// A page holds 30 check runs unless more are asked for.
+		fmt.Sprintf("repos/%s/commits/%s/check-runs?per_page=%d", remoteRepo, ref, ciCheckRunsPerPage),
 		"--jq", `[.check_runs[] | select(.conclusion != "skipped") | {name: .name, conclusion: (.conclusion // "")}]`,
 	)
 	if err != nil {
@@ -351,12 +365,7 @@ func (l *ciLookup) status(ctx context.Context, remoteRepo, branch, head string) 
 		return "", nil
 	}
 
-	query := answerQuery{
-		Kind:    answerKindCIStatus,
-		Name:    remoteRepo + "@" + branch,
-		Version: head + "|" + selfFingerprint(),
-		TTL:     ciStatusTTL,
-	}
+	query := ciCacheQuery(ciBranch{Repo: remoteRepo, Branch: branch}, head)
 	answer, err := cachedAnswerFor(ctx, updateAnswers, query, func(ctx context.Context) (ciAnswer, error) {
 		return l.ask(ctx, remoteRepo, branch)
 	})
@@ -366,26 +375,41 @@ func (l *ciLookup) status(ctx context.Context, remoteRepo, branch, head string) 
 	return answer.Status, answer.Checks
 }
 
-// ask makes the API call, unless the network already proved unreachable.
+// ask returns what a batch already learned about the branch and otherwise
+// makes the API call, unless the network already proved unreachable.
 func (l *ciLookup) ask(ctx context.Context, remoteRepo, branch string) (ciAnswer, error) {
+	checks, err := l.checkRuns(ctx, remoteRepo, branch)
+	if err != nil {
+		return ciAnswer{}, err
+	}
+	return summarizeChecks(checks), nil
+}
+
+// checkRuns returns the check runs of branch that were not skipped.
+func (l *ciLookup) checkRuns(ctx context.Context, remoteRepo, branch string) ([]CICheck, error) {
+	if batched, ok := l.takeBatched(ciBranch{Repo: remoteRepo, Branch: branch}); ok {
+		return batched.checks, batched.err
+	}
 	if l.unreachable.Load() {
-		return ciAnswer{}, errCIUnreachable
+		return nil, errCIUnreachable
 	}
 
 	checks, err := l.query(ctx, remoteRepo, branch)
-	if err != nil {
-		if errors.Is(err, proc.ErrTimeout) {
-			l.unreachable.Store(true)
-		}
-		return ciAnswer{}, err
+	if errors.Is(err, proc.ErrTimeout) {
+		l.unreachable.Store(true)
 	}
+	return checks, err
+}
+
+// summarizeChecks derives the aggregate status of check runs.
+func summarizeChecks(checks []CICheck) ciAnswer {
 	if len(checks) == 0 {
-		return ciAnswer{}, nil
+		return ciAnswer{}
 	}
 
 	conclusions := make([]string, len(checks))
 	for i, check := range checks {
 		conclusions[i] = check.Conclusion
 	}
-	return ciAnswer{Status: parseCICheckRuns(conclusions), Checks: checks}, nil
+	return ciAnswer{Status: parseCICheckRuns(conclusions), Checks: checks}
 }

@@ -594,9 +594,11 @@ type inspectedRepo struct {
 
 // inspectRepos is getReposByModTime with the inspector given. Every
 // repository is first inspected locally and then, for those on a branch
-// with a remote, CI is looked up.
+// with a remote, CI is looked up: in one request for all whose status is
+// not cached.
 func inspectRepos(ctx context.Context, repos []string, inspector *repoInspector) []RepoInfo {
 	inspected := mapConcurrently(ctx, projectWorkers, repos, inspector.inspect)
+	inspector.ci.prefetch(ctx, inspected)
 	statuses := mapConcurrently(ctx, ciWorkers, inspected, func(ctx context.Context, repo inspectedRepo) ciAnswer {
 		if !repo.ok {
 			return ciAnswer{}
