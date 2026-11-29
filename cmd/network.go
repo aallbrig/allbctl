@@ -282,9 +282,7 @@ func gatherNetworkDetails(ctx context.Context) *NetworkDetails {
 	details.DNSServers, details.VPNDNSServers = getDNSServers(ctx)
 
 	details.InternetOK = checkInternetConnectivity(ctx)
-	if details.InternetOK {
-		details.PublicIP = getPublicIP(ctx)
-	}
+	details.PublicIP = publicIPOf(ctx, details)
 
 	return details
 }
@@ -456,11 +454,16 @@ func linuxDNSServers(ctx context.Context) (system, vpn []string) {
 	return parseResolvConf(string(content)), nil
 }
 
-// checkInternetConnectivity checks if internet is accessible by dialing
-// Google's DNS over TCP. Pure Go — no subprocess, no OS-specific flags.
+// connectivityProbeAddress is where the connectivity check connects to:
+// Google's public DNS server. Tests point it at a listener of their own.
+var connectivityProbeAddress = "8.8.8.8:53"
+
+// checkInternetConnectivity checks if internet is accessible by opening a
+// TCP connection to connectivityProbeAddress and closing it again; nothing
+// is sent. Pure Go — no subprocess, no OS-specific flags.
 func checkInternetConnectivity(ctx context.Context) bool {
 	dialer := net.Dialer{Timeout: connectivityProbeTimeout}
-	conn, err := dialer.DialContext(ctx, "tcp", "8.8.8.8:53")
+	conn, err := dialer.DialContext(ctx, "tcp", connectivityProbeAddress)
 	if err != nil {
 		return false
 	}
@@ -468,15 +471,6 @@ func checkInternetConnectivity(ctx context.Context) bool {
 		telemetry.Logger.DebugContext(ctx, "status.network: closing connectivity probe", "error", err)
 	}
 	return true
-}
-
-// getPublicIP gets the public IP address
-func getPublicIP(ctx context.Context) string {
-	ip, err := proc.OutputString(ctx, "curl", "-s", "--max-time", "3", "ifconfig.me")
-	if err != nil || !looksLikeIPv4(ip) {
-		return ""
-	}
-	return ip
 }
 
 // uniqueStrings removes duplicates from string slice

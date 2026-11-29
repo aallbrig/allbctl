@@ -126,15 +126,6 @@ func TestDetectVPNInterface(t *testing.T) {
 	})
 }
 
-// TestCheckInternetConnectivity verifies no panic and returns a bool.
-// In a real network environment this should return true.
-func TestCheckInternetConnectivity(t *testing.T) {
-	requireHostProbes(t)
-	result := checkInternetConnectivity(t.Context())
-	t.Logf("checkInternetConnectivity() = %v", result)
-	// Result can be true or false depending on environment — we just verify no panic.
-}
-
 // TestGatherNetworkDetails verifies the function returns a fully-initialized struct.
 func TestGatherNetworkDetails(t *testing.T) {
 	requireHostProbes(t)
@@ -147,16 +138,6 @@ func TestGatherNetworkDetails(t *testing.T) {
 	}
 	t.Logf("interfaces=%d, primaryIface=%v, vpnActive=%v, internetOK=%v",
 		len(details.Interfaces), details.PrimaryIface != nil, details.VPNActive, details.InternetOK)
-}
-
-// TestGetPublicIP verifies the function returns either empty string or a valid IPv4 address.
-func TestGetPublicIP(t *testing.T) {
-	requireHostProbes(t)
-	ip := getPublicIP(t.Context())
-	if ip != "" && strings.Count(ip, ".") != 3 {
-		t.Errorf("getPublicIP() = %q, want empty string or valid IPv4 (3 dots)", ip)
-	}
-	t.Logf("getPublicIP() = %q", ip)
 }
 
 // TestPrintNetworkInfo verifies PrintNetworkInfo produces output without panicking.

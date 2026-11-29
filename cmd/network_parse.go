@@ -194,8 +194,3 @@ func valuesOfLinesContaining(output, marker string) []string {
 	}
 	return values
 }
-
-// looksLikeIPv4 is a cheap sanity check on the public-IP service's reply.
-func looksLikeIPv4(value string) bool {
-	return value != "" && strings.Count(value, ".") == 3
-}

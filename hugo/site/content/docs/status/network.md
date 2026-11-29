@@ -103,10 +103,18 @@ Network:
 - DNS servers of a VPN link, listed separately (Linux with `resolvectl`)
 
 ### Connectivity
-- Public IP address (asked of an external service with `curl`; the line is
-  left out when that fails)
-- Internet connectivity status (✓ Connected / ✗ No connection), a TCP
-  connection to a public DNS server
+- Public IPv4 address. It is the one thing here that has to be asked of
+  someone else: allbctl sends a single `GET https://ifconfig.me/ip` itself
+  (no `curl`; IPv4; `User-Agent: allbctl`; redirects are not followed; it
+  gives up after 2 seconds). The answer is cached for 1 hour under a
+  fingerprint of the local network (the default gateway and the address and
+  state of every interface), so an unchanged network makes no request; a
+  failed look-up is remembered for 5 minutes. Joining another network,
+  a VPN coming up or going down, or `--refresh` asks again. The line is left
+  out when the address is unknown, and offline nothing is asked at all.
+- Internet connectivity status (✓ Connected / ✗ No connection): a TCP
+  connection to a public DNS server (`8.8.8.8`, port 53) that is opened and
+  closed again without sending anything
 
 ### Other Interfaces
 - All non-primary interfaces with their IPs or DOWN status

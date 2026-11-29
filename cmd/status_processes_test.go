@@ -44,7 +44,6 @@ case "$name $*" in
 "kubectl config get-contexts"*) echo staging ;;
 "kubectl version --client -o json") echo '{"kustomizeVersion":"v5.0.4"}' ;;
 "kubectl version --client") echo 'Client Version: v1.30.0' ;;
-"curl "*) echo 203.0.113.7 ;;
 "go version") echo 'go version go1.99.0 linux/amd64' ;;
 "go env GOPATH") echo /nonexistent/gopath ;;
 *) echo "$name 1.2.3" ;;
@@ -55,7 +54,7 @@ esac
 // developer machine's worth of runtimes, package managers, cloud CLIs,
 // databases and AI agents.
 var fakeToolNames = []string{
-	"git", "gh", "curl",
+	"git", "gh",
 	"python3", "node", "go", "ruby", "rustc", "java",
 	"npm", "pip3", "cargo", "gem", "brew", "pyenv",
 	"aws", "kubectl",
@@ -95,6 +94,8 @@ func fakeDeveloperMachine(t *testing.T) (cacheDir string) {
 	t.Chdir(home)
 
 	newFeedServer(t)
+	localConnectivityProbe(t)
+	newPublicIPStub(t, "203.0.113.7")
 	return useUpdateAnswers(t, newTestClock())
 }
 
@@ -166,14 +167,15 @@ const (
 	// processes per fake tool and per repository.
 	coldProcessBudget = 55
 	// warmProcessBudget bounds a run right after another one: one
-	// `git status` per repository, and the few questions whose answer can
-	// change without leaving a trace (kubectl contexts, ollama's models,
-	// the public address).
-	warmProcessBudget = fakeRepositories + 4
+	// `git status` per repository, one question about git's configuration,
+	// and the two whose answer can change without leaving a trace (kubectl
+	// contexts, ollama's models).
+	warmProcessBudget = fakeRepositories + 3
 )
 
 func Test_Status_StartsABoundedNumberOfProcesses(t *testing.T) {
 	cacheDir := fakeDeveloperMachine(t)
+	publicIP := newPublicIPStub(t, "203.0.113.7")
 
 	cold := runStatusSections(t)
 	t.Logf("cold: %d child processes", len(cold.commands))
@@ -184,7 +186,7 @@ func Test_Status_StartsABoundedNumberOfProcesses(t *testing.T) {
 		t.Errorf("a run with nothing cached started %d processes, over the budget of %d:\n  %s",
 			len(cold.commands), coldProcessBudget, strings.Join(cold.commands, "\n  "))
 	}
-	for _, want := range []string{"Go (1.99.0)", "repo-a", "dev/repo-a", "npm:", "2 packages"} {
+	for _, want := range []string{"Go (1.99.0)", "repo-a", "dev/repo-a", "npm:", "2 packages", "Public IP: 203.0.113.7"} {
 		if text := strings.Join(slices.Collect(maps.Values(cold.sections)), ""); !strings.Contains(text, want) {
 			t.Errorf("the report lacks %q: the fake machine was not inspected", want)
 		}
@@ -201,6 +203,14 @@ func Test_Status_StartsABoundedNumberOfProcesses(t *testing.T) {
 	if repeated := duplicates(warm.commands); len(repeated) != 0 {
 		t.Errorf("the second run started the same command more than once:\n  %s", strings.Join(repeated, "\n  "))
 	}
+	// Nothing about the network changed: nobody is asked for the public
+	// address a second time, and it is still shown.
+	if got := publicIP.requests.Load(); got != 1 {
+		t.Errorf("the public address was asked for %d times in two runs on one network, want once", got)
+	}
+	if !strings.Contains(warm.sections["network"], "Public IP: 203.0.113.7") {
+		t.Errorf("the second run does not show the public address:\n%s", warm.sections["network"])
+	}
 	for _, name := range cachedSections {
 		if warm.sections[name] != cold.sections[name] {
 			t.Errorf("the %s section differs when served from the cache:\n--- uncached\n%s--- cached\n%s",
@@ -211,6 +221,9 @@ func Test_Status_StartsABoundedNumberOfProcesses(t *testing.T) {
 	// --refresh asks everything again.
 	updateAnswers = answerCacheIn(cacheDir, newTestClock(), true)
 	refreshed := runStatusSections(t)
+	if got := publicIP.requests.Load(); got != 2 {
+		t.Errorf("the public address was asked for %d times after --refresh, want 2", got)
+	}
 	if !slices.Equal(refreshed.commands, cold.commands) {
 		t.Errorf("--refresh started %d processes, a run with nothing cached %d; want the same commands",
 			len(refreshed.commands), len(cold.commands))

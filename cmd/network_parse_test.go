@@ -230,24 +230,6 @@ func TestParseIpconfigDNS(t *testing.T) {
 	assertStrings(t, parseIpconfigDNS("Windows IP Configuration\r\n"), nil)
 }
 
-func TestLooksLikeIPv4(t *testing.T) {
-	tests := []struct {
-		value string
-		want  bool
-	}{
-		{"203.0.113.7", true},
-		{"", false},
-		{"<html>rate limited</html>", false},
-		{"2001:db8::1", false},
-	}
-
-	for _, tt := range tests {
-		if got := looksLikeIPv4(tt.value); got != tt.want {
-			t.Errorf("looksLikeIPv4(%q) = %v, want %v", tt.value, got, tt.want)
-		}
-	}
-}
-
 func TestNewInterfaceInfo(t *testing.T) {
 	tests := []struct {
 		name  string

@@ -138,17 +138,40 @@ under a fingerprint of what it depends on and for a limited time:
 | "AWS accepts this profile's credentials" (`aws sts get-caller-identity`) | the AWS configuration or the single sign-on cache changes or 1 hour passes; "not connected" for 10 minutes |
 | "kubectl reaches a cluster" (`kubectl cluster-info`) | the kubeconfig changes or 10 minutes pass |
 | GPUs of a Mac (`system_profiler`) | the machine restarts or 7 days pass |
+| Public IP address | the local network changes (default gateway, or the address or state of any interface) or 1 hour passes; a failed look-up for 5 minutes |
 
 A check that failed is asked again after an hour at the latest. The cache
 never holds a credential or an account identifier: of a network call made
 with your credentials only what `status` prints is kept (whether it
 succeeded; the name and conclusion of a check run). Everything else — the
 state of every repository's working tree, listening ports, running servers,
-disks, memory, the network — is asked for on every run.
+disks, memory, the local network — is asked for on every run.
 
 `--refresh` ignores the cache and asks everything again; `--debug` shows, per
 answer, whether it came from the cache and how old it was (`update-cache.hit`
 / `update-cache.miss`), and how long every section took (`status.section`).
+
+#### What leaves the machine
+
+`status` describes the machine it runs on, and nearly all of it is read
+locally. This is everything it sends anywhere else. All of it is cached as
+described above, so a second run within the stated time contacts nobody but
+the connectivity check, and `--refresh` asks every one of them again.
+
+| What | Who is contacted | How often |
+|---|---|---|
+| Connectivity check | `8.8.8.8`, TCP port 53. The connection is opened and closed; nothing is sent. | every run |
+| Public IP address | `https://ifconfig.me/ip`: one `GET` made by allbctl itself (no `curl`), over IPv4, with `User-Agent: allbctl`, no cookies and no redirects followed. The service sees the address it is asked from, which is the answer. | once per network and hour, and only when the connectivity check succeeded: offline, nothing is asked |
+| Newest release of an installed tool | `nodejs.org` (Node.js), `endoflife.date` (Python, Ruby), `go.dev` (Go), `pypi.org` (pip), `api.github.com` (`releases/latest` of `npm/cli` and `ollama/ollama`). Unauthenticated `GET`s with `User-Agent: allbctl`; the installed version is not sent. | once per tool and 24 hours |
+| Outdated packages | whatever the package manager's own check contacts: the npm registry (`npm outdated -g`), the Python package index (`pip list --outdated`), and on Linux and Windows the configured remotes of `flatpak`, `snap`, `dnf`/`yum`, `checkupdates`, `choco` and `winget`. `brew outdated` runs with auto-update and analytics switched off and `apt list --upgradable` reads the existing package lists: neither fetches anything. | once per manager and 6 hours |
+| CI status of the repositories under `~/src` | the GitHub API (`api.github.com`, or the host `gh` is configured for), through `gh api` and therefore with your `gh` login: one request per repository for the check runs of the branch it is on. Every repository that is on a branch and has an `origin` remote is asked about by the `owner/name` of that remote. | once per branch head and 10 minutes |
+| "AWS accepts this profile's credentials" | AWS STS, through `aws sts get-caller-identity --profile <name>` with that profile's credentials, for every configured profile | once per profile and hour |
+| "kubectl reaches a cluster" | the API server of the current kubeconfig context, through `kubectl cluster-info` | once per 10 minutes |
+
+Nothing else is sent: no analytics, no crash reports, and no telemetry
+unless you set `OTEL_EXPORTER_OTLP_ENDPOINT`, in which case traces, metrics
+and logs go to the endpoint you named. `gcloud` and `az` are only asked
+about their local configuration.
 
 ```
 dev@dev-laptop
@@ -254,8 +277,9 @@ What the sections mean:
 - **Network**: the gateway is the default gateway, the IPv4 one when the
   interface has both. `VPN Active` appears
   when a tunnel interface (`tun*`, `tap*`, `wg*`, `ppp*`, `vpn*`) is up. The
-  public IP is looked up with `curl`, and the connectivity check is a TCP
-  connection to a public DNS server.
+  public IP is asked of `ifconfig.me` at most once per network and hour, and
+  the connectivity check is a TCP connection to a public DNS server (see
+  "What leaves the machine" above).
 - **Packages** counts explicitly installed system packages and globally
   installed language packages, with `(N want updates)` when updates are
   pending. `allbctl status list-packages` prints the same counts without the
