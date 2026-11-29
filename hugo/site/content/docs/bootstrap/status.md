@@ -130,7 +130,7 @@ Workstation Bootstrap Status:
 Error: machine is not fully configured; not in place:
   - Installable Command: gh: command gh not found on PATH
   - SSH Key GitHub Registration: gh executable not found on PATH
-  - Shell Config Tools: 1 tool(s) referenced in shell config are not available
+  - Shell Config Tools: 1 tool referenced in shell config is not available
 
 $ echo $?
 1
