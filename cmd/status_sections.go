@@ -39,13 +39,23 @@ func streamSections(ctx context.Context, w io.Writer, sections []statusSection) 
 	}
 
 	for _, section := range pending {
+		interrupted := func() error {
+			return fmt.Errorf("interrupted before the %s section: %w", section.name, context.Cause(ctx))
+		}
+
 		select {
 		case text := <-section.rendered:
+			// A select with both cases ready picks one at random, so a
+			// result can arrive here after cancellation. Check explicitly:
+			// once ctx is cancelled nothing more is written, every time.
+			if ctx.Err() != nil {
+				return interrupted()
+			}
 			if _, err := io.WriteString(w, text); err != nil {
 				return fmt.Errorf("writing the %s section: %w", section.name, err)
 			}
 		case <-ctx.Done():
-			return fmt.Errorf("interrupted before the %s section: %w", section.name, context.Cause(ctx))
+			return interrupted()
 		}
 	}
 	return nil

@@ -123,10 +123,13 @@ func Test_StreamSections_StopsOnCancellation(t *testing.T) {
 		fixedSection("after", "after\n"),
 	}
 
-	var out bytes.Buffer
+	// Cancel only once the first section has been written, so the stream is
+	// known to be waiting on "stuck" and not still about to pick up "ready".
+	out := &signalWriter{written: make(chan string, len(sections))}
 	result := make(chan error, 1)
-	go func() { result <- streamSections(ctx, &out, sections) }()
+	go func() { result <- streamSections(ctx, out, sections) }()
 	<-started
+	<-out.written
 	cancel()
 
 	select {
@@ -140,8 +143,11 @@ func Test_StreamSections_StopsOnCancellation(t *testing.T) {
 	case <-time.After(testDeadlock):
 		t.Fatal("streamSections() kept waiting after its context was cancelled")
 	}
-	if strings.Contains(out.String(), "after") {
-		t.Errorf("streamSections() wrote %q; nothing may follow the interrupted section", out.String())
+	out.mu.Lock()
+	got := out.buf.String()
+	out.mu.Unlock()
+	if got != "ready\n" {
+		t.Errorf("streamSections() wrote %q, want only %q; nothing may follow the interrupted section", got, "ready\n")
 	}
 }
 
