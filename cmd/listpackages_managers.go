@@ -350,11 +350,27 @@ func countFlatpakApps(lines []string) int {
 	})
 }
 
-// countNpmTopLevel counts the top-level entries of npm's tree output:
-// /path/to/lib\n├── package@version\n└── package@version
+// npmTreeBranches are the markers npm draws in front of a top-level entry
+// of its tree: box-drawing characters where the terminal can show them,
+// ASCII otherwise (Windows consoles, non-UTF-8 locales).
+var npmTreeBranches = []string{"├──", "└──", "+--", "`--"}
+
+// countNpmTopLevel counts the top-level entries of npm's tree output, in
+// either of the forms npm draws it:
+//
+//	/path/to/lib            C:\path\to\npm
+//	├── package@version     +-- package@version
+//	└── package@version     `-- package@version
+//
+// An empty tree ("└── (empty)") holds no package.
 func countNpmTopLevel(lines []string) int {
 	return countLines(lines, func(line string) bool {
-		return strings.HasPrefix(line, "├──") || strings.HasPrefix(line, "└──")
+		for _, branch := range npmTreeBranches {
+			if entry, found := strings.CutPrefix(line, branch); found {
+				return strings.TrimSpace(entry) != "(empty)"
+			}
+		}
+		return false
 	})
 }
 
