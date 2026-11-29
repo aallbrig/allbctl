@@ -18,6 +18,17 @@ type packageReport struct {
 	// when there is none, or an "Error running ..." message.
 	Listing     string
 	UpdateCount int
+	// Count is the number of packages, for a report gathered without the
+	// listing (see gatherPackageCounts).
+	Count int
+}
+
+// packageCount is the number of packages the manager has installed.
+func (r packageReport) packageCount() int {
+	if r.Listing != "" && !r.failed() {
+		return countPackages(r.Manager, r.Listing)
+	}
+	return r.Count
 }
 
 // failed reports whether the manager's listing command failed.
@@ -51,6 +62,26 @@ func gatherPackageReports(
 	})
 }
 
+// gatherPackageCounts is gatherPackageReports without the listings: only
+// the number of packages of every installed manager is asked for, which the
+// host answers from its cache while nothing was installed or removed.
+func gatherPackageCounts(
+	ctx context.Context, managers []string, installed func(manager string) bool, probes packageProbes,
+) []packageReport {
+	return mapConcurrently(ctx, statusProbeWorkers, managers, func(ctx context.Context, manager string) packageReport {
+		report := packageReport{Manager: manager, Installed: installed(manager)}
+		if !report.Installed {
+			return report
+		}
+
+		var wg sync.WaitGroup
+		wg.Go(func() { report.UpdateCount = probes.updates(ctx, manager) })
+		report.Count = probes.packageCount(ctx, manager)
+		wg.Wait()
+		return report
+	})
+}
+
 // packageManagerInstalled reports whether the named manager's executable is
 // on PATH.
 func packageManagerInstalled(manager string) bool {
@@ -70,11 +101,15 @@ func gatherPackagesData(ctx context.Context, only string, withListing bool) (out
 		managers = []string{only}
 	}
 
+	if !withListing && only == "" {
+		return packagesData(gatherPackageCounts(ctx, managers, packageManagerInstalled, hostPackageProbes), false), nil
+	}
+
 	reports := gatherPackageReports(ctx, managers, packageManagerInstalled, hostPackageProbes)
 	if only != "" && reports[0].failed() {
 		return output.PackagesData{}, listingFailedError(only, reports[0].Listing)
 	}
-	return packagesData(reports, withListing || only != ""), nil
+	return packagesData(reports, true), nil
 }
 
 // listingFailedError turns the in-band "Error running ..." listing of a
@@ -95,11 +130,9 @@ func packagesData(reports []packageReport, withListing bool) output.PackagesData
 			Unit:         packageUnit(report.Manager),
 			QueryCommand: getQueryCommand(report.Manager),
 		}
-		if report.Listing != "" && !report.failed() {
-			source.PackageCount = countPackages(report.Manager, report.Listing)
-			if withListing {
-				source.Listing = listingLines(report.Listing)
-			}
+		source.PackageCount = report.packageCount()
+		if withListing && report.Listing != "" && !report.failed() {
+			source.Listing = listingLines(report.Listing)
 		}
 		// As in the text summary, updates of a manager with nothing
 		// installed are not reported.
