@@ -22,6 +22,9 @@ Examples:
   allbctl status projects --dirty -v             # Show dirty repos with their changed files
   allbctl status projects --all --languages      # Show all repos with language breakdown
   allbctl status projects -v --languages=false   # Verbose without language breakdown
+  allbctl status projects --dirty --limit 5      # Show at most five dirty repos
+
+--all, --dirty and --clean select which repos are listed and cannot be combined.
 
 ```
 allbctl status projects [flags]

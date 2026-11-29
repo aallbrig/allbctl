@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/spf13/cobra"
@@ -37,10 +38,11 @@ You can also specify a specific package manager to list only its packages:
   allbctl list-packages apt
   allbctl list-packages npm
   allbctl list-packages flatpak`,
-	Run: func(cmd *cobra.Command, args []string) {
+	Args: atMostOneArg,
+	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, span := otel.Tracer(tracerName).Start(commandContext(cmd), "status.list-packages")
 		defer span.End()
-		listInstalledPackages(ctx, args)
+		return listInstalledPackages(ctx, args)
 	},
 }
 
@@ -147,26 +149,48 @@ func formatPackageCount(manager string, count, updateCount int) string {
 	return line
 }
 
-func listInstalledPackages(ctx context.Context, args []string) {
+func listInstalledPackages(ctx context.Context, args []string) error {
 	if len(args) > 0 {
-		listPackagesForManager(ctx, args[0])
-		return
+		return listPackagesForManager(ctx, args[0])
 	}
 	listPackagesForAllManagers(ctx)
+	return nil
+}
+
+// packageManagerNames returns the name of every supported package manager.
+func packageManagerNames() []string {
+	names := make([]string, 0, len(packageManagers))
+	for _, pm := range packageManagers {
+		names = append(names, pm.name)
+	}
+	return names
 }
 
 // listPackagesForManager prints the full listing of one requested manager.
-func listPackagesForManager(ctx context.Context, manager string) {
+// A name allbctl does not know is a usage error; a known manager that is not
+// installed is a failure, because the caller asked about it specifically.
+func listPackagesForManager(ctx context.Context, manager string) error {
+	if _, known := findPackageManager(manager); !known {
+		return usageErrorf("unknown package manager %q (supported: %s)",
+			manager, strings.Join(packageManagerNames(), ", "))
+	}
+
 	if !exists(getCommandForManager(manager)) {
-		fmt.Printf("Package manager '%s' not found on this system.\n", manager)
 		telemetry.Logger.InfoContext(ctx, "status.list-packages",
 			"manager", manager,
 			"found", false,
 		)
-		return
+		return fmt.Errorf("package manager %q not found on this system", manager)
 	}
 
 	pkgs := getPackages(ctx, manager)
+	if strings.HasPrefix(pkgs, errorRunningPrefix) {
+		// getPackages reports a failed listing in-band; asked about one
+		// manager specifically, that is the command's failure.
+		failure, _, _ := strings.Cut(pkgs, "\n")
+		return fmt.Errorf("listing %s packages: %s", manager, failure)
+	}
+
 	count := 0
 	if pkgs == "" {
 		fmt.Printf("No packages found for %s\n", manager)
@@ -186,6 +210,7 @@ func listPackagesForManager(ctx context.Context, manager string) {
 		"found", true,
 		"package_count", count,
 	)
+	return nil
 }
 
 // printRecentPackages shows the most recent installations, where the

@@ -11,6 +11,11 @@ Reset workstation bootstrap configuration
 
 Reset workstation bootstrap configuration, removing directories, tools, SSH keys, and dotfiles.
 
+A directory that still has contents is never deleted: it is reported as
+"left untouched (not empty)". That is the safety working, not a failure, so
+it does not affect the exit code. Exits 1, listing the failed steps on
+stderr, when any other step failed.
+
 ```
 allbctl bootstrap reset [flags]
 ```

@@ -49,6 +49,7 @@ Examples:
   allbctl status cn                    # Short alias
   allbctl status cloud-native aws      # Show detailed AWS resource info
   allbctl status cn aws --region us-east-1  # AWS resources in specific region`,
+	Args: noArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.cloud-native")
@@ -72,11 +73,12 @@ Examples:
   allbctl status cloud-native aws --region us-east-1        # All profiles, specific region
   allbctl status cloud-native aws --profile production      # Specific profile, all regions
   allbctl status cloud-native aws --profile prod --region us-east-1  # Specific profile and region`,
-	Run: func(cmd *cobra.Command, _ []string) {
+	Args: noArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.cloud-native.aws")
 		defer span.End()
-		printAWSDetails(ctx, awsQuery{Profile: profileFlag, Region: regionFlag})
+		return printAWSDetails(ctx, awsQuery{Profile: profileFlag, Region: regionFlag})
 	},
 }
 
@@ -85,6 +87,7 @@ var CloudNativeGCPCmd = &cobra.Command{
 	Use:   "gcp",
 	Short: "Display detailed GCP resource information",
 	Long:  `Display detailed GCP resource information (implementation pending).`,
+	Args:  noArgs,
 	Run: func(_ *cobra.Command, _ []string) {
 		fmt.Println("GCP detailed view: implementation todo")
 	},
@@ -95,6 +98,7 @@ var CloudNativeAzureCmd = &cobra.Command{
 	Use:   "azure",
 	Short: "Display detailed Azure resource information",
 	Long:  `Display detailed Azure resource information (implementation pending).`,
+	Args:  noArgs,
 	Run: func(_ *cobra.Command, _ []string) {
 		fmt.Println("Azure detailed view: implementation todo")
 	},
@@ -106,6 +110,7 @@ var CloudNativeK8sCmd = &cobra.Command{
 	Aliases: []string{"k8s"},
 	Short:   "Display detailed Kubernetes resource information",
 	Long:    `Display detailed Kubernetes resource information (implementation pending).`,
+	Args:    noArgs,
 	Run: func(_ *cobra.Command, _ []string) {
 		fmt.Println("Kubernetes detailed view: implementation todo")
 	},

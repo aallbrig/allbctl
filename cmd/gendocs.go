@@ -49,6 +49,7 @@ var genDocsCmd = &cobra.Command{
 	Short:  "Generate markdown CLI reference documentation",
 	Long:   `Generate markdown CLI reference documentation into the Hugo site's reference directory.`,
 	Hidden: true,
+	Args:   noArgs,
 	RunE: func(_ *cobra.Command, _ []string) error {
 		if err := generateDocs(genDocsOutputDir); err != nil {
 			return err

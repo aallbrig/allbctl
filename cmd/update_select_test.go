@@ -37,7 +37,7 @@ func TestSelectUpdatableManagers(t *testing.T) {
 		detected    []string
 		requested   []string
 		wantNames   []string
-		wantSkipped []string
+		wantSkipped []string // requested but not detected
 	}{
 		{
 			name:      "everything detected is selected in registry order",
@@ -55,22 +55,13 @@ func TestSelectUpdatableManagers(t *testing.T) {
 			detected:    []string{"npm"},
 			requested:   []string{"brew", "npm"},
 			wantNames:   []string{"npm"},
-			wantSkipped: []string{"Skipping brew: not detected on this system"},
+			wantSkipped: []string{"brew"},
 		},
 		{
-			name:        "a detected manager that cannot be updated is skipped",
-			detected:    []string{"pip", "npm"},
-			requested:   []string{"pip"},
-			wantSkipped: []string{"Skipping pip: not a supported updatable manager"},
-		},
-		{
-			name:      "skip notices follow the order of --managers",
-			detected:  nil,
-			requested: []string{"zzz", "apt"},
-			wantSkipped: []string{
-				"Skipping zzz: not detected on this system",
-				"Skipping apt: not detected on this system",
-			},
+			name:        "undetected managers are reported in the order of --managers",
+			detected:    nil,
+			requested:   []string{"npm", "apt"},
+			wantSkipped: []string{"npm", "apt"},
 		},
 		{
 			name: "nothing detected",

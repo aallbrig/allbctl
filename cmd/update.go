@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,17 +63,40 @@ Intentionally skipped:
 Use --dry-run to preview what commands would be executed.
 Use --managers to limit which package managers are updated.
 
+A package manager that fails does not stop the others: every selected manager
+is attempted, a summary of which succeeded, failed and were skipped is
+printed, and the exit code is 1 when any of them failed.
+
+--managers accepts only the supported managers listed above; any other name
+is a usage error (exit code 2). A supported manager that is not installed on
+this system is skipped, which is not a failure. --dry-run executes nothing
+and so never fails because an update would.
+
+Ctrl-C interrupts the package manager that is running, skips the ones still
+queued and exits with code 130.
+
 Examples:
   allbctl update                    # Update everything detected
   allbctl update --dry-run          # Preview what would happen
   allbctl update --managers apt,npm # Only update apt and npm`,
 	Aliases: []string{"up", subcommandUpgrade},
-	Run: func(cmd *cobra.Command, _ []string) {
-		// Ctrl-C cancels the context, which interrupts the package manager
-		// that is running and skips the ones still queued.
+	Args:    noArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		requested := normalizeManagerNames(updateManagers)
+		if cmd.Flags().Changed("managers") && len(requested) == 0 {
+			return usageErrorf("--managers needs at least one package manager name")
+		}
+		if err := validateRequestedManagers(getUpdatableManagers(), requested); err != nil {
+			return err
+		}
+
+		// The root context is cancelled by Ctrl-C too, but only for the
+		// first one. Holding SIGINT here for as long as the update runs
+		// keeps a second Ctrl-C from killing allbctl while a package
+		// manager is still releasing its locks.
 		ctx, stop := signal.NotifyContext(commandContext(cmd), os.Interrupt)
 		defer stop()
-		runUpdate(ctx)
+		return newUpdateRun(updateDryRun, requested).run(ctx)
 	},
 }
 
@@ -137,19 +161,6 @@ func getUpdatableManagers() []packageManagerUpdate {
 	}
 }
 
-// filterUpdatableManagers returns only the managers that are both detected on the system
-// and present in the updatable registry, optionally filtered by the --managers flag
-func filterUpdatableManagers() []packageManagerUpdate {
-	detected := getDetectedPackageManagers()
-	requested := normalizeManagerNames(updateManagers)
-
-	selected, skipped := selectUpdatableManagers(getUpdatableManagers(), detected, requested)
-	for _, notice := range skipped {
-		fmt.Println(notice)
-	}
-	return selected
-}
-
 // normalizeManagerNames trims and lower-cases --managers values, dropping
 // duplicates while keeping the order they were given in.
 func normalizeManagerNames(names []string) []string {
@@ -163,12 +174,32 @@ func normalizeManagerNames(names []string) []string {
 	return normalized
 }
 
+// validateRequestedManagers rejects --managers names that allbctl cannot
+// update on any system. Silently skipping them would turn a typo into a
+// successful run that updated nothing.
+func validateRequestedManagers(registry []packageManagerUpdate, requested []string) error {
+	supported := updateManagerNames(registry)
+
+	var unknown []string
+	for _, name := range requested {
+		if !slices.Contains(supported, name) {
+			unknown = append(unknown, strconv.Quote(name))
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	return usageErrorf("invalid --managers: %s cannot be updated by allbctl (supported: %s)",
+		strings.Join(unknown, ", "), strings.Join(supported, ", "))
+}
+
 // selectUpdatableManagers picks the registry entries that are detected and,
-// when requested is non-empty, were asked for. It also returns one
-// "Skipping ..." notice for every requested manager that cannot be updated.
+// when requested is non-empty, were asked for. notDetected lists the
+// requested managers that are not installed on this system, in the order
+// they were requested.
 func selectUpdatableManagers(
 	registry []packageManagerUpdate, detected, requested []string,
-) (selected []packageManagerUpdate, skipped []string) {
+) (selected []packageManagerUpdate, notDetected []string) {
 	for _, mgr := range registry {
 		if !slices.Contains(detected, mgr.Name) {
 			continue
@@ -180,15 +211,11 @@ func selectUpdatableManagers(
 	}
 
 	for _, name := range requested {
-		switch {
-		case slices.ContainsFunc(selected, func(mgr packageManagerUpdate) bool { return mgr.Name == name }):
-		case !slices.Contains(detected, name):
-			skipped = append(skipped, fmt.Sprintf("Skipping %s: not detected on this system", name))
-		default:
-			skipped = append(skipped, fmt.Sprintf("Skipping %s: not a supported updatable manager", name))
+		if !slices.Contains(detected, name) {
+			notDetected = append(notDetected, name)
 		}
 	}
-	return selected, skipped
+	return selected, notDetected
 }
 
 // formatUpdateCommand renders a command as the user would type it.
@@ -231,44 +258,175 @@ func runUpdateCommand(ctx context.Context, args []string, needsSudo bool) error 
 	return cmd.Run()
 }
 
-func runUpdate(ctx context.Context) {
-	managers := filterUpdatableManagers()
+// updateRun is one invocation of `allbctl update`: its options and the
+// host access it needs, which tests replace with fakes.
+type updateRun struct {
+	dryRun bool
+	// requested is the validated, normalised --managers list; empty means
+	// every detected manager.
+	requested []string
+	registry  []packageManagerUpdate
+	// detected names the package managers installed on this system.
+	detected []string
+	// pending returns the number of updates a manager has waiting, or 0.
+	pending func(ctx context.Context, manager string) int
+	// execute updates one manager.
+	execute func(ctx context.Context, mgr packageManagerUpdate) error
+}
+
+// newUpdateRun returns an updateRun that acts on the real host.
+func newUpdateRun(dryRun bool, requested []string) updateRun {
+	return updateRun{
+		dryRun:    dryRun,
+		requested: requested,
+		registry:  getUpdatableManagers(),
+		detected:  getDetectedPackageManagers(),
+		pending:   availableUpdateCount,
+		execute:   runManagerUpdate,
+	}
+}
+
+// Reasons a manager was not updated.
+const (
+	skipNotDetected = "not detected on this system"
+	skipInterrupted = "interrupted"
+)
+
+// run updates the selected managers and prints a summary. It returns an
+// error when any manager failed or the run was interrupted; a dry run
+// executes nothing and so cannot fail for either reason.
+func (u updateRun) run(ctx context.Context) error {
+	managers, notDetected := selectUpdatableManagers(u.registry, u.detected, u.requested)
+	skipped := make([]updateResult, 0, len(notDetected))
+	for _, name := range notDetected {
+		fmt.Printf("Skipping %s: %s\n", name, skipNotDetected)
+		skipped = append(skipped, updateResult{Manager: name, Outcome: updateSkipped, Reason: skipNotDetected})
+	}
 
 	if len(managers) == 0 {
 		fmt.Println("No updatable package managers detected on this system.")
-		return
+		return nil
 	}
 
-	printUpdatePlan(ctx, managers)
+	u.printPlan(ctx, managers)
 
 	telemetry.Logger.InfoContext(ctx, "update.start",
 		"managers", updateManagerNames(managers),
-		"dry_run", updateDryRun,
+		"dry_run", u.dryRun,
 	)
 
-	// Dry run: show commands and stop
-	if updateDryRun {
+	if u.dryRun {
 		printUpdateDryRun(managers)
-		return
+		return nil
 	}
 
-	succeeded, failed := runManagerUpdates(ctx, managers)
+	summary := summarizeUpdate(append(skipped, runManagerUpdates(ctx, managers, u.execute)...))
 
 	telemetry.Logger.InfoContext(ctx, "update.finish",
-		"succeeded", succeeded,
-		"failed", failed,
-		"succeeded_count", len(succeeded),
-		"failed_count", len(failed),
+		"succeeded", resultManagers(summary.succeeded),
+		"failed", resultManagers(summary.failed),
+		"skipped", resultManagers(summary.skipped),
+		"succeeded_count", len(summary.succeeded),
+		"failed_count", len(summary.failed),
 	)
 
-	// Print summary
 	fmt.Println("---")
-	if len(succeeded) > 0 {
-		fmt.Printf("Updated successfully: %s\n", strings.Join(succeeded, ", "))
+	for _, line := range summary.lines() {
+		fmt.Println(line)
 	}
-	if len(failed) > 0 {
-		fmt.Printf("Failed: %s\n", strings.Join(failed, ", "))
+	return summary.err(ctx.Err() != nil)
+}
+
+// updateOutcome is what happened to one package manager.
+type updateOutcome int
+
+const (
+	updateSucceeded updateOutcome = iota
+	updateFailed
+	// updateSkipped: the manager was never started.
+	updateSkipped
+)
+
+// updateResult is the outcome of one package manager.
+type updateResult struct {
+	Manager string
+	Outcome updateOutcome
+	// Err is why a failed manager failed.
+	Err error
+	// Reason is why a skipped manager was skipped.
+	Reason string
+}
+
+// updateSummary groups the results of a run by outcome, each group in the
+// order the managers were handled.
+type updateSummary struct {
+	succeeded []updateResult
+	failed    []updateResult
+	skipped   []updateResult
+}
+
+func summarizeUpdate(results []updateResult) updateSummary {
+	var summary updateSummary
+	for _, result := range results {
+		switch result.Outcome {
+		case updateSucceeded:
+			summary.succeeded = append(summary.succeeded, result)
+		case updateFailed:
+			summary.failed = append(summary.failed, result)
+		case updateSkipped:
+			summary.skipped = append(summary.skipped, result)
+		}
 	}
+	return summary
+}
+
+func resultManagers(results []updateResult) []string {
+	names := make([]string, 0, len(results))
+	for _, result := range results {
+		names = append(names, result.Manager)
+	}
+	return names
+}
+
+// lines renders the summary printed at the end of a run: one line per
+// outcome that occurred.
+func (s updateSummary) lines() []string {
+	var lines []string
+	if len(s.succeeded) > 0 {
+		lines = append(lines, "Updated successfully: "+strings.Join(resultManagers(s.succeeded), ", "))
+	}
+	if len(s.failed) > 0 {
+		lines = append(lines, "Failed: "+strings.Join(resultManagers(s.failed), ", "))
+	}
+	if len(s.skipped) > 0 {
+		skipped := make([]string, 0, len(s.skipped))
+		for _, result := range s.skipped {
+			skipped = append(skipped, fmt.Sprintf("%s (%s)", result.Manager, result.Reason))
+		}
+		lines = append(lines, "Skipped: "+strings.Join(skipped, ", "))
+	}
+	return lines
+}
+
+// err is the exit decision for a run: nil when every manager that was
+// started succeeded, an error wrapping errInterrupted when a signal cut the
+// run short, and otherwise an error naming each failed manager and why.
+// Skipped managers never make a run fail.
+func (s updateSummary) err(interrupted bool) error {
+	if interrupted {
+		return fmt.Errorf("%w: not every package manager was updated", errInterrupted)
+	}
+	if len(s.failed) == 0 {
+		return nil
+	}
+
+	attempted := len(s.succeeded) + len(s.failed)
+	var message strings.Builder
+	fmt.Fprintf(&message, "%d of %d package managers failed to update:", len(s.failed), attempted)
+	for _, result := range s.failed {
+		fmt.Fprintf(&message, "\n  - %s: %v", result.Manager, result.Err)
+	}
+	return errors.New(message.String())
 }
 
 func updateManagerNames(managers []packageManagerUpdate) []string {
@@ -279,12 +437,12 @@ func updateManagerNames(managers []packageManagerUpdate) []string {
 	return names
 }
 
-// printUpdatePlan lists the managers about to be updated with the number of
+// printPlan lists the managers about to be updated with the number of
 // pending updates, where that is known.
-func printUpdatePlan(ctx context.Context, managers []packageManagerUpdate) {
+func (u updateRun) printPlan(ctx context.Context, managers []packageManagerUpdate) {
 	fmt.Println("Package managers to update:")
 	for _, mgr := range managers {
-		fmt.Println(formatUpdatePlanLine(mgr, availableUpdateCount(ctx, mgr.Name)))
+		fmt.Println(formatUpdatePlanLine(mgr, u.pending(ctx, mgr.Name)))
 	}
 	fmt.Println()
 }
@@ -309,26 +467,34 @@ func printUpdateDryRun(managers []packageManagerUpdate) {
 	}
 }
 
-// runManagerUpdates updates each manager in turn and returns the names of
-// those that succeeded and failed. Managers still queued when ctx is
-// cancelled are not started.
-func runManagerUpdates(ctx context.Context, managers []packageManagerUpdate) (succeeded, failed []string) {
+// runManagerUpdates updates each manager in turn with execute and returns
+// one result per manager, in order. A failure does not stop the managers
+// after it. Managers still queued when ctx is cancelled are not started and
+// are reported as skipped.
+func runManagerUpdates(
+	ctx context.Context,
+	managers []packageManagerUpdate,
+	execute func(ctx context.Context, mgr packageManagerUpdate) error,
+) []updateResult {
+	results := make([]updateResult, 0, len(managers))
 	for _, mgr := range managers {
 		if ctx.Err() != nil {
-			fmt.Println("Interrupted — remaining package managers were not updated.")
-			break
+			results = append(results, updateResult{Manager: mgr.Name, Outcome: updateSkipped, Reason: skipInterrupted})
+			continue
 		}
 
 		fmt.Printf("==> Updating %s...\n", mgr.Name)
-		if err := runManagerUpdate(ctx, mgr); err != nil {
-			fmt.Printf("  Error: %v\n", err)
-			failed = append(failed, mgr.Name)
+		if err := execute(ctx, mgr); err != nil {
+			// The cause is reported once, on stderr, when the command
+			// returns; the package manager has already printed its own.
+			fmt.Printf("  %s failed to update\n", mgr.Name)
+			results = append(results, updateResult{Manager: mgr.Name, Outcome: updateFailed, Err: err})
 		} else {
-			succeeded = append(succeeded, mgr.Name)
+			results = append(results, updateResult{Manager: mgr.Name, Outcome: updateSucceeded})
 		}
 		fmt.Println()
 	}
-	return succeeded, failed
+	return results
 }
 
 // runManagerUpdate runs one manager's commands in order, stopping at the

@@ -32,6 +32,19 @@ $ allbctl update                       # Update all detected package managers
 $ allbctl update --dry-run             # Preview updates without executing
 $ allbctl update --managers apt,npm    # Only update apt and npm
 
+Exit codes:
+
+  0    Success.
+  1    The command ran and failed, or a check did not pass: a package
+       manager failed to update, a bootstrap step failed, or
+       "bootstrap status" found the machine not fully configured.
+  2    Usage error: unknown command, flag or argument, or an invalid flag
+       value. Nothing was attempted.
+  130  Interrupted by SIGINT (Ctrl-C) or SIGTERM.
+
+Command output is written to stdout. Errors and diagnostics are written to
+stderr, and an error is reported exactly once.
+
 
 ```
 allbctl [flags]

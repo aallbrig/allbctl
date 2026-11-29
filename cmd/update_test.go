@@ -127,29 +127,5 @@ func TestSudoRequirements(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Dry run smoke test
-// ---------------------------------------------------------------------------
-
-func TestRunUpdateDryRun(t *testing.T) {
-	// Save and restore global flags
-	oldDryRun := updateDryRun
-	oldManagers := updateManagers
-	defer func() {
-		updateDryRun = oldDryRun
-		updateManagers = oldManagers
-	}()
-
-	updateDryRun = true
-	updateManagers = nil
-
-	// Should not panic and should produce output
-	output := captureOutput(func() {
-		runUpdate(t.Context())
-	})
-
-	if len(output) == 0 {
-		t.Error("runUpdate(t.Context()) with --dry-run produced no output")
-	}
-	t.Logf("dry-run output length: %d", len(output))
-}
+// The behaviour of a run (dry run, failures, interrupts, the exit decision)
+// is covered with fakes in update_run_test.go.

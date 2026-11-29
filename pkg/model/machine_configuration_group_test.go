@@ -172,6 +172,52 @@ func TestGroupUninstallRunsInReverse(t *testing.T) {
 	}
 }
 
+func TestFailuresNamesTheStepsThatFailed(t *testing.T) {
+	errOther := errors.New("other")
+	nested := model.MachineConfigurationGroup{
+		GroupName: "Outer",
+		Configs: []model.IMachineConfiguration{
+			fakeConfig{name: "fine"},
+			fakeConfig{name: "broken", uninstallErr: errBoom},
+			model.MachineConfigurationGroup{
+				GroupName: "Inner",
+				Configs:   []model.IMachineConfiguration{fakeConfig{name: "deep", uninstallErr: errOther}},
+			},
+		},
+	}
+
+	_, err := nested.Uninstall(t.Context())
+	failures := model.Failures(nested.Name(), err)
+
+	// Uninstall runs in reverse, so the nested member is reported first.
+	if len(failures) != 2 {
+		t.Fatalf("failures = %v, want the two failed leaf steps", failures)
+	}
+	if failures[0].Step != "deep" || !errors.Is(failures[0].Err, errOther) {
+		t.Errorf("failures[0] = %+v, want step \"deep\" with its own error", failures[0])
+	}
+	if failures[1].Step != "broken" || !errors.Is(failures[1].Err, errBoom) {
+		t.Errorf("failures[1] = %+v, want step \"broken\" with its own error", failures[1])
+	}
+	if errors.Is(failures[1].Err, errOther) {
+		t.Error("a step's failure must not carry another step's error")
+	}
+	if !errors.Is(err, errBoom) || !errors.Is(err, errOther) {
+		t.Errorf("group error %v must still wrap every member's error", err)
+	}
+}
+
+func TestFailuresOfAPlainError(t *testing.T) {
+	if got := model.Failures("step", nil); got != nil {
+		t.Errorf("Failures(nil) = %v, want nil", got)
+	}
+
+	got := model.Failures("step", errBoom)
+	if len(got) != 1 || got[0].Step != "step" || !errors.Is(got[0].Err, errBoom) {
+		t.Errorf("Failures(plain error) = %v, want one entry for the step itself", got)
+	}
+}
+
 func TestWrapErrors(t *testing.T) {
 	base := errors.New("base")
 	first := errors.New("first")

@@ -2,8 +2,10 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
+	"io"
+	"io/fs"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -12,6 +14,7 @@ import (
 	"github.com/spf13/viper"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/aallbrig/allbctl/pkg/telemetry"
@@ -21,14 +24,31 @@ import (
 // allbctl starts.
 const tracerName = "github.com/aallbrig/allbctl"
 
+// telemetryShutdownTimeout bounds flushing the telemetry providers on exit.
+const telemetryShutdownTimeout = 5 * time.Second
+
 var cfgFile string
 var debugMode bool
 
-// telemetryShutdown is set by initTelemetry and called in postRunTelemetry.
-var telemetryShutdown func(context.Context) error
+// commandTelemetry is the telemetry of the command invocation in progress.
+type commandTelemetry struct {
+	// span is the root span of the invocation.
+	span        trace.Span
+	commandPath string
+	start       time.Time
+	shutdown    func(context.Context) error
+}
 
-// commandStartTime records when the current command started for duration metrics.
-var commandStartTime time.Time
+// activeTelemetry is set by initTelemetry and consumed by finishTelemetry.
+// It is nil when no command got far enough to start telemetry (help,
+// --version, usage errors).
+var activeTelemetry *commandTelemetry
+
+// Seams for tests, which must not install real exporters.
+var (
+	telemetrySetup       = telemetry.Setup
+	recordCommandMetrics = telemetry.RecordCommandMetrics
+)
 
 var rootCmd = &cobra.Command{
 	Use:   "allbctl",
@@ -55,23 +75,28 @@ $ allbctl status cloud-native aws      # Show detailed AWS resources by region
 $ allbctl update                       # Update all detected package managers
 $ allbctl update --dry-run             # Preview updates without executing
 $ allbctl update --managers apt,npm    # Only update apt and npm
+
+Exit codes:
+
+  0    Success.
+  1    The command ran and failed, or a check did not pass: a package
+       manager failed to update, a bootstrap step failed, or
+       "bootstrap status" found the machine not fully configured.
+  2    Usage error: unknown command, flag or argument, or an invalid flag
+       value. Nothing was attempted.
+  130  Interrupted by SIGINT (Ctrl-C) or SIGTERM.
+
+Command output is written to stdout. Errors and diagnostics are written to
+stderr, and an error is reported exactly once.
 `,
-	Version:            Version,
-	PersistentPreRunE:  initTelemetry,
-	PersistentPostRunE: postRunTelemetry,
+	Version:           Version,
+	Args:              noArgs,
+	SilenceErrors:     true,
+	SilenceUsage:      true,
+	PersistentPreRunE: preRun,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},
-}
-
-// Execute runs the root command and exits non-zero when it fails.
-//
-// cobra has already reported the error on stderr by the time Execute
-// returns, so it is not printed again here.
-func Execute() {
-	if err := rootCmd.Execute(); err != nil {
-		os.Exit(1)
-	}
 }
 
 // commandContext returns the context a command was executed with, or a
@@ -84,7 +109,6 @@ func commandContext(cmd *cobra.Command) context.Context {
 }
 
 func init() {
-	cobra.OnInitialize(initConfig)
 	rootCmd.AddCommand(BootstrapCmd)
 	rootCmd.AddCommand(StatusCmd)
 	rootCmd.AddCommand(UpdateCmd)
@@ -102,30 +126,41 @@ func init() {
 	StatusCmd.AddCommand(PortsCmd)
 	StatusCmd.AddCommand(CloudNativeCmd)
 
+	// `allbctl status <typo>` must fail rather than run the full status.
+	if StatusCmd.Args == nil {
+		StatusCmd.Args = noArgs
+	}
+
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $HOME/.allbctl.yaml)")
 	rootCmd.PersistentFlags().BoolVar(&debugMode, "debug", false, "Enable debug telemetry (structured logs, traces, and metrics to stderr)")
 
 	rootCmd.SetVersionTemplate(fmt.Sprintf("allbctl %s (commit %s)\n", Version, Commit))
 }
 
-// initTelemetry is called by PersistentPreRunE on every command. It sets up
-// the OTel providers and starts a root span for the command invocation.
-func initTelemetry(cmd *cobra.Command, args []string) error {
+// preRun runs before every command: it loads the config file, then starts
+// telemetry. finishTelemetry (called by executeCommand) is its counterpart.
+func preRun(cmd *cobra.Command, args []string) error {
+	if err := initConfig(cmd.ErrOrStderr()); err != nil {
+		return err
+	}
+	initTelemetry(cmd, args)
+	return nil
+}
+
+// initTelemetry sets up the OTel providers and starts a root span for the
+// command invocation. A setup failure is a warning, never a command failure.
+func initTelemetry(cmd *cobra.Command, args []string) {
 	ctx := commandContext(cmd)
 
-	shutdown, err := telemetry.Setup(ctx, debugMode)
+	shutdown, err := telemetrySetup(ctx, debugMode)
 	if err != nil {
-		// Non-fatal: log to stderr and continue without telemetry
-		fmt.Fprintf(os.Stderr, "telemetry setup warning: %v\n", err)
-		telemetryShutdown = func(context.Context) error { return nil }
-		return nil
+		writeLine(cmd.ErrOrStderr(), fmt.Sprintf("telemetry setup warning: %v", err))
+		return
 	}
-	telemetryShutdown = shutdown
-	commandStartTime = time.Now()
 
 	// Start a root span that covers the entire command execution.
-	// The span is stored in ctx and ended in postRunTelemetry.
-	ctx, _ = otel.Tracer(tracerName).Start(
+	// The span is stored in ctx and ended in finishTelemetry.
+	ctx, span := otel.Tracer(tracerName).Start(
 		ctx, cmd.CommandPath(),
 		trace.WithAttributes(
 			attribute.String("command", cmd.CommandPath()),
@@ -135,60 +170,98 @@ func initTelemetry(cmd *cobra.Command, args []string) error {
 	)
 	cmd.SetContext(ctx)
 
+	activeTelemetry = &commandTelemetry{
+		span:        span,
+		commandPath: cmd.CommandPath(),
+		start:       time.Now(),
+		shutdown:    shutdown,
+	}
+
 	telemetry.Logger.InfoContext(ctx, "command.start",
 		"command", cmd.CommandPath(),
 		"args", args,
 		"debug", debugMode,
 		"version", Version,
 	)
-
-	return nil
 }
 
-// postRunTelemetry ends the command span, records metrics, and flushes providers.
-func postRunTelemetry(cmd *cobra.Command, _ []string) error {
-	ctx := commandContext(cmd)
+// finishTelemetry ends the command span, records metrics with the command's
+// real outcome and flushes the providers. executeCommand calls it whether
+// the command succeeded, failed or was interrupted; cobra's post-run hooks
+// cannot do this job because they are skipped when a command fails.
+func finishTelemetry(ctx context.Context, err error, exitCode int, stderr io.Writer) {
+	active := activeTelemetry
+	if active == nil {
+		return
+	}
+	activeTelemetry = nil
 
-	duration := time.Since(commandStartTime)
+	// The command's context is cancelled after an interrupt; the outcome
+	// must still be recorded.
+	span := active.span
+	ctx = trace.ContextWithSpan(context.WithoutCancel(ctx), span)
+	duration := time.Since(active.start)
+	success := exitCode == exitOK
 
-	// End the root span started in initTelemetry.
-	span := trace.SpanFromContext(ctx)
-	span.SetAttributes(attribute.Int64("duration_ms", duration.Milliseconds()))
+	span.SetAttributes(
+		attribute.Int64("duration_ms", duration.Milliseconds()),
+		attribute.Int("exit_code", exitCode),
+	)
+	switch {
+	case err != nil:
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+	case !success:
+		span.SetStatus(codes.Error, errInterrupted.Error())
+	default:
+		span.SetStatus(codes.Ok, "")
+	}
 	span.End()
 
 	telemetry.Logger.InfoContext(ctx, "command.finish",
-		"command", cmd.CommandPath(),
+		"command", active.commandPath,
 		"duration_ms", duration.Milliseconds(),
+		"success", success,
+		"exit_code", exitCode,
 	)
 
-	telemetry.RecordCommandMetrics(ctx, cmd.CommandPath(), duration, true)
+	recordCommandMetrics(ctx, active.commandPath, duration, success)
 
-	if telemetryShutdown != nil {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		return telemetryShutdown(shutdownCtx)
+	shutdownCtx, cancel := context.WithTimeout(ctx, telemetryShutdownTimeout)
+	defer cancel()
+	if shutdownErr := active.shutdown(shutdownCtx); shutdownErr != nil {
+		// A telemetry problem must not change the command's exit code.
+		writeLine(stderr, fmt.Sprintf("telemetry shutdown warning: %v", shutdownErr))
 	}
-	return nil
 }
 
-func initConfig() {
+// initConfig loads the config file: the one named by --config, or
+// ~/.allbctl.{yaml,json,...} when there is one. A config file that was asked
+// for but cannot be used is an error rather than silently ignored.
+func initConfig(stderr io.Writer) error {
 	if cfgFile != "" {
 		viper.SetConfigFile(cfgFile)
-	} else {
-		home, err := homedir.Dir()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-
+	} else if home, err := homedir.Dir(); err == nil {
+		// Without a home directory there is no default config file to
+		// look for, and ReadInConfig reports it as not found.
 		viper.AddConfigPath(home)
 		viper.SetConfigName(".allbctl")
 	}
 
 	viper.AutomaticEnv()
 
-	if err := viper.ReadInConfig(); err == nil {
+	err := viper.ReadInConfig()
+	_, notFound := errors.AsType[viper.ConfigFileNotFoundError](err)
+	switch {
+	case err == nil:
 		// Diagnostics go to stderr so they never end up in piped command output.
-		fmt.Fprintln(os.Stderr, "Using config file:", viper.ConfigFileUsed())
+		writeLine(stderr, "Using config file: "+viper.ConfigFileUsed())
+		return nil
+	case cfgFile == "" && notFound:
+		return nil
+	case cfgFile != "" && errors.Is(err, fs.ErrNotExist):
+		return usageErrorf("invalid --config: %w", err)
+	default:
+		return fmt.Errorf("reading config file %s: %w", viper.ConfigFileUsed(), err)
 	}
 }

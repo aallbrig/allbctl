@@ -237,27 +237,188 @@ func TestConfigFileNoticeStaysOffStdout(t *testing.T) {
 	}
 }
 
-func TestListPackagesReportsAnUnknownManager(t *testing.T) {
-	res := run(t, nil, "status", "list-packages", "definitely-not-a-manager")
-	if res.exitCode != 0 {
-		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.combined())
+// The exit-code contract documented in `allbctl --help` and README.md.
+const (
+	exitFailure = 1
+	exitUsage   = 2
+)
+
+// TestUsageErrorsExitTwo covers every way of getting the command line wrong:
+// each must exit 2, explain itself once on stderr with the usage, attempt
+// nothing and print nothing on stdout.
+//
+// Every `update` case passes --dry-run and no `bootstrap install` or
+// `bootstrap reset` case exists, so a regression in argument validation can
+// never turn one of these into a command that changes the machine.
+func TestUsageErrorsExitTwo(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		args    []string
+		message string
+	}{
+		{
+			name:    "unknown --managers value",
+			args:    []string{"update", "--dry-run", "--managers", "definitely-not-a-manager"},
+			message: `"definitely-not-a-manager" cannot be updated by allbctl`,
+		},
+		{
+			name:    "--managers value allbctl refuses to update",
+			args:    []string{"update", "--dry-run", "--managers", "npm,pip"},
+			message: `"pip" cannot be updated by allbctl`,
+		},
+		{
+			name:    "empty --managers",
+			args:    []string{"update", "--dry-run", "--managers="},
+			message: "--managers needs at least one package manager name",
+		},
+		{
+			name:    "extra argument to update",
+			args:    []string{"update", "--dry-run", "extra"},
+			message: `"allbctl update" takes no arguments, got "extra"`,
+		},
+		{
+			name:    "extra argument to version",
+			args:    []string{"version", "extra"},
+			message: `"allbctl version" takes no arguments, got "extra"`,
+		},
+		{
+			name:    "extra argument to bootstrap status",
+			args:    []string{"bootstrap", "status", "extra"},
+			message: `"allbctl bootstrap status" takes no arguments, got "extra"`,
+		},
+		{
+			name:    "extra argument to a status subcommand",
+			args:    []string{"status", "runtimes", "extra"},
+			message: `"allbctl status runtimes" takes no arguments, got "extra"`,
+		},
+		{
+			name:    "too many arguments to status db",
+			args:    []string{"status", "db", "sqlite3", "postgres"},
+			message: "takes at most one argument",
+		},
+		{
+			name:    "mistyped status subcommand",
+			args:    []string{"status", "definitely-not-a-subcommand"},
+			message: `unknown command "definitely-not-a-subcommand" for "allbctl status"`,
+		},
+		{
+			name:    "mistyped bootstrap subcommand",
+			args:    []string{"bootstrap", "definitely-not-a-subcommand"},
+			message: `unknown command "definitely-not-a-subcommand" for "allbctl bootstrap"`,
+		},
+		{
+			name:    "conflicting --dirty and --clean",
+			args:    []string{"status", "projects", "--dirty", "--clean"},
+			message: "--clean and --dirty cannot be used together",
+		},
+		{
+			name:    "negative --limit",
+			args:    []string{"status", "projects", "--limit", "-1"},
+			message: "invalid --limit -1",
+		},
+		{
+			name:    "non-numeric --limit",
+			args:    []string{"status", "projects", "--limit", "many"},
+			message: `invalid argument "many" for "--limit" flag`,
+		},
+		{
+			name:    "unknown package manager",
+			args:    []string{"status", "list-packages", "definitely-not-a-manager"},
+			message: `unknown package manager "definitely-not-a-manager"`,
+		},
+		{
+			name:    "unknown database",
+			args:    []string{"status", "db", "definitely-not-a-database"},
+			message: `unknown database "definitely-not-a-database"`,
+		},
+		{
+			name:    "--config file that does not exist",
+			args:    []string{"--config", filepath.Join(t.TempDir(), "missing.yaml"), "version"},
+			message: "invalid --config",
+		},
 	}
-	if !strings.Contains(res.stdout, "Package manager 'definitely-not-a-manager' not found on this system.") {
-		t.Errorf("output does not say the manager is missing:\n%s", res.stdout)
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			res := run(t, nil, tc.args...)
+
+			if res.exitCode != exitUsage {
+				t.Errorf("exit code = %d, want %d (usage error)\nstderr:\n%s", res.exitCode, exitUsage, res.stderr)
+			}
+			if n := strings.Count(res.stderr, tc.message); n != 1 {
+				t.Errorf("%q appears %d time(s) on stderr, want exactly once:\n%s", tc.message, n, res.stderr)
+			}
+			if !strings.Contains(res.stderr, "Usage:") {
+				t.Errorf("a usage error must be followed by the usage:\n%s", res.stderr)
+			}
+			if res.stdout != "" {
+				t.Errorf("a usage error printed to stdout, where it corrupts piped output:\n%s", res.stdout)
+			}
+		})
 	}
 }
 
-func TestUpdateDryRunSkipsAnUnknownManager(t *testing.T) {
-	res := run(t, nil, "update", "--dry-run", "--managers", "definitely-not-a-manager")
+// TestRuntimeFailureGoesToStderrWithoutUsage uses `bootstrap status`, a
+// read-only check that cannot pass in an empty throwaway HOME, as a command
+// that runs and fails.
+func TestRuntimeFailureGoesToStderrWithoutUsage(t *testing.T) {
+	const failure = "machine is not fully configured"
+
+	res := run(t, nil, "bootstrap", "status")
+
+	if res.exitCode != exitFailure {
+		t.Fatalf("exit code = %d, want %d: the check must fail on an unconfigured machine\n%s",
+			res.exitCode, exitFailure, res.combined())
+	}
+	if !strings.Contains(res.stdout, "Workstation Bootstrap Status:") {
+		t.Errorf("the report (data) is missing from stdout:\n%s", res.stdout)
+	}
+	if strings.Contains(res.stdout, failure) {
+		t.Errorf("the error was printed on stdout:\n%s", res.stdout)
+	}
+	if n := strings.Count(res.stderr, failure); n != 1 {
+		t.Errorf("the error appears %d time(s) on stderr, want exactly once:\n%s", n, res.stderr)
+	}
+	if strings.Contains(res.combined(), "Usage:") {
+		t.Errorf("usage was dumped for a runtime failure:\n%s", res.combined())
+	}
+}
+
+func TestSuccessLeavesStderrEmpty(t *testing.T) {
+	res := run(t, nil, "version")
 	if res.exitCode != 0 {
 		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.combined())
 	}
-	for _, want := range []string{
-		"Skipping definitely-not-a-manager: not detected on this system",
-		"No updatable package managers detected on this system.",
-	} {
+	if res.stderr != "" {
+		t.Errorf("a successful command wrote to stderr:\n%s", res.stderr)
+	}
+}
+
+// A supported manager that is not installed is skipped, not an error, so one
+// --managers list can be shared between machines.
+func TestUpdateDryRunSkipsManagersThatAreNotInstalled(t *testing.T) {
+	// No machine has all three: apt is Linux-only, brew macOS-only and
+	// winget Windows-only.
+	res := run(t, nil, "update", "--dry-run", "--managers", "apt,brew,winget")
+	if res.exitCode != 0 {
+		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.combined())
+	}
+	if !strings.Contains(res.stdout, "not detected on this system") {
+		t.Errorf("output does not say which managers were skipped:\n%s", res.stdout)
+	}
+	if res.stderr != "" {
+		t.Errorf("a successful dry run wrote to stderr:\n%s", res.stderr)
+	}
+}
+
+func TestHelpDocumentsTheExitCodes(t *testing.T) {
+	res := run(t, nil, "--help")
+	for _, want := range []string{"Exit codes:", "130"} {
 		if !strings.Contains(res.stdout, want) {
-			t.Errorf("output is missing %q:\n%s", want, res.stdout)
+			t.Errorf("--help does not document the exit codes (missing %q)", want)
 		}
 	}
 }

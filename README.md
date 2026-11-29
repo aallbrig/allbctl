@@ -385,13 +385,53 @@ The summary shows total repos with dirty count in parentheses: `4 (3 dirty)`
 This feature is particularly useful for developers juggling multiple projects to quickly see which repos have uncommitted work.
 
 #### Reset Configuration
-The `reset` command resets your machine configuration:
+The `bootstrap reset` command undoes what `bootstrap install` set up:
 
 ```bash
-allbctl reset
+allbctl bootstrap reset
 ```
 
-This will display system information and reset the computer setup configuration to its initial state.
+This displays system information and resets the computer setup configuration.
+A directory that still has contents (for example `~/src`) is **never deleted**:
+it is reported as `left untouched (not empty)`. That is the safety working, not
+a failure, so it does not affect the exit code. Any other step that cannot be
+undone is listed on stderr and the command exits 1.
+
+### Exit Codes
+
+Scripts can rely on allbctl's exit code:
+
+| Code | Meaning |
+|---|---|
+| `0` | Success. |
+| `1` | The command ran and failed, or a check did not pass. |
+| `2` | Usage error: unknown command, flag or argument, or an invalid flag value. Nothing was attempted. |
+| `130` | Interrupted by SIGINT (Ctrl-C) or SIGTERM. |
+
+Command output goes to stdout. Errors and diagnostics go to stderr, an error is
+reported exactly once, and usage is only shown for usage errors.
+
+What counts as a failure (`1`):
+
+- `allbctl update` — any package manager failed to update. The remaining
+  managers are still attempted and a summary of which succeeded, failed and
+  were skipped is printed. A manager named in `--managers` that is supported
+  but not installed on this machine is skipped, which is not a failure;
+  `--dry-run` executes nothing and so never fails for this reason.
+- `allbctl bootstrap status` — the machine is not fully configured (it is a
+  check, so it can gate a script: `allbctl bootstrap status || allbctl bootstrap install`).
+- `allbctl bootstrap install` / `allbctl bootstrap reset` — any step failed;
+  the failed steps are listed.
+- `allbctl status db <database>` / `allbctl status list-packages <manager>` /
+  `allbctl status cloud-native aws --profile <name>` —
+  the database, package manager or AWS profile asked for is not present on
+  this machine.
+
+What counts as a usage error (`2`), in addition to unknown commands and flags:
+extra positional arguments, an unknown name for `update --managers`,
+`status db` or `status list-packages`, combining `--all`, `--dirty` and
+`--clean` on `status projects`, a negative `--limit`, and a `--config` file
+that does not exist.
 
 ### Testing
 

@@ -24,6 +24,7 @@ var ContainersCmd = &cobra.Command{
 	Use:   "containers",
 	Short: "Display container and virtualization information",
 	Long:  `Display information about containers (Docker, Podman) and virtualization status.`,
+	Args:  noArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.containers")

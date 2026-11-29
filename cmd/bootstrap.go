@@ -5,13 +5,14 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	computerSetup "github.com/aallbrig/allbctl/pkg/computersetup"
+	"github.com/aallbrig/allbctl/pkg/model"
 	"github.com/aallbrig/allbctl/pkg/osagnostic"
 	"github.com/aallbrig/allbctl/pkg/status"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
@@ -34,6 +35,7 @@ Available subcommands:
   status - Check current bootstrap status
   install - Apply bootstrap configuration to setup this machine
   reset - Reset bootstrap configuration`,
+	Args: noArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},
@@ -42,9 +44,23 @@ Available subcommands:
 var bootstrapStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Check workstation bootstrap status",
-	Long:  `Check the status of workstation bootstrap configuration including directories, tools, SSH keys, and dotfiles.`,
-	Run: func(cmd *cobra.Command, _ []string) {
-		printBootstrapStatus(commandContext(cmd))
+	Long: `Check the status of workstation bootstrap configuration including directories, tools, SSH keys, and dotfiles.
+
+This is a check: it exits 0 only when the machine is fully configured, and
+1 (listing what is missing on stderr) when it is not.`,
+	Args: noArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		ctx := commandContext(cmd)
+
+		osName, configs, err := bootstrapConfiguration()
+		if err != nil {
+			return err
+		}
+		telemetry.Logger.InfoContext(ctx, "bootstrap.status",
+			"os", osName,
+			"config_count", len(configs),
+		)
+		return runBootstrapStatus(ctx, configs)
 	},
 }
 
@@ -54,103 +70,166 @@ var bootstrapInstallCmd = &cobra.Command{
 	Long: `Install and configure workstation bootstrap including directories, tools, SSH keys, and dotfiles.
 
 By default, SSH key generation and GitHub registration are SKIPPED.
-Use --register-ssh-keys flag to enable SSH key generation and GitHub registration.`,
-	Run: func(cmd *cobra.Command, _ []string) {
+Use --register-ssh-keys flag to enable SSH key generation and GitHub registration.
+
+Every step is attempted even when an earlier one fails. Exits 1, listing the
+failed steps on stderr, when any step failed.`,
+	Args: noArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
 
-		os := osagnostic.NewOperatingSystem()
-		identifier := computerSetup.MachineIdentifier{}
-		configProvider := identifier.ConfigurationProviderForOperatingSystem(os.Name)
-		if configProvider == nil {
-			fmt.Printf("No configuration provider for %s\n", os.Name)
-			return
+		osName, configs, err := bootstrapConfiguration()
+		if err != nil {
+			return err
 		}
-
-		// Get configuration and filter out SSH key registration if flag not set
-		configs := configProvider.GetConfiguration()
+		// SSH key registration only happens when asked for.
 		if !registerSSHKeys {
 			configs = computerSetup.FilterOutSSHKeyRegistration(configs)
 		}
 
 		telemetry.Logger.InfoContext(ctx, "bootstrap.install.start",
-			"os", os.Name,
+			"os", osName,
 			"register_ssh_keys", registerSSHKeys,
 			"config_count", len(configs),
 		)
-
-		tweaker := computerSetup.NewMachineTweaker(configs)
-		_, out := tweaker.ApplyConfiguration(ctx)
-		fmt.Print(out.String())
-
+		err = runBootstrapInstall(ctx, configs)
 		telemetry.Logger.InfoContext(ctx, "bootstrap.install.finish",
-			"os", os.Name,
+			"os", osName,
 			"config_count", len(configs),
+			"success", err == nil,
 		)
+		return err
 	},
 }
 
 var bootstrapResetCmd = &cobra.Command{
 	Use:   "reset",
 	Short: "Reset workstation bootstrap configuration",
-	Long:  `Reset workstation bootstrap configuration, removing directories, tools, SSH keys, and dotfiles.`,
-	Run: func(cmd *cobra.Command, _ []string) {
+	Long: `Reset workstation bootstrap configuration, removing directories, tools, SSH keys, and dotfiles.
+
+A directory that still has contents is never deleted: it is reported as
+"left untouched (not empty)". That is the safety working, not a failure, so
+it does not affect the exit code. Exits 1, listing the failed steps on
+stderr, when any other step failed.`,
+	Args: noArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
 
-		out := bytes.NewBufferString("")
-		out.WriteString("System Info\n")
-		out.WriteString("-----\n")
-		err := status.SystemInfo(out)
+		osName, configs, err := bootstrapConfiguration()
 		if err != nil {
-			log.Fatalf("Issues getting operating system identifier")
-		}
-		out.WriteString("\n")
-
-		os := osagnostic.NewOperatingSystem()
-		identifier := computerSetup.MachineIdentifier{}
-		configProvider := identifier.ConfigurationProviderForOperatingSystem(os.Name)
-		if configProvider == nil {
-			log.Fatalf("No configuration provider found for operating system %s", os.Name)
+			return err
 		}
 
-		tweaker := computerSetup.NewMachineTweaker(configProvider.GetConfiguration())
+		systemInfo := bytes.NewBufferString("System Info\n-----\n")
+		if infoErr := status.SystemInfo(systemInfo); infoErr != nil {
+			return fmt.Errorf("identifying the operating system: %w", infoErr)
+		}
+		fmt.Println(systemInfo.String())
 
-		telemetry.Logger.InfoContext(ctx, "bootstrap.reset.start", "os", os.Name)
-
-		_, statusOut := tweaker.ResetConfiguration(ctx)
-		out.WriteString(statusOut.String())
-
-		telemetry.Logger.InfoContext(ctx, "bootstrap.reset.finish", "os", os.Name)
-
-		log.Print(out)
+		telemetry.Logger.InfoContext(ctx, "bootstrap.reset.start", "os", osName)
+		err = runBootstrapReset(ctx, configs)
+		telemetry.Logger.InfoContext(ctx, "bootstrap.reset.finish", "os", osName, "success", err == nil)
+		return err
 	},
 }
 
-func printBootstrapStatus(ctx context.Context) {
-	os := osagnostic.NewOperatingSystem()
-	identifier := computerSetup.MachineIdentifier{}
-	configProvider := identifier.ConfigurationProviderForOperatingSystem(os.Name)
-	if configProvider == nil {
-		fmt.Printf("No configuration provider for %s\n", os.Name)
-		return
+// bootstrapConfiguration returns the bootstrap configuration for the
+// operating system allbctl is running on.
+func bootstrapConfiguration() (osName string, configs []model.IMachineConfiguration, err error) {
+	osName = osagnostic.NewOperatingSystem().Name
+	provider := computerSetup.MachineIdentifier{}.ConfigurationProviderForOperatingSystem(osName)
+	if provider == nil {
+		return osName, nil, fmt.Errorf("no bootstrap configuration for operating system %q", osName)
 	}
+	return osName, provider.GetConfiguration(), nil
+}
 
-	tweaker := computerSetup.NewMachineTweaker(configProvider.GetConfiguration())
-	_, out := tweaker.ConfigurationStatus(ctx)
-
-	telemetry.Logger.InfoContext(ctx, "bootstrap.status",
-		"os", os.Name,
-		"config_count", len(configProvider.GetConfiguration()),
-	)
+// runBootstrapStatus prints the state of every configuration without
+// changing anything. It returns an error naming the configurations that are
+// not in place, so that `bootstrap status` can be used as a check.
+func runBootstrapStatus(ctx context.Context, configs []model.IMachineConfiguration) error {
+	failures, out := computerSetup.NewMachineTweaker(configs).ConfigurationStatus(ctx)
 
 	fmt.Println("Workstation Bootstrap Status:")
 	fmt.Println()
-	// Indent the output
-	lines := strings.SplitSeq(out.String(), "\n")
-	for line := range lines {
+	for line := range strings.SplitSeq(out.String(), "\n") {
 		if line != "" {
 			fmt.Printf("  %s\n", line)
 		}
 	}
+
+	return stepFailuresError("machine is not fully configured; not in place", failures)
+}
+
+// runBootstrapInstall applies every configuration that is not in place yet
+// and returns an error naming the steps that failed.
+func runBootstrapInstall(ctx context.Context, configs []model.IMachineConfiguration) error {
+	failures, out := computerSetup.NewMachineTweaker(configs).ApplyConfiguration(ctx)
+	fmt.Print(out.String())
+
+	return stepFailuresError("bootstrap install failed for", failures)
+}
+
+// runBootstrapReset uninstalls every configuration and returns an error
+// naming the steps that failed. Steps that refused to delete user data are
+// printed as notices and are not failures.
+func runBootstrapReset(ctx context.Context, configs []model.IMachineConfiguration) error {
+	failures, out := computerSetup.NewMachineTweaker(configs).ResetConfiguration(ctx)
+	fmt.Print(out.String())
+
+	outcome := classifyResetFailures(failures)
+	for _, notice := range outcome.notices() {
+		fmt.Println(notice)
+	}
+
+	return stepFailuresError("bootstrap reset failed for", outcome.failed)
+}
+
+// resetOutcome sorts what a reset could not undo into what matters to the
+// exit code and what does not.
+type resetOutcome struct {
+	// leftUntouched are steps that deliberately kept user data: a
+	// non-empty directory is never deleted. This is the safety working, so
+	// it is reported but is not a failure.
+	leftUntouched []model.StepFailure
+	// failed are steps that should have been undone and were not.
+	failed []model.StepFailure
+}
+
+func classifyResetFailures(failures []model.StepFailure) resetOutcome {
+	var outcome resetOutcome
+	for _, failure := range failures {
+		if errors.Is(failure.Err, osagnostic.ErrDirectoryNotEmpty) {
+			outcome.leftUntouched = append(outcome.leftUntouched, failure)
+			continue
+		}
+		outcome.failed = append(outcome.failed, failure)
+	}
+	return outcome
+}
+
+// notices returns one line per step that was left untouched.
+func (o resetOutcome) notices() []string {
+	lines := make([]string, 0, len(o.leftUntouched))
+	for _, kept := range o.leftUntouched {
+		lines = append(lines, kept.Step+": left untouched (not empty)")
+	}
+	return lines
+}
+
+// stepFailuresError returns nil when nothing failed, otherwise an error that
+// starts with summary and lists every failed step with its cause.
+func stepFailuresError(summary string, failures []model.StepFailure) error {
+	if len(failures) == 0 {
+		return nil
+	}
+
+	var message strings.Builder
+	message.WriteString(summary + ":")
+	for _, failure := range failures {
+		fmt.Fprintf(&message, "\n  - %s: %v", failure.Step, failure.Err)
+	}
+	return errors.New(message.String())
 }
 
 func init() {

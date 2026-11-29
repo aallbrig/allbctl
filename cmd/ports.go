@@ -25,6 +25,7 @@ var PortsCmd = &cobra.Command{
 	Use:   "ports",
 	Short: "Display listening ports",
 	Long:  `Display count of listening TCP/UDP ports and details about what's listening.`,
+	Args:  noArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.ports")

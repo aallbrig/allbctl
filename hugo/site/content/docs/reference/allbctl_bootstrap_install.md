@@ -14,6 +14,9 @@ Install and configure workstation bootstrap including directories, tools, SSH ke
 By default, SSH key generation and GitHub registration are SKIPPED.
 Use --register-ssh-keys flag to enable SSH key generation and GitHub registration.
 
+Every step is attempted even when an earlier one fails. Exits 1, listing the
+failed steps on stderr, when any step failed.
+
 ```
 allbctl bootstrap install [flags]
 ```

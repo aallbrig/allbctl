@@ -51,6 +51,10 @@ const (
 	gitBinary = "git"
 
 	repoTimeLayout = "2006-01-02 15:04 MST -0700"
+
+	// defaultRecentProjects is how many recently touched repos the summary
+	// lists when --limit is not given.
+	defaultRecentProjects = 5
 )
 
 // DirtyReason is a bitmask describing why a repo is considered dirty
@@ -110,8 +114,16 @@ Examples:
   allbctl status projects --clean                # Show only clean repos
   allbctl status projects --dirty -v             # Show dirty repos with their changed files
   allbctl status projects --all --languages      # Show all repos with language breakdown
-  allbctl status projects -v --languages=false   # Verbose without language breakdown`,
-	Run: func(cmd *cobra.Command, _ []string) {
+  allbctl status projects -v --languages=false   # Verbose without language breakdown
+  allbctl status projects --dirty --limit 5      # Show at most five dirty repos
+
+--all, --dirty and --clean select which repos are listed and cannot be combined.`,
+	Args: noArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		if err := validateProjectsFlags(allFlag, dirtyFlag, cleanFlag, limitFlag); err != nil {
+			return err
+		}
+
 		ctx, span := otel.Tracer(tracerName).Start(commandContext(cmd), "status.projects")
 		defer span.End()
 
@@ -134,7 +146,36 @@ Examples:
 			"verbose", verboseFlag,
 			"limit", limitFlag,
 		)
+		return nil
 	},
+}
+
+// validateProjectsFlags rejects flag combinations that used to be resolved
+// silently (--dirty winning over --clean and --all) and a negative --limit,
+// which used to mean "no limit".
+func validateProjectsFlags(all, dirty, clean bool, limit int) error {
+	var selectors []string
+	for name, set := range map[string]bool{"--all": all, "--clean": clean, "--dirty": dirty} {
+		if set {
+			selectors = append(selectors, name)
+		}
+	}
+	if len(selectors) > 1 {
+		sort.Strings(selectors)
+		return usageErrorf("%s cannot be used together: choose one", strings.Join(selectors, " and "))
+	}
+	if limit < 0 {
+		return usageErrorf("invalid --limit %d: must be 0 (no limit) or greater", limit)
+	}
+	return nil
+}
+
+// limitRepos returns at most limit repos; 0 means no limit.
+func limitRepos(repos []RepoInfo, limit int) []RepoInfo {
+	if limit > 0 && limit < len(repos) {
+		return repos[:limit]
+	}
+	return repos
 }
 
 func init() {
@@ -223,15 +264,20 @@ func printProjectsSummary(ctx context.Context) {
 	if displayMode == projectsModeSummary {
 		fmt.Println(buildTotalsLine(len(repos), repoInfos, verboseFlag))
 
-		count := min(len(filtered), 5)
-		fmt.Printf("\nLast %d recently touched:\n", count)
-		printRepoTable(filtered[:count], "  ", showDetails, true)
+		recent := limitRepos(filtered, defaultRecentProjects)
+		if limitFlag > 0 {
+			recent = limitRepos(filtered, limitFlag)
+		}
+		fmt.Printf("\nLast %d recently touched:\n", len(recent))
+		printRepoTable(recent, "  ", showDetails, true)
 		return
 	}
 
+	// The summary line counts every matching repo; --limit only bounds how
+	// many of them are listed.
 	fmt.Println(buildSummaryLine(filtered, displayMode))
 	fmt.Println()
-	printRepoTable(filtered, "  ", showDetails, dirtyFlag || allFlag)
+	printRepoTable(limitRepos(filtered, limitFlag), "  ", showDetails, dirtyFlag || allFlag)
 }
 
 func countDirtyRepos(repos []RepoInfo) int {

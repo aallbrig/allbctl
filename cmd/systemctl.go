@@ -26,6 +26,7 @@ var SystemctlCmd = &cobra.Command{
 	Use:   "systemctl",
 	Short: "Display systemd service status",
 	Long:  `Display count of running system and user services, and any failed services.`,
+	Args:  noArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.systemctl")

@@ -36,6 +36,7 @@ var NetworkCmd = &cobra.Command{
 	Long: `Display network interface information including IP addresses, router, connection type, VPN status, DNS, and connectivity.
 
 This is the same output shown in the 'Network:' section of 'allbctl status'.`,
+	Args: noArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.network")
