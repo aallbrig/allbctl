@@ -144,3 +144,17 @@ func TestDarwinSysctl_WithoutSysctl(t *testing.T) {
 		t.Errorf("applyDarwinSysctl() without sysctl = %+v, want nothing filled in", details)
 	}
 }
+
+// readLog returns the lines a fake tool wrote to its call log, one per
+// invocation, or nil if it was never run.
+func readLog(t *testing.T, file string) []string {
+	t.Helper()
+	content, err := os.ReadFile(file)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(content)), "\n")
+}
