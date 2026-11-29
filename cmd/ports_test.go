@@ -208,6 +208,74 @@ func TestAddLsofListeners(t *testing.T) {
 	})
 }
 
+// sampleLsofUDPMixed has the shape of `lsof +c 0 -iUDP -P -n` on a Mac with
+// a browser open. lsof has no "listening" filter for UDP, so it prints
+// every UDP socket: bound ones (listeners), ones connected to a peer
+// ("local->remote", e.g. QUIC to a web server) and ones not bound to any
+// port yet ("*:*").
+const sampleLsofUDPMixed = `COMMAND           PID USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+mDNSResponder     300 demo    6u  IPv4 0x3333333333333333      0t0  UDP *:5353
+mDNSResponder     300 demo    7u  IPv6 0x3333333333333334      0t0  UDP *:5353
+ExampleBrowser    868 demo   31u  IPv4 0xaaaaaaaaaaaaaaaa      0t0  UDP 192.0.2.10:57438->198.51.100.7:443
+ExampleBrowser    868 demo   32u  IPv6 0xbbbbbbbbbbbbbbbb      0t0  UDP [2001:db8::10]:61000->[2001:db8::7]:443
+identityservicesd 410 demo   18u  IPv4 0xcccccccccccccccc      0t0  UDP *:*
+sharingd          512 demo   10u  IPv4 0xdddddddddddddddd      0t0  UDP 192.0.2.10:60863
+`
+
+// A UDP socket connected to a peer is an outgoing conversation, and one
+// with no local port is not bound at all; neither is a listener.
+func TestLsofUDPCountsOnlyBoundUnconnectedSockets(t *testing.T) {
+	info := &PortInfo{Ports: []string{}}
+	info.addLsofListeners(sampleLsofUDPMixed, protoUDP)
+
+	if info.UDPPorts != 3 {
+		t.Errorf("udp count = %d; want 3", info.UDPPorts)
+	}
+	assertStrings(t, info.Ports, []string{
+		"udp:*:5353 (mDNSResponder, pid 300)",
+		"udp:*:5353 (mDNSResponder, pid 300)",
+		"udp:192.0.2.10:60863 (sharingd, pid 512)",
+	})
+	if got := len(portsData(info).Listeners); got != 3 {
+		t.Errorf("JSON listeners = %d; want 3", got)
+	}
+}
+
+func TestIsLsofListener(t *testing.T) {
+	tests := map[string]bool{
+		"*:5353":                             true,
+		"127.0.0.1:9222":                     true,
+		"[::1]:3000":                         true,
+		"192.0.2.10:57438->198.51.100.7:443": false,
+		"[2001:db8::10]:61000->[2001:db8::7]:443": false,
+		"*:*": false,
+		"":    false,
+	}
+	for name, want := range tests {
+		if got := isLsofListener(name); got != want {
+			t.Errorf("isLsofListener(%q) = %v; want %v", name, got, want)
+		}
+	}
+}
+
+// Windows netstat prints "*:*" as the peer of an unconnected UDP socket; a
+// row naming a peer is not a listener. (The Linux tools are asked for
+// listening sockets only, with -l, which leaves connected UDP sockets out.)
+func TestWindowsNetstatUDPRowWithPeerIsNotAListener(t *testing.T) {
+	info := &PortInfo{Ports: []string{}}
+	info.addWindowsNetstat("  UDP    0.0.0.0:5353           *:*                                    2222\r\n" +
+		"  UDP    [::]:5355              *:*                                    1500\r\n" +
+		"  UDP    192.0.2.10:55001       198.51.100.7:443                       4321\r\n")
+
+	if info.UDPPorts != 2 {
+		t.Errorf("udp count = %d; want 2", info.UDPPorts)
+	}
+	assertStrings(t, info.Ports, []string{
+		"UDP:0.0.0.0:5353 (pid 2222)",
+		"UDP:[::]:5355 (pid 1500)",
+	})
+}
+
 func TestAddLsofListenersIgnoresNoise(t *testing.T) {
 	info := &PortInfo{Ports: []string{}}
 	info.addLsofListeners("", protoTCP)
