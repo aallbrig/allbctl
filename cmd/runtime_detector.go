@@ -159,7 +159,20 @@ func checkRuntime(ctx context.Context, cmdArgs []string) string {
 	return parseVersion(version)
 }
 
+// languageVersionMarkers identify, in version output of several lines, the
+// line that states the language's version when it is not the first one.
+var languageVersionMarkers = []string{scalaVersionMarker}
+
+// parseVersion returns the line of version output that carries the
+// version: normally the first, unless a later one is known to.
 func parseVersion(output string) string {
+	for line := range strings.SplitSeq(output, "\n") {
+		for _, marker := range languageVersionMarkers {
+			if strings.Contains(line, marker) {
+				return strings.TrimSpace(line)
+			}
+		}
+	}
 	return firstLine(output)
 }
 

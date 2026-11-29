@@ -25,6 +25,14 @@ func TestExtractVersionNumber(t *testing.T) {
 		{"dotnet prints a bare version", "6.0.100", "6.0.100"},
 		{"surrounding whitespace is trimmed", "  8.0.404\n", "8.0.404"},
 		{"swift", "Apple Swift version 5.9 (swiftlang-5.9.0.128.108 clang-1500.0.40.1)", "5.9"},
+		{
+			"swift names its driver first",
+			"swift-driver version: 1.115.1 Apple Swift version 6.0.3 (swiftlang-6.0.3.1.10 clang-1600.0.30.1)\nTarget: arm64-apple-macosx15.0",
+			"6.0.3",
+		},
+		{"swift on linux", "Swift version 5.10.1 (swift-5.10.1-RELEASE)\nTarget: x86_64-unknown-linux-gnu", "5.10.1"},
+		{"scala 3 names its runner first", "Scala code runner version: 1.5.4\nScala version (default): 3.6.2", "3.6.2"},
+		{"scala 2", "Scala code runner version 2.13.12 -- Copyright 2002-2023, LAMP/EPFL and Lightbend, Inc.", "2.13.12"},
 		{"ghc", "The Glorious Glasgow Haskell Compilation System, version 9.4.7", "9.4.7"},
 		{"elixir", "Elixir 1.15.7 (compiled with Erlang/OTP 26)", "1.15.7"},
 		{"lua", "Lua 5.4.6  Copyright (C) 1994-2023 Lua.org, PUC-Rio", "5.4.6"},
@@ -40,6 +48,36 @@ func TestExtractVersionNumber(t *testing.T) {
 				t.Errorf("extractVersionNumber(%q) = %q, want %q", tt.output, got, tt.want)
 			}
 		})
+	}
+}
+
+// The version line is the first line of the output, except where a tool
+// states something else's version first.
+func TestParseVersionPicksTheLineWithTheLanguageVersion(t *testing.T) {
+	tests := []struct {
+		name   string
+		output string
+		want   string
+	}{
+		{"single line", "Python 3.12.3", "Python 3.12.3"},
+		{"first of several lines", "openjdk version \"21.0.9\" 2025-10-21\nOpenJDK Runtime Environment", `openjdk version "21.0.9" 2025-10-21`},
+		{"CRLF", "Python 3.12.3\r\n", "Python 3.12.3"},
+		{
+			"scala 3 states the launcher's version first",
+			"Scala code runner version: 1.5.4\r\nScala version (default): 3.6.2\r\n",
+			"Scala version (default): 3.6.2",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := parseVersion(tt.output)
+			if got != tt.want {
+				t.Errorf("parseVersion(%q) = %q, want %q", tt.output, got, tt.want)
+			}
+		})
+	}
+	if got := extractVersionNumber(parseVersion("Scala code runner version: 1.5.4\nScala version (default): 3.6.2")); got != "3.6.2" {
+		t.Errorf("Scala version = %q, want 3.6.2", got)
 	}
 }
 
