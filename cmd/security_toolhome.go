@@ -2,8 +2,28 @@ package cmd
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 )
+
+// contains reports whether the tool's state directory already holds at
+// least one of the named entries.
+func (h toolHome) contains(names ...string) bool {
+	return anyEntryExists(h.candidates(hostGOOS, os.Getenv), names)
+}
+
+// anyEntryExists reports whether one of the directories holds one of the
+// named entries.
+func anyEntryExists(dirs, names []string) bool {
+	for _, dir := range dirs {
+		for _, name := range names {
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // Several tools create their per-user state directory, and some start a
 // background daemon, the first time they run — even for a read-only query.

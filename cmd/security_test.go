@@ -222,12 +222,16 @@ func TestFormatSecurityInfo(t *testing.T) {
 	}
 }
 
-// TestToolOutputMissingTool verifies a tool that is not installed is
-// reported as unavailable instead of failing.
-func TestToolOutputMissingTool(t *testing.T) {
-	out, ok := toolOutput(t.Context(), "allbctl-no-such-tool", "--flag")
-	if ok || out != "" {
-		t.Errorf("toolOutput() = (%q, %v), want (\"\", false)", out, ok)
+// TestMissingSecurityToolIsNotRun verifies a tool that is not installed
+// contributes nothing instead of failing.
+func TestMissingSecurityToolIsNotRun(t *testing.T) {
+	tools := &fakeSecurityTools{outputs: map[string]string{sshAddBinary: sampleSSHAddList}}
+	host := fakeSecurityHost(goosLinux, tools)
+	host.installed = func(string) bool { return false }
+
+	info := host.gather(t.Context())
+	if len(tools.ran) != 0 || len(info.SSHKeys) != 0 {
+		t.Errorf("gather() ran %v and found %v, want neither", tools.ran, info.SSHKeys)
 	}
 }
 
@@ -335,6 +339,8 @@ func TestGatherSecurityInfoDoesNotCreateGnupgHome(t *testing.T) {
 	home := t.TempDir()
 	gnupgHome := filepath.Join(home, "gnupg-home")
 	t.Setenv("GNUPGHOME", gnupgHome)
+
+	t.Setenv("SSH_AUTH_SOCK", "")
 
 	info := gatherSecurityInfo(t.Context())
 
