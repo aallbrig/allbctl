@@ -149,3 +149,4 @@ tmp
 .vagrant/
 *.box
 .golangci.*-tmp.yml
+.claude/worktrees/

@@ -1,6 +1,6 @@
 module github.com/aallbrig/allbctl
 
-go 1.26.6
+go 1.26.11
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.41.1

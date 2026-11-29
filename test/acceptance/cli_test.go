@@ -59,7 +59,7 @@ func binary(t *testing.T) string {
 func run(t *testing.T, extraEnv []string, args ...string) result {
 	t.Helper()
 
-	home := t.TempDir()
+	home := throwawayHome(t)
 	ctx, cancel := context.WithTimeout(context.Background(), commandBudget)
 	defer cancel()
 
@@ -97,6 +97,25 @@ func run(t *testing.T, extraEnv []string, args ...string) result {
 		t.Fatalf("starting allbctl: %v", err)
 	}
 	return res
+}
+
+// throwawayHome creates an isolated home directory. Removal is best-effort
+// rather than t.TempDir's fail-on-error: tools allbctl probes can leave a
+// background daemon holding files there (gpg starts keyboxd on Windows),
+// which must not fail an otherwise passing test.
+func throwawayHome(t *testing.T) string {
+	t.Helper()
+
+	home, err := os.MkdirTemp("", "allbctl-acceptance-")
+	if err != nil {
+		t.Fatalf("creating throwaway home: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(home); err != nil {
+			t.Logf("leaving throwaway home behind: %v", err)
+		}
+	})
+	return home
 }
 
 func TestHelpListsEveryTopLevelCommand(t *testing.T) {
