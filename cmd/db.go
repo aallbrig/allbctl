@@ -580,11 +580,18 @@ func mysqlClientVersion(output string) string {
 func mariadbClientVersion(output string) string {
 	for _, marker := range []string{"Distrib ", "from "} {
 		if release := wordAfter(output, marker); release != "" {
-			release = strings.TrimRight(release, ",")
-			return strings.TrimSuffix(release, "-MariaDB")
+			return mariadbRelease(release)
 		}
 	}
-	return mysqlClientVersion(output)
+	return mariadbRelease(mysqlClientVersion(output))
+}
+
+// mariadbRelease strips what MariaDB and its packagers append to the
+// release number: "10.11.6-MariaDB," and "10.11.6-MariaDB-0+deb12u1" are
+// both release 10.11.6.
+func mariadbRelease(word string) string {
+	release, _, _ := strings.Cut(word, "-MariaDB")
+	return strings.TrimRight(release, ",")
 }
 
 // psqlVersion returns the word following "(PostgreSQL)" in psql's banner;
