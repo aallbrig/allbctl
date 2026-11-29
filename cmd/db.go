@@ -340,9 +340,16 @@ func userHomeDir() string {
 // detectAllDatabases reports on every known database whose client is
 // installed, in name order.
 func detectAllDatabases(ctx context.Context) []*DatabaseInfo {
+	return detectDatabases(ctx, knownDatabaseNames(), detectDatabase)
+}
+
+// detectDatabases probes the named databases concurrently, at most
+// statusProbeWorkers at a time, and returns those that were found in the
+// order of names. detect returns nil for a database that is not installed.
+func detectDatabases(ctx context.Context, names []string, detect func(ctx context.Context, name string) *DatabaseInfo) []*DatabaseInfo {
 	var detected []*DatabaseInfo
-	for _, dbName := range knownDatabaseNames() {
-		if info := detectDatabase(ctx, dbName); info != nil {
+	for _, info := range mapConcurrently(ctx, statusProbeWorkers, names, detect) {
+		if info != nil {
 			detected = append(detected, info)
 		}
 	}

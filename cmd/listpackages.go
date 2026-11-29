@@ -57,29 +57,57 @@ type PackageResult struct {
 	UpdateCount int
 }
 
-// gatherPackageSummary counts the packages of every given manager and
-// returns the results in the order of managers. Cancelling ctx abandons the
-// outstanding package manager queries.
+// packageProbes are the two questions asked of a package manager. They
+// are a seam: tests answer them with fixed samples instead of running the
+// managers installed on the host.
+type packageProbes struct {
+	// list returns the manager's listing of installed packages.
+	list func(ctx context.Context, manager string) string
+	// updates returns how many of them have an update pending.
+	updates func(ctx context.Context, manager string) int
+}
+
+// hostPackageProbes asks the package managers installed on this host.
+var hostPackageProbes = packageProbes{list: getPackages, updates: availableUpdateCount}
+
+// gatherPackageSummary counts the packages and pending updates of every
+// given manager and returns the results in the order of managers.
+// Cancelling ctx abandons the outstanding package manager queries.
 func gatherPackageSummary(ctx context.Context, managers []string) []PackageResult {
-	results := make([]PackageResult, len(managers))
-	var wg sync.WaitGroup
-	for i, m := range managers {
-		wg.Go(func() {
-			results[i] = summarizePackageManager(ctx, m)
-		})
+	return summarizePackageManagers(ctx, managers, hostPackageProbes)
+}
+
+// summarizePackageManagers summarizes the managers concurrently, at most
+// statusProbeWorkers at a time, in the order of managers.
+func summarizePackageManagers(ctx context.Context, managers []string, probes packageProbes) []PackageResult {
+	results := mapConcurrently(ctx, statusProbeWorkers, managers, func(ctx context.Context, manager string) PackageResult {
+		return summarizePackageManager(ctx, manager, probes)
+	})
+	for i, manager := range managers {
+		// A manager skipped after a cancellation still gets its row.
+		results[i].Manager = manager
 	}
-	wg.Wait()
 	return results
 }
 
-func summarizePackageManager(ctx context.Context, manager string) PackageResult {
+// summarizePackageManager lists a manager's packages and counts its pending
+// updates at the same time: each is a slow command (or a network look-up)
+// that does not depend on the other. The update count of a manager with no
+// packages is dropped.
+func summarizePackageManager(ctx context.Context, manager string, probes packageProbes) PackageResult {
 	result := PackageResult{Manager: manager}
-	pkgs := getPackages(ctx, manager)
-	if pkgs == "" {
+
+	var updateCount int
+	var wg sync.WaitGroup
+	wg.Go(func() { updateCount = probes.updates(ctx, manager) })
+	listing := probes.list(ctx, manager)
+	wg.Wait()
+
+	if listing == "" {
 		return result
 	}
-	result.Count = countPackages(manager, pkgs)
-	result.UpdateCount = availableUpdateCount(ctx, manager)
+	result.Count = countPackages(manager, listing)
+	result.UpdateCount = updateCount
 	return result
 }
 
@@ -257,16 +285,9 @@ func formatPackageListings(managers, listings []string) string {
 	return b.String()
 }
 
-// collectPackages queries every manager concurrently and returns the
-// listings in the order of managers.
+// collectPackages queries the managers concurrently, at most
+// statusProbeWorkers at a time, and returns the listings in the order of
+// managers.
 func collectPackages(ctx context.Context, managers []string) []string {
-	listings := make([]string, len(managers))
-	var wg sync.WaitGroup
-	for i, m := range managers {
-		wg.Go(func() {
-			listings[i] = getPackages(ctx, m)
-		})
-	}
-	wg.Wait()
-	return listings
+	return mapConcurrently(ctx, statusProbeWorkers, managers, getPackages)
 }
