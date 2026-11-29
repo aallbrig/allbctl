@@ -1,11 +1,12 @@
 package externalcmd
 
 import (
+	"os"
+	"path"
+
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	"github.com/google/go-github/github"
-	"os"
-	"path"
 )
 
 var gitProvider gitClientProvider = &GitClientProvider{}

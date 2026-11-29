@@ -14,7 +14,7 @@ import (
 // CheckForDirectory adds to output buffer based on if directory exists or not
 func CheckForDirectory(w *bytes.Buffer, dir string, dirToFind string) (err error) {
 	targetDirectory := filepath.Join(dir, dirToFind)
-	w.WriteString(fmt.Sprintf("%-30s", targetDirectory))
+	fmt.Fprintf(w, "%-30s", targetDirectory)
 	w.WriteString(" ")
 
 	dirStat, err := os.Stat(targetDirectory)
@@ -39,7 +39,7 @@ func SystemInfo(buf *bytes.Buffer) (err error) {
 		return
 	}
 
-	buf.WriteString(fmt.Sprintf("Hostname:         %s\n", hostname))
+	fmt.Fprintf(buf, "Hostname:         %s\n", hostname)
 	buf.WriteString("Operating System: ")
 
 	switch goos {
@@ -79,7 +79,7 @@ func PackageManager(buf *bytes.Buffer) (err error) {
 		buf.WriteString("Apt-Get: ")
 		packageManagerCommand = "apt-get"
 	default:
-		buf.WriteString(fmt.Sprintf("%s: ", goos))
+		fmt.Fprintf(buf, "%s: ", goos)
 	}
 
 	if commandExists(packageManagerCommand) {

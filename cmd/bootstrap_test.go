@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,13 +67,7 @@ func TestPrintBootstrapStatus_ContainsHeader(t *testing.T) {
 
 func TestBootstrapCmdAliases(t *testing.T) {
 	aliases := BootstrapCmd.Aliases
-	found := false
-	for _, a := range aliases {
-		if a == "bs" {
-			found = true
-			break
-		}
-	}
+	found := slices.Contains(aliases, "bs")
 	if !found {
 		t.Errorf("BootstrapCmd.Aliases = %v, want to contain %q", aliases, "bs")
 	}

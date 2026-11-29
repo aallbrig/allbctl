@@ -10,11 +10,12 @@ func TestExists_KnownCommands(t *testing.T) {
 	// This test checks detection logic for known package managers
 	osType := runtime.GOOS
 	var cmds []string
-	if osType == "linux" {
+	switch osType {
+	case "linux":
 		cmds = []string{"apt", "snap", "flatpak"}
-	} else if osType == "darwin" {
+	case "darwin":
 		cmds = []string{"brew"}
-	} else if osType == "windows" {
+	case "windows":
 		cmds = []string{"choco"}
 	}
 	for _, cmd := range cmds {
@@ -40,11 +41,12 @@ func TestRunCmd_InvalidCommand(t *testing.T) {
 func TestExists_AllSupportedCommands(t *testing.T) {
 	osType := runtime.GOOS
 	var cmds []string
-	if osType == "linux" {
+	switch osType {
+	case "linux":
 		cmds = []string{"apt-mark", "snap", "flatpak", "dnf", "yum", "pacman"}
-	} else if osType == "darwin" {
+	case "darwin":
 		cmds = []string{"brew"}
-	} else if osType == "windows" {
+	case "windows":
 		cmds = []string{"choco", "winget", "scoop"}
 	}
 	// Add cross-platform runtime package managers

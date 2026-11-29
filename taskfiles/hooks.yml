@@ -1,0 +1,31 @@
+# Git hook entrypoints. The scripts in githooks/ are thin shims that call
+# these tasks, so hook logic is versioned and runnable by hand.
+version: '3'
+
+tasks:
+  hooks:install:
+    desc: Point git at githooks/ and create the CI-watch sentinel files
+    cmds:
+      - git config core.hooksPath githooks
+      - mkdir -p .ci-watch/state
+      - touch .ci-watch/cicd.trigger .ci-watch/release.trigger .ci-watch/deploy-docs.trigger
+      - echo "✓ git hooks installed from githooks/"
+
+  hooks:pre-commit:
+    desc: Gate run by githooks/pre-commit — hygiene, secrets, format, lint on staged changes
+    cmds:
+      - bash scripts/dev/check-staged-hygiene.sh
+      - task: secrets:staged
+      - task: taskfile-loc
+      - bash scripts/dev/pre-commit-go.sh
+      - bash scripts/dev/pre-commit-shell.sh
+
+  hooks:commit-msg:
+    desc: 'Gate run by githooks/commit-msg — Conventional Commits. Usage: task hooks:commit-msg -- <msg-file>'
+    cmds:
+      - bash scripts/dev/check-commit-msg.sh {{.CLI_ARGS}}
+
+  hooks:pre-push:
+    desc: Gate run by githooks/pre-push — fast CI subset
+    cmds:
+      - task: ci:fast

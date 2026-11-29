@@ -2,9 +2,10 @@ package status
 
 import (
 	"fmt"
-	"github.com/stretchr/testify/assert"
 	"os"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 const fakeKey = "TESTING_allbctl_envvar_key"
@@ -23,7 +24,7 @@ func TestCheckerCanFindExistingEnvVar(t *testing.T) {
 	}
 
 	assert.True(t, result.Exists)
-	assert.True(t, result.Name == fakeKey)
+	assert.Equal(t, result.Name, fakeKey)
 	os.Unsetenv(fakeKey)
 }
 

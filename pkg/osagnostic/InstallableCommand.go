@@ -54,7 +54,7 @@ func (i InstallableCommand) Validate() (out *bytes.Buffer, err error) {
 	} else {
 		_, _ = color.New(color.FgGreen).Fprint(out, "INSTALLED")
 	}
-	out.WriteString(fmt.Sprintf(" %s", i.CommandName))
+	fmt.Fprintf(out, " %s", i.CommandName)
 
 	return
 }
@@ -66,11 +66,11 @@ func (i InstallableCommand) Install() (*bytes.Buffer, error) {
 	_, err := exec.LookPath(i.CommandName)
 	if err == nil {
 		_, _ = color.New(color.FgGreen).Fprint(out, "✅ Already installed")
-		out.WriteString(fmt.Sprintf(" %s\n", i.CommandName))
+		fmt.Fprintf(out, " %s\n", i.CommandName)
 		return out, nil
 	}
 
-	out.WriteString(fmt.Sprintf("Installing %s...\n", i.CommandName))
+	fmt.Fprintf(out, "Installing %s...\n", i.CommandName)
 
 	switch runtime.GOOS {
 	case "linux":
@@ -80,7 +80,7 @@ func (i InstallableCommand) Install() (*bytes.Buffer, error) {
 	case "windows":
 		return i.installOnWindows(out)
 	default:
-		out.WriteString(fmt.Sprintf("❌ Unsupported OS: %s\n", runtime.GOOS))
+		fmt.Fprintf(out, "❌ Unsupported OS: %s\n", runtime.GOOS)
 		return out, fmt.Errorf("unsupported operating system: %s", runtime.GOOS)
 	}
 }
@@ -158,7 +158,7 @@ func (i InstallableCommand) installWithPackageManager(out *bytes.Buffer, pmComma
 		fullCommand = fmt.Sprintf("%s --accept-source-agreements %s", pmCommand, packageName)
 	}
 
-	out.WriteString(fmt.Sprintf("Using: %s\n", fullCommand))
+	fmt.Fprintf(out, "Using: %s\n", fullCommand)
 
 	// Split the command for exec
 	var cmd *exec.Cmd
@@ -182,6 +182,6 @@ func (i InstallableCommand) installWithPackageManager(out *bytes.Buffer, pmComma
 
 func (i InstallableCommand) Uninstall() (*bytes.Buffer, error) {
 	out := bytes.NewBufferString("")
-	out.WriteString(fmt.Sprintf("❌ Cannot auto-uninstall %s - please uninstall manually\n", i.CommandName))
+	fmt.Fprintf(out, "❌ Cannot auto-uninstall %s - please uninstall manually\n", i.CommandName)
 	return out, nil
 }

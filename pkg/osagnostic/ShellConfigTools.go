@@ -58,7 +58,7 @@ func (s *ShellConfigTools) Validate() (*bytes.Buffer, error) {
 			displayPath = "$HOME" + strings.TrimPrefix(file, homeDir)
 		}
 
-		out.WriteString(fmt.Sprintf("%s:\n", displayPath))
+		fmt.Fprintf(out, "%s:\n", displayPath)
 
 		// Sort tools within each file
 		fileTools := toolsByFile[file]
@@ -69,10 +69,10 @@ func (s *ShellConfigTools) Validate() (*bytes.Buffer, error) {
 		for _, tool := range fileTools {
 			if tool.Available {
 				color.New(color.FgGreen).Fprint(out, "INSTALLED")
-				out.WriteString(fmt.Sprintf(" %s\n", tool.Tool))
+				fmt.Fprintf(out, " %s\n", tool.Tool)
 			} else {
 				color.New(color.FgRed).Fprint(out, "MISSING")
-				out.WriteString(fmt.Sprintf("   %s\n", tool.Tool))
+				fmt.Fprintf(out, "   %s\n", tool.Tool)
 				hasErrors = true
 			}
 		}
@@ -110,7 +110,7 @@ func (s *ShellConfigTools) Install() (*bytes.Buffer, error) {
 	}
 
 	out.WriteString("The following tools are referenced in your shell config but not installed:\n")
-	out.WriteString(fmt.Sprintf("  %s\n", strings.Join(missingTools, ", ")))
+	fmt.Fprintf(out, "  %s\n", strings.Join(missingTools, ", "))
 	out.WriteString("\nPlease install them manually using your package manager.\n")
 
 	return out, fmt.Errorf("cannot automatically install shell config tools")

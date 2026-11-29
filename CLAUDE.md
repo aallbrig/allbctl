@@ -8,6 +8,23 @@ When creating documentation files:
 
 ---
 
+## Verification Harness
+
+Every change must pass the harness; never bypass it (`--no-verify`, force-push to `main`, and repointing `core.hooksPath` are blocked by `.claude/hooks/guard-bash.sh`). When a gate fails, fix the cause.
+
+- **Task is the single entrypoint.** `Taskfile.yml` only wires `taskfiles/*.yml` together; each file must stay ≤ 500 lines (`task taskfile-loc`). Git hooks, Claude hooks, tmux panes and CI all call `task` targets — add a gate there, not inline in a workflow or hook.
+- **Before pushing:** `task ci` (full) or `task ci:fast` (what `pre-push` runs).
+- **Strict lint with a shrinking ratchet.** New code must pass `.golangci.yml` as-is. Legacy files are exempted per linter in the "Legacy debt ratchet" block; after fixing a file run `task lint-ratchet` and commit the smaller block. Never add entries by hand. `//nolint` needs a named linter and a reason.
+- **Host access goes through three packages:** `pkg/proc` for external commands (deadline + empty stdin; never call `exec.Command` directly), `pkg/fsscan` for directory walks (pruned, depth- and time-bounded), `pkg/redact` for anything credential-shaped before it is printed or logged.
+- **Acceptance tests** live in `test/acceptance` (build tag `acceptance`) and drive the compiled binary in a throwaway `HOME`. A new command or flag needs a case there.
+- **Config files are schema-checked** (`task schema-check`); repo-specific schemas are in `schemas/`.
+- **Commits** follow Conventional Commits (enforced by the `commit-msg` hook): `fix`/`perf`/`refactor`/… → patch, `feat` → minor, `!`/`BREAKING CHANGE` → major.
+- **This repo is public.** No secrets, tokens, real hostnames, account IDs or personal paths in code, tests, docs, commit messages, PRs or issues.
+
+See `CONTRIBUTING.md` for the full gate table.
+
+---
+
 ## Issue Identification & Labeling
 
 allbctl is a developer-facing CLI. Its issue tracker is **GitHub Issues** on this repo, not TODO comments or scratch docs. When asked to audit the codebase, review a subsystem, or "find issues," use the workflow below: identify gaps, draft candidate issues, get them labeled with the taxonomy in this file, and confirm with Andrew before filing. Do not fix the underlying problems in the same pass unless he explicitly asks you to — this workflow is about surfacing and triaging work, not doing it.
@@ -22,6 +39,7 @@ The project's own quality gates are the map of what "good" looks like — a gap 
 | CI issues | `.github/workflows/cicd.yaml`, `release.yml`, `deploy-docs.yml` — missing gates, flaky steps, drift from `Taskfile.yml` | `task ci` |
 | Lint issues | `.golangci.yml` coverage, `golangci-lint` findings, shellcheck findings on `scripts/*.sh` | `task lint-go`, `task lint-shell` |
 | Formatting issues | Unformatted Go files | `task fmt-check` |
+| Schema issues | Config files that violate their JSON Schema, or config formats with no schema in `schemas/` | `task schema-check` |
 | Command logic issues | Behavior in `cmd/*.go` that's wrong, inconsistent across subcommands, or diverges from README/Hugo docs | manual read + `go run main.go <cmd>` |
 | Parallelization / streaming opportunities | Long-running subcommands (e.g. `status`, `bootstrap`) that serialize independent work (network calls, package manager queries, per-runtime checks) instead of fanning out or streaming partial results as they arrive | read `pkg/status`, `cmd/status.go`, `cmd/bootstrap.go` |
 | Acceptance testing gaps | End-to-end CLI behavior not covered by `cmd/integration_test.go` / `cmd/commands_test.go` | `go test -run TestCLI ./cmd/...` |

@@ -1,6 +1,7 @@
 package osagnostic
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -65,13 +66,7 @@ func TestShellConfigToolChecker_ExtractTools(t *testing.T) {
 			}
 
 			for i, tool := range tc.expected {
-				found := false
-				for _, r := range result {
-					if r == tool {
-						found = true
-						break
-					}
-				}
+				found := slices.Contains(result, tool)
 				if !found {
 					t.Errorf("Expected to find tool '%s' but it was not found. Got: %v", tc.expected[i], result)
 				}

@@ -2,9 +2,11 @@ package computersetup
 
 import (
 	"bytes"
-	"github.com/aallbrig/allbctl/pkg/model"
-	"github.com/stretchr/testify/assert"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/aallbrig/allbctl/pkg/model"
 )
 
 type SpyMachineConfiguration struct {

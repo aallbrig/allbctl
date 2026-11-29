@@ -81,7 +81,7 @@ func DetectLanguages(repoPath string) ([]LanguageBreakdown, error) {
 func ParseLsTree(output string) ([]LanguageBreakdown, error) {
 	langSizes := make(map[string]int64)
 
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

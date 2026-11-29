@@ -74,7 +74,7 @@ func (c *FileCache) Get(key, version string) (json.RawMessage, bool) {
 }
 
 // Set stores a value in the cache with the given version key.
-func (c *FileCache) Set(key, version string, data interface{}) error {
+func (c *FileCache) Set(key, version string, data any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

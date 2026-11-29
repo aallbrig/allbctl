@@ -1,6 +1,7 @@
 package dotfiles
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -85,7 +86,7 @@ func pushCurrentBranch(t *testing.T, repoPath, branch string) {
 	if err := repo.Push(&git.PushOptions{
 		RemoteName: "origin",
 		RefSpecs:   []config.RefSpec{refSpec},
-	}); err != nil && err != git.NoErrAlreadyUpToDate {
+	}); err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 		t.Fatalf("Push: %v", err)
 	}
 }
@@ -97,7 +98,7 @@ func fetchOrigin(t *testing.T, repoPath string) {
 	if err != nil {
 		t.Fatalf("PlainOpen: %v", err)
 	}
-	if err := repo.Fetch(&git.FetchOptions{RemoteName: "origin"}); err != nil && err != git.NoErrAlreadyUpToDate {
+	if err := repo.Fetch(&git.FetchOptions{RemoteName: "origin"}); err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 		t.Fatalf("Fetch: %v", err)
 	}
 }

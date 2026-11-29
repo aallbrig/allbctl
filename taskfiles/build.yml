@@ -1,0 +1,68 @@
+# Build and packaging tasks.
+version: '3'
+
+vars:
+  PKG: github.com/aallbrig/allbctl/cmd
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+  COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo unknown
+  LDFLAGS: -s -w -X '{{.PKG}}.Version={{.VERSION}}' -X '{{.PKG}}.Commit={{.COMMIT}}'
+
+tasks:
+  build:
+    desc: Build bin/allbctl for the host platform with version info embedded
+    cmds:
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/allbctl{{exeExt}} .
+
+  install:
+    desc: go install allbctl with version info embedded
+    cmds:
+      - go install -trimpath -ldflags "{{.LDFLAGS}}" .
+
+  build-all:
+    desc: Cross-compile release binaries for linux/darwin/windows on amd64/arm64
+    cmds:
+      - for: [linux, darwin, windows]
+        task: _build-os
+        vars: {TARGET_OS: '{{.ITEM}}'}
+
+  _build-os:
+    internal: true
+    cmds:
+      - for: [amd64, arm64]
+        cmd: >-
+          GOOS={{.TARGET_OS}} GOARCH={{.ITEM}} CGO_ENABLED=0
+          go build -trimpath -ldflags "{{.LDFLAGS}}"
+          -o allbctl_{{.TARGET_OS}}_{{.ITEM}}{{if eq .TARGET_OS "windows"}}.exe{{end}} .
+
+  docker-build:
+    desc: Build the allbctl container image with version info baked in
+    cmds:
+      - >-
+        docker build
+        --build-arg VERSION={{.VERSION}}
+        --build-arg COMMIT={{.COMMIT}}
+        -t allbctl:latest -t allbctl:{{.VERSION}} .
+
+  docker-run:
+    desc: 'Run allbctl in a container against the host (read-only mounts). Usage: task docker-run -- status projects'
+    deps: [docker-build]
+    cmds:
+      - >-
+        docker run --rm --pid=host --net=host
+        -v /proc:/proc:ro -v /sys:/sys:ro -v /etc:/etc:ro
+        -v "$HOME:$HOME:ro" -e HOME="$HOME"
+        allbctl:latest {{.CLI_ARGS | default "status"}}
+
+  vagrant-test-windows:
+    desc: Boot the Windows 10 Vagrant VM and run the allbctl smoke-test suite
+    deps: [build-all]
+    cmds:
+      - vagrant up windows10
+      - vagrant provision windows10 --provision-with smoke-test
+
+  clean:
+    desc: Remove build artifacts and coverage output
+    cmds:
+      - rm -rf bin coverage.out coverage.html allbctl_linux_* allbctl_darwin_* allbctl_windows_*

@@ -3,9 +3,10 @@ package dotfiles
 import (
 	"bytes"
 	"fmt"
-	"github.com/fatih/color"
 	"os"
 	"os/exec"
+
+	"github.com/fatih/color"
 )
 
 type DotfilesSetup struct {
@@ -36,7 +37,7 @@ func (d DotfilesSetup) Validate() (out *bytes.Buffer, err error) {
 	// Check if dotfiles directory exists
 	if _, statErr := os.Stat(d.LocalPath); os.IsNotExist(statErr) {
 		_, _ = color.New(color.FgRed).Fprint(out, "NOT CLONED")
-		out.WriteString(fmt.Sprintf(" %s", d.LocalPath))
+		fmt.Fprintf(out, " %s", d.LocalPath)
 		err = statErr
 		return
 	}
@@ -45,13 +46,13 @@ func (d DotfilesSetup) Validate() (out *bytes.Buffer, err error) {
 	gitDir := d.LocalPath + "/.git"
 	if _, statErr := os.Stat(gitDir); os.IsNotExist(statErr) {
 		_, _ = color.New(color.FgYellow).Fprint(out, "EXISTS BUT NOT A GIT REPO")
-		out.WriteString(fmt.Sprintf(" %s", d.LocalPath))
+		fmt.Fprintf(out, " %s", d.LocalPath)
 		err = fmt.Errorf("directory exists but is not a git repository")
 		return
 	}
 
 	_, _ = color.New(color.FgGreen).Fprint(out, "CLONED")
-	out.WriteString(fmt.Sprintf(" %s", d.LocalPath))
+	fmt.Fprintf(out, " %s", d.LocalPath)
 
 	// Advisory health checks: append warnings only when something is wrong.
 	// These never set err — Install() relies on err==nil here meaning
@@ -72,7 +73,7 @@ func (d DotfilesSetup) Install() (*bytes.Buffer, error) {
 		out.WriteString("✅ Dotfiles already cloned, skipping clone\n")
 	} else {
 		// Clone the repository
-		out.WriteString(fmt.Sprintf("Cloning %s to %s...\n", d.RepoURL, d.LocalPath))
+		fmt.Fprintf(out, "Cloning %s to %s...\n", d.RepoURL, d.LocalPath)
 
 		cmd := exec.Command("git", "clone", d.RepoURL, d.LocalPath)
 		output, cloneErr := cmd.CombinedOutput()
@@ -90,9 +91,9 @@ func (d DotfilesSetup) Install() (*bytes.Buffer, error) {
 	if d.InstallScript != "" {
 		scriptPath := d.LocalPath + "/" + d.InstallScript
 		if _, statErr := os.Stat(scriptPath); os.IsNotExist(statErr) {
-			out.WriteString(fmt.Sprintf("⚠️  Install script not found: %s\n", scriptPath))
+			fmt.Fprintf(out, "⚠️  Install script not found: %s\n", scriptPath)
 		} else {
-			out.WriteString(fmt.Sprintf("Running install script: %s\n", d.InstallScript))
+			fmt.Fprintf(out, "Running install script: %s\n", d.InstallScript)
 
 			cmd := exec.Command("bash", scriptPath)
 			cmd.Dir = d.LocalPath
@@ -115,6 +116,6 @@ func (d DotfilesSetup) Install() (*bytes.Buffer, error) {
 
 func (d DotfilesSetup) Uninstall() (*bytes.Buffer, error) {
 	out := bytes.NewBufferString("")
-	out.WriteString(fmt.Sprintf("❌ Cannot auto-uninstall dotfiles from %s - please remove manually\n", d.LocalPath))
+	fmt.Fprintf(out, "❌ Cannot auto-uninstall dotfiles from %s - please remove manually\n", d.LocalPath)
 	return out, nil
 }

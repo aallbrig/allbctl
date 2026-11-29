@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Enforces Conventional Commits so version bumps can follow semver.
+set -euo pipefail
+
+exec "$(dirname "$0")/_run-task.sh" hooks:commit-msg -- "$1"

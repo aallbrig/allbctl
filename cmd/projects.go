@@ -12,11 +12,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/spf13/cobra"
+	"go.opentelemetry.io/otel"
+
 	"github.com/aallbrig/allbctl/pkg/cache"
 	"github.com/aallbrig/allbctl/pkg/languages"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
-	"github.com/spf13/cobra"
-	"go.opentelemetry.io/otel"
 )
 
 var (
@@ -100,7 +101,10 @@ Examples:
 			printProjectsSummary()
 		} else {
 			// Default: show all projects (no limit), unless --limit is specified
-			printProjectsInline(limitFlag)
+			if !printProjectsInline(limitFlag) {
+				// Asked for explicitly, so say so rather than print nothing.
+				fmt.Println("Projects: no git repositories found in ~/src")
+			}
 		}
 
 		telemetry.Logger.InfoContext(ctx, "status.projects",
@@ -202,10 +206,7 @@ func printProjectsSummary() {
 			fmt.Printf("Total repos: %d\n", len(repos))
 		}
 
-		count := 5
-		if len(filtered) < count {
-			count = len(filtered)
-		}
+		count := min(len(filtered), 5)
 		fmt.Printf("\nLast %d recently touched:\n", count)
 		showDetails := verboseFlag || showLanguages
 		printRepoTable(filtered[:count], "  ", showDetails, true)
@@ -276,22 +277,23 @@ func buildSummaryLine(repos []RepoInfo, displayMode string) string {
 	return strings.Join(parts, "  ")
 }
 
-// printProjectsInline prints a summary for the status command.
+// printProjectsInline prints a summary for the status command. It reports
+// whether anything was printed (false when ~/src has no git repositories).
 // limit controls how many recently-touched projects to show; 0 means no limit (show all).
-func printProjectsInline(limit int) {
+func printProjectsInline(limit int) bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return
+		return false
 	}
 
 	srcDir := filepath.Join(home, "src")
 	if _, err := os.Stat(srcDir); os.IsNotExist(err) {
-		return
+		return false
 	}
 
 	repos := findGitRepos(srcDir)
 	if len(repos) == 0 {
-		return
+		return false
 	}
 
 	repoInfos := getReposByModTime(repos)
@@ -320,6 +322,7 @@ func printProjectsInline(limit int) {
 		fmt.Printf("  Recently touched (%d):\n", count)
 	}
 	printRepoTable(repoInfos[:count], "    ", false, true)
+	return true
 }
 
 // findGitRepos recursively finds all git repositories in the given directory
@@ -501,7 +504,7 @@ func getGitStatusOutput(repoPath string) string {
 // File entries are tab-indented lines (e.g., "\tmodified:   foo.go" or "\tfoo.go").
 func countStatusFiles(statusOutput string) int {
 	count := 0
-	for _, line := range strings.Split(statusOutput, "\n") {
+	for line := range strings.SplitSeq(statusOutput, "\n") {
 		if strings.HasPrefix(line, "\t") {
 			count++
 		}
@@ -525,7 +528,7 @@ func countPorcelainFiles(repoPath string) (uncommitted, untracked int) {
 	if err != nil {
 		return
 	}
-	for _, line := range strings.Split(strings.TrimRight(string(output), "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimRight(string(output), "\n"), "\n") {
 		if len(line) < 2 {
 			continue
 		}

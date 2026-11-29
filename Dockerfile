@@ -35,7 +35,7 @@ COPY --from=build /allbctl /usr/local/bin/allbctl
 #     -v $HOME:$HOME:ro \
 #     allbctl status
 #
-# See `make docker-run` for a ready-made wrapper.
+# See `task docker-run` for a ready-made wrapper.
 
 ENTRYPOINT ["/usr/local/bin/allbctl"]
 CMD ["help"]

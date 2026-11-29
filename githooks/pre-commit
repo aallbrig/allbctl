@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Staged-change gates: file hygiene, secrets, formatting, lint.
+set -euo pipefail
+
+exec "$(dirname "$0")/_run-task.sh" hooks:pre-commit

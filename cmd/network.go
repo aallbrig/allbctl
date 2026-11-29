@@ -388,8 +388,8 @@ func getWiFiDetails(ifaceName string) *WiFiInfo {
 	cmd = exec.Command("iw", "dev", ifaceName, "link")
 	out, err = cmd.Output()
 	if err == nil {
-		lines := strings.Split(string(out), "\n")
-		for _, line := range lines {
+		lines := strings.SplitSeq(string(out), "\n")
+		for line := range lines {
 			if strings.Contains(line, "tx bitrate:") {
 				re := regexp.MustCompile(`tx bitrate:\s*([0-9.]+)\s*MBit/s`)
 				if matches := re.FindStringSubmatch(line); len(matches) > 1 {
@@ -422,7 +422,8 @@ func getDNSServers() ([]string, []string) {
 	systemDNS := []string{}
 	vpnDNS := []string{}
 
-	if runtime.GOOS == "linux" {
+	switch runtime.GOOS {
+	case "linux":
 		// Try resolvectl first (systemd-resolved)
 		cmd := exec.Command("resolvectl", "status")
 		out, err := cmd.Output()
@@ -461,8 +462,8 @@ func getDNSServers() ([]string, []string) {
 			cmd = exec.Command("cat", "/etc/resolv.conf")
 			out, err = cmd.Output()
 			if err == nil {
-				lines := strings.Split(string(out), "\n")
-				for _, line := range lines {
+				lines := strings.SplitSeq(string(out), "\n")
+				for line := range lines {
 					if strings.HasPrefix(line, "nameserver") {
 						parts := strings.Fields(line)
 						if len(parts) >= 2 {
@@ -472,12 +473,12 @@ func getDNSServers() ([]string, []string) {
 				}
 			}
 		}
-	} else if runtime.GOOS == "darwin" {
+	case "darwin":
 		cmd := exec.Command("scutil", "--dns")
 		out, err := cmd.Output()
 		if err == nil {
-			lines := strings.Split(string(out), "\n")
-			for _, line := range lines {
+			lines := strings.SplitSeq(string(out), "\n")
+			for line := range lines {
 				if strings.Contains(line, "nameserver[") {
 					parts := strings.Split(line, ":")
 					if len(parts) >= 2 {
@@ -487,12 +488,12 @@ func getDNSServers() ([]string, []string) {
 				}
 			}
 		}
-	} else if runtime.GOOS == "windows" {
+	case "windows":
 		cmd := exec.Command("ipconfig", "/all")
 		out, err := cmd.Output()
 		if err == nil {
-			lines := strings.Split(string(out), "\n")
-			for _, line := range lines {
+			lines := strings.SplitSeq(string(out), "\n")
+			for line := range lines {
 				if strings.Contains(line, "DNS Servers") {
 					parts := strings.Split(line, ":")
 					if len(parts) >= 2 {

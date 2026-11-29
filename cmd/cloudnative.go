@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 
@@ -200,7 +201,7 @@ func getKustomizeVersion() string {
 	}
 
 	// Parse JSON to extract kustomizeVersion
-	var result map[string]interface{}
+	var result map[string]any
 	if err := json.Unmarshal(output, &result); err != nil {
 		return ""
 	}
@@ -220,9 +221,7 @@ func detectCloudCLIs() []CloudCLIInfo {
 	var mu sync.Mutex
 
 	// Check AWS CLI
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		if exists("aws") {
 			info := CloudCLIInfo{Name: "aws"}
 			if version := getCloudCLIVersion("aws"); version != "" {
@@ -237,12 +236,10 @@ func detectCloudCLIs() []CloudCLIInfo {
 			clis = append(clis, info)
 			mu.Unlock()
 		}
-	}()
+	})
 
 	// Check gcloud CLI
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		if exists("gcloud") {
 			info := CloudCLIInfo{Name: "gcloud"}
 			if version := getCloudCLIVersion("gcloud"); version != "" {
@@ -257,12 +254,10 @@ func detectCloudCLIs() []CloudCLIInfo {
 			clis = append(clis, info)
 			mu.Unlock()
 		}
-	}()
+	})
 
 	// Check Azure CLI
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		if exists("az") {
 			info := CloudCLIInfo{Name: "az"}
 			if version := getCloudCLIVersion("az"); version != "" {
@@ -277,12 +272,10 @@ func detectCloudCLIs() []CloudCLIInfo {
 			clis = append(clis, info)
 			mu.Unlock()
 		}
-	}()
+	})
 
 	// Check kubectl
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		if exists("kubectl") {
 			info := CloudCLIInfo{Name: "kubectl"}
 			if version := getCloudCLIVersion("kubectl"); version != "" {
@@ -300,7 +293,7 @@ func detectCloudCLIs() []CloudCLIInfo {
 			clis = append(clis, info)
 			mu.Unlock()
 		}
-	}()
+	})
 
 	wg.Wait()
 	return clis
@@ -360,10 +353,10 @@ func extractCloudCLIVersion(cli, output string) string {
 	case "kubectl":
 		// "Client Version: v1.28.0" or "v1.28.0"
 		if strings.Contains(firstLine, "Client Version:") {
-			parts := strings.Fields(firstLine)
-			for _, part := range parts {
-				if strings.HasPrefix(part, "v") {
-					return strings.TrimPrefix(part, "v")
+			parts := strings.FieldsSeq(firstLine)
+			for part := range parts {
+				if after, ok := strings.CutPrefix(part, "v"); ok {
+					return after
 				}
 			}
 		}
@@ -521,19 +514,21 @@ func printCloudNativeSummary(ctx context.Context) {
 
 		// Print profile/context count (kubectl uses contexts, others use profiles)
 		if cli.Name == "kubectl" {
-			if cli.ProfileCount == 0 {
+			switch cli.ProfileCount {
+			case 0:
 				fmt.Printf(" - 0 contexts")
-			} else if cli.ProfileCount == 1 {
+			case 1:
 				fmt.Printf(" - 1 context")
-			} else {
+			default:
 				fmt.Printf(" - %d contexts", cli.ProfileCount)
 			}
 		} else {
-			if cli.ProfileCount == 0 {
+			switch cli.ProfileCount {
+			case 0:
 				fmt.Printf(" - 0 profiles")
-			} else if cli.ProfileCount == 1 {
+			case 1:
 				fmt.Printf(" - 1 profile")
-			} else {
+			default:
 				fmt.Printf(" - %d profiles", cli.ProfileCount)
 			}
 		}
@@ -592,13 +587,7 @@ func printAWSDetails(ctx context.Context) {
 	var profiles []string
 	if profileFlag != "" {
 		// Check if specified profile exists
-		profileExists := false
-		for _, p := range allProfiles {
-			if p == profileFlag {
-				profileExists = true
-				break
-			}
-		}
+		profileExists := slices.Contains(allProfiles, profileFlag)
 		if !profileExists {
 			fmt.Printf("Profile '%s' not found. Available profiles: %v\n", profileFlag, allProfiles)
 			return
@@ -650,7 +639,7 @@ func printAWSProfileResources(profile string, isDefaultProfile bool) {
 	}
 
 	// Build profile header
-	profileHeader := fmt.Sprintf("Profile: %s", profile)
+	profileHeader := "Profile: " + profile
 	if isDefaultProfile {
 		profileHeader += " (default)"
 	}
@@ -802,7 +791,7 @@ func queryAWSRegion(profile, region string, isDefaultRegion bool) {
 
 	// Only print if there are resources
 	if total > 0 {
-		regionLabel := fmt.Sprintf("  Region: %s", region)
+		regionLabel := "  Region: " + region
 		if isDefaultRegion {
 			regionLabel += " (default)"
 		}

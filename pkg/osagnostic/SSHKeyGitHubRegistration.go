@@ -33,9 +33,9 @@ func (s SSHKeyGitHubRegistration) Validate() (out *bytes.Buffer, err error) {
 	// Check if SSH key exists
 	if _, statErr := os.Stat(s.KeyPath); os.IsNotExist(statErr) {
 		_, _ = color.New(color.FgRed).Fprint(out, "SSH KEY NOT FOUND")
-		out.WriteString(fmt.Sprintf(" %s", s.KeyPath))
+		fmt.Fprintf(out, " %s", s.KeyPath)
 		err = statErr
-		return
+		return out, err
 	}
 
 	// Check if GitHub CLI is available
@@ -43,7 +43,7 @@ func (s SSHKeyGitHubRegistration) Validate() (out *bytes.Buffer, err error) {
 		_, _ = color.New(color.FgRed).Fprint(out, "GITHUB CLI NOT FOUND")
 		out.WriteString(" (required for SSH key registration)")
 		err = ghErr
-		return
+		return out, err
 	}
 
 	// Check if SSH key is already registered
@@ -51,7 +51,7 @@ func (s SSHKeyGitHubRegistration) Validate() (out *bytes.Buffer, err error) {
 	if readErr != nil {
 		_, _ = color.New(color.FgRed).Fprint(out, "CANNOT READ SSH KEY")
 		err = readErr
-		return
+		return out, err
 	}
 
 	// Extract just the key part (without comment)
@@ -59,7 +59,7 @@ func (s SSHKeyGitHubRegistration) Validate() (out *bytes.Buffer, err error) {
 	if len(keyParts) < 2 {
 		_, _ = color.New(color.FgRed).Fprint(out, "INVALID SSH KEY FORMAT")
 		err = fmt.Errorf("invalid SSH key format")
-		return
+		return out, err
 	}
 	publicKey := keyParts[1]
 
@@ -74,7 +74,7 @@ func (s SSHKeyGitHubRegistration) Validate() (out *bytes.Buffer, err error) {
 			_, _ = color.New(color.FgRed).Fprint(out, "CANNOT LIST GITHUB SSH KEYS")
 		}
 		err = listErr
-		return
+		return out, err
 	}
 
 	if strings.Contains(string(output), publicKey) {
@@ -84,7 +84,7 @@ func (s SSHKeyGitHubRegistration) Validate() (out *bytes.Buffer, err error) {
 		err = fmt.Errorf("SSH key not registered")
 	}
 
-	return
+	return out, err
 }
 
 func (s SSHKeyGitHubRegistration) Install() (*bytes.Buffer, error) {

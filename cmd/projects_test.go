@@ -31,7 +31,6 @@ func TestFindGitRepos(t *testing.T) {
 	_ = os.MkdirAll(repo2, 0755)
 	//nolint:errcheck // Test setup
 	_ = os.MkdirAll(nestedRepo, 0755)
-	//nolint:errcheck // Test setup
 
 	// Create non-repo directory
 	_ = os.MkdirAll(filepath.Join(tmpDir, "not-a-repo"), 0755) //nolint:errcheck // Test setup

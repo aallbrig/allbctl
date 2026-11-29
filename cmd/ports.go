@@ -81,8 +81,8 @@ func gatherPortsInfo() *PortInfo {
 			cmd := exec.Command("ss", "-tulpn")
 			out, err := cmd.Output()
 			if err == nil {
-				lines := strings.Split(string(out), "\n")
-				for _, line := range lines {
+				lines := strings.SplitSeq(string(out), "\n")
+				for line := range lines {
 					line = strings.TrimSpace(line)
 					if line == "" || strings.HasPrefix(line, "Netid") || strings.HasPrefix(line, "State") {
 						continue
@@ -121,8 +121,8 @@ func gatherPortsInfo() *PortInfo {
 			cmd := exec.Command("netstat", "-tulpn")
 			out, err := cmd.Output()
 			if err == nil {
-				lines := strings.Split(string(out), "\n")
-				for _, line := range lines {
+				lines := strings.SplitSeq(string(out), "\n")
+				for line := range lines {
 					line = strings.TrimSpace(line)
 					if line == "" || strings.HasPrefix(line, "Active") || strings.HasPrefix(line, "Proto") {
 						continue
@@ -164,8 +164,8 @@ func gatherPortsInfo() *PortInfo {
 			cmd := exec.Command("lsof", "-iTCP", "-sTCP:LISTEN", "-P", "-n")
 			out, err := cmd.Output()
 			if err == nil {
-				lines := strings.Split(string(out), "\n")
-				for _, line := range lines {
+				lines := strings.SplitSeq(string(out), "\n")
+				for line := range lines {
 					line = strings.TrimSpace(line)
 					if line == "" || strings.HasPrefix(line, "COMMAND") {
 						continue
@@ -185,8 +185,8 @@ func gatherPortsInfo() *PortInfo {
 			cmd = exec.Command("lsof", "-iUDP", "-P", "-n")
 			out, err = cmd.Output()
 			if err == nil {
-				lines := strings.Split(string(out), "\n")
-				for _, line := range lines {
+				lines := strings.SplitSeq(string(out), "\n")
+				for line := range lines {
 					line = strings.TrimSpace(line)
 					if line == "" || strings.HasPrefix(line, "COMMAND") {
 						continue
@@ -208,8 +208,8 @@ func gatherPortsInfo() *PortInfo {
 			cmd := exec.Command("netstat", "-ano")
 			out, err := cmd.Output()
 			if err == nil {
-				lines := strings.Split(string(out), "\n")
-				for _, line := range lines {
+				lines := strings.SplitSeq(string(out), "\n")
+				for line := range lines {
 					line = strings.TrimSpace(line)
 					if line == "" || strings.HasPrefix(line, "Active") || strings.HasPrefix(line, "Proto") {
 						continue

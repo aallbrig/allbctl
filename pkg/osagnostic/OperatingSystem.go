@@ -1,10 +1,11 @@
 package osagnostic
 
 import (
-	"github.com/mitchellh/go-homedir"
 	"os"
 	"runtime"
 	"strings"
+
+	"github.com/mitchellh/go-homedir"
 )
 
 func NewOperatingSystem() *OperatingSystem {

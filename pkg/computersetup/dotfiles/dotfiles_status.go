@@ -3,6 +3,7 @@ package dotfiles
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -75,7 +76,7 @@ func appendGitWarnings(d DotfilesSetup, out *bytes.Buffer) {
 		plumbing.NewRemoteReferenceName("origin", branch), true)
 	if err != nil {
 		writeWarning(out,
-			fmt.Sprintf("no cached upstream ref for origin/%s", branch),
+			"no cached upstream ref for origin/"+branch,
 			fmt.Sprintf("cd %s && git fetch", d.LocalPath))
 		return
 	}
@@ -121,13 +122,13 @@ func appendModularDotfileWarnings(d DotfilesSetup, out *bytes.Buffer) {
 		info, lstatErr := os.Lstat(homeFile)
 		if lstatErr != nil {
 			writeWarning(out,
-				fmt.Sprintf("%s not symlinked into $HOME", name),
+				name+" not symlinked into $HOME",
 				fmt.Sprintf("cd %s && ./fresh.sh", d.LocalPath))
 			continue
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
 			writeWarning(out,
-				fmt.Sprintf("%s in $HOME is a regular file (shadows dotfiles)", name),
+				name+" in $HOME is a regular file (shadows dotfiles)",
 				fmt.Sprintf("rm %s && cd %s && ./fresh.sh", homeFile, d.LocalPath))
 			continue
 		}
@@ -147,7 +148,7 @@ func appendModularDotfileWarnings(d DotfilesSetup, out *bytes.Buffer) {
 		}
 		if targetAbs != repoFile {
 			writeWarning(out,
-				fmt.Sprintf("%s symlink does not point into dotfiles repo", name),
+				name+" symlink does not point into dotfiles repo",
 				fmt.Sprintf("cd %s && ./fresh.sh", d.LocalPath))
 		}
 	}
@@ -218,7 +219,7 @@ func fetchWithHardTimeout(repo *git.Repository, timeout time.Duration) error {
 
 	select {
 	case err := <-done:
-		if err == nil || err == git.NoErrAlreadyUpToDate {
+		if err == nil || errors.Is(err, git.NoErrAlreadyUpToDate) {
 			return nil
 		}
 		return err

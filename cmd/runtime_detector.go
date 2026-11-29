@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,9 +56,7 @@ func getAllRuntimeChecks() map[string]RuntimeCheck {
 
 	// Add gaming platforms
 	gamingChecks := detectGamingPlatforms()
-	for name, check := range gamingChecks {
-		checks[name] = check
-	}
+	maps.Copy(checks, gamingChecks)
 
 	return checks
 }
@@ -123,11 +122,12 @@ func formatRuntimesOutput(runtimes []RuntimeInfo) string {
 	gaming := []RuntimeInfo{}
 
 	for _, rt := range runtimes {
-		if rt.Category == "language" {
+		switch rt.Category {
+		case "language":
 			languages = append(languages, rt)
-		} else if rt.Category == "version-manager" {
+		case "version-manager":
 			versionManagers = append(versionManagers, rt)
-		} else if rt.Category == "gaming" {
+		case "gaming":
 			gaming = append(gaming, rt)
 		}
 	}
@@ -137,7 +137,7 @@ func formatRuntimesOutput(runtimes []RuntimeInfo) string {
 	if len(languages) > 0 {
 		output.WriteString("Languages:\n")
 		for _, rt := range languages {
-			output.WriteString(fmt.Sprintf("  %-15s %s\n", rt.Name+":", rt.Version))
+			fmt.Fprintf(&output, "  %-15s %s\n", rt.Name+":", rt.Version)
 		}
 		output.WriteString("\n")
 	}
@@ -145,7 +145,7 @@ func formatRuntimesOutput(runtimes []RuntimeInfo) string {
 	if len(versionManagers) > 0 {
 		output.WriteString("Version Managers:\n")
 		for _, rt := range versionManagers {
-			output.WriteString(fmt.Sprintf("  %-15s %s\n", rt.Name+":", rt.Version))
+			fmt.Fprintf(&output, "  %-15s %s\n", rt.Name+":", rt.Version)
 		}
 		output.WriteString("\n")
 	}
@@ -153,7 +153,7 @@ func formatRuntimesOutput(runtimes []RuntimeInfo) string {
 	if len(gaming) > 0 {
 		output.WriteString("Gaming Platforms:\n")
 		for _, rt := range gaming {
-			output.WriteString(fmt.Sprintf("  %-15s %s\n", rt.Name+":", rt.Version))
+			fmt.Fprintf(&output, "  %-15s %s\n", rt.Name+":", rt.Version)
 		}
 	}
 
@@ -219,8 +219,8 @@ func extractVersionNumber(versionOutput string) string {
 
 	// For "node v18.0.0" or "Node.js v18.0.0"
 	if strings.Contains(strings.ToLower(output), "node") || strings.HasPrefix(output, "v") {
-		parts := strings.Fields(output)
-		for _, part := range parts {
+		parts := strings.FieldsSeq(output)
+		for part := range parts {
 			if strings.HasPrefix(part, "v") && len(part) > 1 {
 				return strings.TrimPrefix(part, "v")
 			}
@@ -243,10 +243,10 @@ func extractVersionNumber(versionOutput string) string {
 	// For "This is perl 5, version 38, subversion 2 (v5.38.2)"
 	if strings.Contains(output, "perl") {
 		// Look for version in parentheses like (v5.38.2)
-		if idx := strings.Index(output, "(v"); idx >= 0 {
-			rest := output[idx+2:]
-			if endIdx := strings.Index(rest, ")"); endIdx >= 0 {
-				return rest[:endIdx]
+		if _, after, ok := strings.Cut(output, "(v"); ok {
+			rest := after
+			if before, _, ok := strings.Cut(rest, ")"); ok {
+				return before
 			}
 		}
 		// Try "version X, subversion Y" pattern
@@ -255,10 +255,10 @@ func extractVersionNumber(versionOutput string) string {
 			var versionParts []string
 			for _, part := range parts {
 				part = strings.TrimSpace(part)
-				if strings.HasPrefix(part, "version ") {
-					versionParts = append(versionParts, strings.TrimPrefix(part, "version "))
-				} else if strings.HasPrefix(part, "subversion ") {
-					versionParts = append(versionParts, strings.TrimPrefix(part, "subversion "))
+				if after, ok := strings.CutPrefix(part, "version "); ok {
+					versionParts = append(versionParts, after)
+				} else if after, ok := strings.CutPrefix(part, "subversion "); ok {
+					versionParts = append(versionParts, after)
 				}
 			}
 			if len(versionParts) >= 2 {
@@ -299,8 +299,8 @@ func extractVersionNumber(versionOutput string) string {
 	}
 
 	// Generic: try to find version-like pattern (e.g., "1.2.3")
-	fields := strings.Fields(output)
-	for _, field := range fields {
+	fields := strings.FieldsSeq(output)
+	for field := range fields {
 		// Check if field looks like a version (contains digits and dots)
 		if strings.Contains(field, ".") {
 			// Clean up any surrounding characters
@@ -364,7 +364,7 @@ func detectSteamCommand() []string {
 		}
 		for _, path := range linuxPaths {
 			if _, err := os.Stat(path); err == nil {
-				return []string{"bash", "-c", fmt.Sprintf("%s --version 2>/dev/null | head -1 || echo 'Steam (installed)'", path)}
+				return []string{"bash", "-c", path + " --version 2>/dev/null | head -1 || echo 'Steam (installed)'"}
 			}
 		}
 

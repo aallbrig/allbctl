@@ -3,6 +3,8 @@ package computersetup
 import (
 	"bytes"
 	"fmt"
+	"slices"
+
 	"github.com/aallbrig/allbctl/pkg/model"
 )
 
@@ -14,7 +16,7 @@ func (t MachineTweaker) ApplyConfiguration() ([]error, *bytes.Buffer) {
 	out := bytes.NewBufferString("")
 	var errs []error
 	for _, configuration := range t.MachineConfiguration {
-		out.WriteString(fmt.Sprintf("Applying configuration: %s\n", configuration.Name()))
+		fmt.Fprintf(out, "Applying configuration: %s\n", configuration.Name())
 		validateOut, err := configuration.Validate()
 		out.WriteString(validateOut.String() + "\n")
 
@@ -35,7 +37,7 @@ func (t MachineTweaker) ConfigurationStatus() (errs []error, out *bytes.Buffer) 
 	out = bytes.NewBufferString("")
 
 	for _, configuration := range t.MachineConfiguration {
-		out.WriteString(fmt.Sprintf("%s\n-----\n", configuration.Name()))
+		fmt.Fprintf(out, "%s\n-----\n", configuration.Name())
 		validateOut, err := configuration.Validate()
 		out.WriteString(validateOut.String() + "\n")
 
@@ -51,8 +53,8 @@ func (t MachineTweaker) ResetConfiguration() (errs []error, out *bytes.Buffer) {
 	out = bytes.NewBufferString("")
 
 	// Uninstall in reverse
-	for i := len(t.MachineConfiguration) - 1; i >= 0; i-- {
-		configuration := t.MachineConfiguration[i]
+	for _, configuration := range slices.Backward(t.MachineConfiguration) {
+
 		uninstallOut, err := configuration.Uninstall()
 		out.WriteString(uninstallOut.String() + "\n")
 

@@ -6,12 +6,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/aallbrig/allbctl/pkg/fsscan"
+	"github.com/aallbrig/allbctl/pkg/redact"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
@@ -229,35 +234,43 @@ func detectDatabase(dbName string) *DatabaseInfo {
 	return info
 }
 
-func findDatabaseFiles(extensions []string) []string {
-	var files []string
+// databaseFileScanBudget caps how long status spends looking for database
+// files under ~/src. The scan is best-effort: a partial answer in bounded
+// time beats a complete answer that stalls the whole command.
+const databaseFileScanBudget = 3 * time.Second
+
+// databaseFileExtensions is every extension any file-based database declares.
+func databaseFileExtensions() []string {
+	var extensions []string
+	for _, config := range databaseConfigs {
+		extensions = append(extensions, config.fileExtensions...)
+	}
+	return extensions
+}
+
+// scanDatabaseFiles walks ~/src once per process, for all database types at
+// once, and returns the matches grouped by extension.
+var scanDatabaseFiles = sync.OnceValue(func() map[string][]string {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
-		return files
-	}
-
-	srcDir := filepath.Join(homeDir, "src")
-	if _, err := os.Stat(srcDir); os.IsNotExist(err) {
-		return files
-	}
-
-	// Walk the directory, ignoring errors as missing files shouldn't break the detection
-	// nolint:errcheck
-	_ = filepath.Walk(srcDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if !info.IsDir() {
-			for _, ext := range extensions {
-				if strings.HasSuffix(strings.ToLower(info.Name()), ext) {
-					files = append(files, path)
-					break
-				}
-			}
-		}
 		return nil
-	})
+	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), databaseFileScanBudget)
+	defer cancel()
+
+	found, _ := fsscan.FindByExtension(ctx, filepath.Join(homeDir, "src"), databaseFileExtensions(), fsscan.Options{})
+	return found
+})
+
+func findDatabaseFiles(extensions []string) []string {
+	byExtension := scanDatabaseFiles()
+
+	var files []string
+	for _, ext := range extensions {
+		files = append(files, byExtension[strings.ToLower(ext)]...)
+	}
+	sort.Strings(files)
 	return files
 }
 
@@ -377,8 +390,13 @@ func printDatabaseInfo(info *DatabaseInfo, detailed bool) {
 		// Environment variables
 		if len(info.EnvVars) > 0 {
 			fmt.Printf("  Environment Variables:\n")
-			for key, value := range info.EnvVars {
-				fmt.Printf("    %s=%s\n", key, value)
+			keys := make([]string, 0, len(info.EnvVars))
+			for key := range info.EnvVars {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				fmt.Printf("    %s=%s\n", key, redact.EnvValue(key, info.EnvVars[key]))
 			}
 		}
 	} else if len(info.DatabaseFiles) > 0 {

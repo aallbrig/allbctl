@@ -32,7 +32,6 @@ import (
 	otlpmetrichttp "go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	otlptracehttp "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/exporters/stdout/stdouttrace"
-	"go.opentelemetry.io/otel/log/global"
 	"go.opentelemetry.io/otel/metric"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
@@ -207,7 +206,7 @@ func Setup(ctx context.Context, debug bool) (shutdown func(context.Context) erro
 				sdklog.WithResource(res),
 				sdklog.WithProcessor(sdklog.NewBatchProcessor(otlpLogExp)),
 			)
-			global.SetLoggerProvider(lp)
+			otel.SetLoggerProvider(lp)
 			logHandlers = append(logHandlers,
 				otelslog.NewHandler(instrumentationScope, otelslog.WithLoggerProvider(lp)),
 			)
@@ -271,7 +270,7 @@ func logMetric(m metricdata.Metrics) {
 
 	log := func(extra ...slog.Attr) func(attrs attribute.Set) {
 		return func(attrs attribute.Set) {
-			all := append(append(base, extra...), attrsToSlogAttr(attrs)...) //nolint:gocritic
+			all := append(append(base, extra...), attrsToSlogAttr(attrs)...)
 			Logger.LogAttrs(context.Background(), slog.LevelInfo, "otel.metric", all...)
 		}
 	}

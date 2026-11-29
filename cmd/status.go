@@ -244,8 +244,8 @@ func parseBrowserVersion(output string) string {
 	// "Gtk-Message: ...\nChromium 143.0.7499.169"
 
 	// Process each line to find the browser version line
-	lines := strings.Split(output, "\n")
-	for _, line := range lines {
+	lines := strings.SplitSeq(output, "\n")
+	for line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -616,8 +616,8 @@ func getNvidiaGPUInfo() []GPUInfo {
 		return gpus
 	}
 
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	for _, line := range lines {
+	lines := strings.SplitSeq(strings.TrimSpace(string(out)), "\n")
+	for line := range lines {
 		fields := strings.Split(line, ",")
 		if len(fields) >= 6 {
 			gpu := GPUInfo{
@@ -646,8 +646,8 @@ func getLinuxGPUInfo() []GPUInfo {
 		return gpus
 	}
 
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	for _, line := range lines {
+	lines := strings.SplitSeq(strings.TrimSpace(string(out)), "\n")
+	for line := range lines {
 		if line == "" {
 			continue
 		}
@@ -856,12 +856,13 @@ func getDetailedCPUInfo() CPUDetails {
 	}
 
 	// On Linux, use lscpu for more detailed information
-	if runtime.GOOS == "linux" {
+	switch runtime.GOOS {
+	case "linux":
 		cmd := exec.Command("lscpu")
 		out, err := cmd.Output()
 		if err == nil {
-			lines := strings.Split(string(out), "\n")
-			for _, line := range lines {
+			lines := strings.SplitSeq(string(out), "\n")
+			for line := range lines {
 				if strings.HasPrefix(line, "Architecture:") {
 					details.Architecture = strings.TrimSpace(strings.SplitN(line, ":", 2)[1])
 				} else if strings.HasPrefix(line, "Thread(s) per core:") {
@@ -886,7 +887,7 @@ func getDetailedCPUInfo() CPUDetails {
 				}
 			}
 		}
-	} else if runtime.GOOS == "darwin" {
+	case "darwin":
 		// On macOS, use sysctl for detailed information
 		cmd := exec.Command("sysctl", "-n", "machdep.cpu.brand_string")
 		if out, err := cmd.Output(); err == nil {
@@ -931,7 +932,7 @@ func getDetailedCPUInfo() CPUDetails {
 				details.BaseClock = fmt.Sprintf("%.2f GHz", float64(hz)/1e9)
 			}
 		}
-	} else if runtime.GOOS == "windows" {
+	case "windows":
 		// On Windows, use wmic
 		cmd := exec.Command("wmic", "cpu", "get", "Name")
 		if out, err := cmd.Output(); err == nil {
@@ -1094,7 +1095,7 @@ func getRouterIP() string {
 		cmd := exec.Command("route", "-n", "get", "default")
 		out, err := cmd.Output()
 		if err == nil {
-			for _, line := range strings.Split(string(out), "\n") {
+			for line := range strings.SplitSeq(string(out), "\n") {
 				if strings.Contains(line, "gateway:") {
 					parts := strings.Fields(line)
 					if len(parts) >= 2 {
@@ -1107,7 +1108,7 @@ func getRouterIP() string {
 		cmd := exec.Command("ipconfig")
 		out, err := cmd.Output()
 		if err == nil {
-			for _, line := range strings.Split(string(out), "\n") {
+			for line := range strings.SplitSeq(string(out), "\n") {
 				if strings.Contains(line, "Default Gateway") {
 					parts := strings.Split(line, ":")
 					if len(parts) >= 2 {
@@ -1248,8 +1249,8 @@ func extractAIAgentVersion(agent, output string) string {
 		return firstLine
 	case "aider":
 		// "aider 0.50.0" -> "0.50.0"
-		if strings.HasPrefix(firstLine, "aider ") {
-			return strings.TrimPrefix(firstLine, "aider ")
+		if after, ok := strings.CutPrefix(firstLine, "aider "); ok {
+			return after
 		}
 		return firstLine
 	case "ollama":
@@ -1639,8 +1640,8 @@ func extractPackageManagerVersion(manager, output string) string {
 		}
 	case "flatpak":
 		// "Flatpak 1.14.6" -> "1.14.6"
-		if strings.HasPrefix(output, "Flatpak ") {
-			return strings.TrimPrefix(output, "Flatpak ")
+		if after, ok := strings.CutPrefix(output, "Flatpak "); ok {
+			return after
 		}
 	case "snap":
 		// "snap    2.63" -> "2.63"
@@ -1679,8 +1680,8 @@ func extractPackageManagerVersion(manager, output string) string {
 		}
 	case "brew":
 		// "Homebrew 4.0.0" or just "4.0.0"
-		if strings.HasPrefix(output, "Homebrew ") {
-			return strings.TrimPrefix(output, "Homebrew ")
+		if after, ok := strings.CutPrefix(output, "Homebrew "); ok {
+			return after
 		}
 		return output
 	case "dnf", "yum":
@@ -1689,8 +1690,8 @@ func extractPackageManagerVersion(manager, output string) string {
 	case "pacman":
 		// "Pacman v6.0.1 - libalpm v13.0.1" -> "6.0.1"
 		if strings.Contains(output, "Pacman v") {
-			parts := strings.Fields(output)
-			for _, part := range parts {
+			parts := strings.FieldsSeq(output)
+			for part := range parts {
 				if strings.HasPrefix(part, "v") && len(part) > 1 {
 					return strings.TrimPrefix(part, "v")
 				}
@@ -1705,8 +1706,8 @@ func extractPackageManagerVersion(manager, output string) string {
 	}
 
 	// Generic: try to extract version-like pattern
-	fields := strings.Fields(output)
-	for _, field := range fields {
+	fields := strings.FieldsSeq(output)
+	for field := range fields {
 		if strings.Contains(field, ".") {
 			field = strings.Trim(field, "()[]{}\"',")
 			if len(field) > 0 && (field[0] >= '0' && field[0] <= '9') {
@@ -1771,20 +1772,20 @@ func extractVersionManagerVersion(manager, output string) string {
 		return firstLine
 	case "pyenv":
 		// "pyenv 2.3.0" -> "2.3.0"
-		if strings.HasPrefix(firstLine, "pyenv ") {
-			return strings.TrimPrefix(firstLine, "pyenv ")
+		if after, ok := strings.CutPrefix(firstLine, "pyenv "); ok {
+			return after
 		}
 		return firstLine
 	case "rbenv":
 		// "rbenv 1.2.0" -> "1.2.0"
-		if strings.HasPrefix(firstLine, "rbenv ") {
-			return strings.TrimPrefix(firstLine, "rbenv ")
+		if after, ok := strings.CutPrefix(firstLine, "rbenv "); ok {
+			return after
 		}
 		return firstLine
 	case "jenv":
 		// "jenv 0.5.6" -> "0.5.6"
-		if strings.HasPrefix(firstLine, "jenv ") {
-			return strings.TrimPrefix(firstLine, "jenv ")
+		if after, ok := strings.CutPrefix(firstLine, "jenv "); ok {
+			return after
 		}
 		return firstLine
 	case "rustup":
@@ -1798,8 +1799,8 @@ func extractVersionManagerVersion(manager, output string) string {
 		return firstLine
 	case "asdf":
 		// "v0.14.0" -> "0.14.0"
-		if strings.HasPrefix(firstLine, "v") {
-			return strings.TrimPrefix(firstLine, "v")
+		if after, ok := strings.CutPrefix(firstLine, "v"); ok {
+			return after
 		}
 		return firstLine
 	case "sdkman":
@@ -1817,8 +1818,8 @@ func extractVersionManagerVersion(manager, output string) string {
 	}
 
 	// Generic: try to extract version-like pattern
-	fields := strings.Fields(firstLine)
-	for _, field := range fields {
+	fields := strings.FieldsSeq(firstLine)
+	for field := range fields {
 		if strings.Contains(field, ".") {
 			field = strings.Trim(field, "()[]{}\"',vV")
 			if len(field) > 0 && (field[0] >= '0' && field[0] <= '9') {

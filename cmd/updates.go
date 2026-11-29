@@ -68,10 +68,7 @@ func checkAptUpdates() (int, error) {
 
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 	// First line is "Listing...", so subtract 1
-	count := len(lines) - 1
-	if count < 0 {
-		count = 0
-	}
+	count := max(len(lines)-1, 0)
 	return count, nil
 }
 
@@ -102,10 +99,7 @@ func checkSnapUpdates() (int, error) {
 
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 	// Skip header line
-	count := len(lines) - 1
-	if count < 0 {
-		count = 0
-	}
+	count := max(len(lines)-1, 0)
 	return count, nil
 }
 
@@ -201,7 +195,7 @@ func checkNpmUpdates() (int, error) {
 		return 0, err
 	}
 
-	var outdated map[string]interface{}
+	var outdated map[string]any
 	if err := json.Unmarshal(output, &outdated); err != nil {
 		return 0, nil
 	}
@@ -223,7 +217,7 @@ func checkPipUpdates() (int, error) {
 		return 0, nil // Silently fail if pip times out or is unavailable
 	}
 
-	var outdated []interface{}
+	var outdated []any
 	if err := json.Unmarshal(output, &outdated); err != nil {
 		return 0, nil
 	}
@@ -294,8 +288,8 @@ func checkNodeJSUpdate(current string) *UpdateInfo {
 	}
 
 	var releases []struct {
-		Version string      `json:"version"`
-		LTS     interface{} `json:"lts"`
+		Version string `json:"version"`
+		LTS     any    `json:"lts"`
 	}
 
 	if err := json.Unmarshal(body, &releases); err != nil {
@@ -407,7 +401,7 @@ func checkJavaUpdate(current string) *UpdateInfo {
 	// Java LTS versions: 8, 11, 17, 21
 	ltsVersions := []string{"21", "17", "11", "8"}
 
-	currentMajor := strings.Split(current, ".")[0]
+	currentMajor, _, _ := strings.Cut(current, ".")
 
 	for _, lts := range ltsVersions {
 		if compareVersions(lts, currentMajor) > 0 {
@@ -489,7 +483,7 @@ func checkGitHubRelease(repo, current string) *UpdateInfo {
 	client := &http.Client{Timeout: 3 * time.Second}
 	url := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", repo)
 
-	req, err := http.NewRequest("GET", url, nil)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil
 	}
@@ -503,7 +497,7 @@ func checkGitHubRelease(repo, current string) *UpdateInfo {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		return nil
 	}
 
@@ -538,10 +532,7 @@ func compareVersions(v1, v2 string) int {
 	v1Parts := strings.Split(v1, ".")
 	v2Parts := strings.Split(v2, ".")
 
-	maxLen := len(v1Parts)
-	if len(v2Parts) > maxLen {
-		maxLen = len(v2Parts)
-	}
+	maxLen := max(len(v2Parts), len(v1Parts))
 
 	for i := 0; i < maxLen; i++ {
 		var v1Part, v2Part int

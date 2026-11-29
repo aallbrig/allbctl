@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -176,7 +177,7 @@ func filterUpdatableManagers() []packageManagerUpdate {
 func runUpdateCommand(args []string, needsSudo bool) error {
 	if needsSudo {
 		if !exists("sudo") {
-			return fmt.Errorf("sudo is required but not found on PATH")
+			return errors.New("sudo is required but not found on PATH")
 		}
 		args = append([]string{"sudo"}, args...)
 	}

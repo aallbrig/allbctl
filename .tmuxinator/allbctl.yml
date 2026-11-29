@@ -3,14 +3,21 @@
 # Or:         task dev
 #
 # Prerequisites:
-#   brew install tmuxinator watchexec
+#   tmux, tmuxinator, watchexec  (macOS: brew install …; Linux/WSL: your package manager)
 #   docker (for the Grafana LGTM stack)
+#   `task setup` once, to install the git hooks the ci/release windows react to
+#
+# Runs on macOS, Linux and WSL. Native Windows has no tmux: use WSL there.
+# The session root is the directory you start it from (or $ALLBCTL_ROOT).
+#
+# Every watcher pane runs a `task` target, so a pane can never check
+# something different from the git hooks or CI.
 #
 # Telemetry flows automatically to the local LGTM stack via OTLP HTTP.
 # Open Grafana at http://localhost:3002 (admin/admin).
 
 name: allbctl
-root: <%= ENV['HOME'] %>/src/allbctl
+root: <%= ENV['ALLBCTL_ROOT'] || Dir.pwd %>
 
 # Inject OTLP endpoint so every allbctl invocation ships telemetry to LGTM
 # without needing --debug. Port 4320 is the compose-mapped OTLP HTTP port.
@@ -84,15 +91,16 @@ windows:
               docker exec allbctl-lgtm tail -f /tmp/pyroscope.log
 
   # ── Window 2: watchers ───────────────────────────────────────────────────────
-  # Intelligent file watchers — each gate fires only on relevant changes.
+  # File watchers — one pane per local gate, each firing only on relevant
+  # changes and each running the same `task` target the hooks and CI run.
   # Pane 0 (dev):        general shell for ad-hoc commands
-  # Pane 1 (fmt):        go fmt on any .go save
-  # Pane 2 (vet):        go vet on any .go save
-  # Pane 3 (build):      rebuild binary on source/mod changes
-  # Pane 4 (test):       unit tests after binary rebuilds (chains with build)
-  # Pane 5 (acceptance): integration tests against rebuilt binary
-  # Pane 6 (lint):       golangci-lint on any .go save (debounced 3 s)
-  # Pane 7 (secrets):    gitleaks scan on any tracked-file change
+  # fmt / vet / lint:    Go static gates on any .go save
+  # build:               rebuild bin/allbctl on source/mod changes
+  # test:                fast unit tests on source changes
+  # acceptance:          end-to-end CLI suite whenever the binary is rebuilt
+  # shell / actions:     shellcheck and actionlint on script/workflow changes
+  # schemas:             JSON-schema validation of config files
+  # secrets:             gitleaks scan of the working tree
   - watchers:
       layout: tiled
       panes:
@@ -106,7 +114,7 @@ windows:
               --restart
               --exts go
               --debounce 300ms
-              -- go fmt ./...
+              -- task fmt
         - vet:
             - printf '\033]2;vet\033\\'
             - >
@@ -115,7 +123,17 @@ windows:
               --restart
               --exts go
               --debounce 500ms
-              -- go vet ./...
+              -- task vet
+        - lint:
+            - printf '\033]2;lint\033\\'
+            - >
+              watchexec
+              --clear=clear
+              --restart
+              --exts go
+              --watch .golangci.yml
+              --debounce 3s
+              -- task lint-go
         - build:
             - printf '\033]2;build\033\\'
             - >
@@ -124,44 +142,61 @@ windows:
               --restart
               --exts go,mod,sum
               --debounce 500ms
-              -- go build -o bin/allbctl .
+              -- task build
         - test:
             - printf '\033]2;test\033\\'
             - >
               watchexec
               --clear=clear
               --restart
-              --watch bin/allbctl
-              --watch pkg
-              --watch cmd
+              --exts go
               --debounce 2s
-              -- go test -short -timeout 60s ./...
+              -- task test:short
         - acceptance:
             - printf '\033]2;acceptance\033\\'
             - >
               watchexec
               --clear=clear
               --restart
-              --watch bin/allbctl
+              --watch bin
               --debounce 1s
-              -- go test -run TestCLI -timeout 60s ./cmd/...
-        - lint:
-            - printf '\033]2;lint\033\\'
+              -- task test:acceptance:run
+        - shell:
+            - printf '\033]2;shell\033\\'
             - >
               watchexec
               --clear=clear
               --restart
-              --exts go
-              --debounce 3s
-              -- golangci-lint run ./...
+              --exts sh
+              --watch githooks
+              --debounce 1s
+              -- task lint-shell
+        - actions:
+            - printf '\033]2;actions\033\\'
+            - >
+              watchexec
+              --clear=clear
+              --restart
+              --watch .github/workflows
+              --debounce 1s
+              -- task lint-actions
+        - schemas:
+            - printf '\033]2;schemas\033\\'
+            - >
+              watchexec
+              --clear=clear
+              --restart
+              --exts yml,yaml,json
+              --debounce 2s
+              -- task schema-check
         - secrets:
             - printf '\033]2;secrets\033\\'
             - >
               watchexec
               --clear=clear
               --restart
-              --debounce 1s
-              -- gitleaks detect --source . --no-banner
+              --debounce 2s
+              -- task secrets:tree
 
   # ── Window 3: ci ─────────────────────────────────────────────────────────────
   # Reactive panes for the cicd.yaml jobs, one per job. Idle until

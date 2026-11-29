@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"runtime"
 	"strings"
 
@@ -12,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
@@ -68,8 +68,8 @@ func PrintSecurityInfo(ctx context.Context) {
 	if runtime.GOOS == "linux" {
 		fmt.Printf("  Kernel Keyring:\n")
 		if info.KeyringInfo != "" {
-			lines := strings.Split(info.KeyringInfo, "\n")
-			for _, line := range lines {
+			lines := strings.SplitSeq(info.KeyringInfo, "\n")
+			for line := range lines {
 				if strings.TrimSpace(line) != "" {
 					fmt.Printf("    %s\n", line)
 				}
@@ -99,11 +99,10 @@ func gatherSecurityInfo() *SecurityInfo {
 
 	// Get SSH keys
 	if exists("ssh-add") {
-		cmd := exec.Command("ssh-add", "-l")
-		out, err := cmd.Output()
+		out, err := proc.Output(context.Background(), "ssh-add", "-l")
 		if err == nil {
-			lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-			for _, line := range lines {
+			lines := strings.SplitSeq(strings.TrimSpace(string(out)), "\n")
+			for line := range lines {
 				if line != "" && !strings.Contains(line, "has no identities") {
 					// Parse ssh-add output: "2048 SHA256:... comment (RSA)"
 					parts := strings.Fields(line)
@@ -126,8 +125,7 @@ func gatherSecurityInfo() *SecurityInfo {
 
 	// Get GPG keys
 	if exists("gpg") {
-		cmd := exec.Command("gpg", "--list-keys", "--keyid-format", "SHORT")
-		out, err := cmd.Output()
+		out, err := proc.Output(context.Background(), "gpg", "--list-keys", "--keyid-format", "SHORT")
 		if err == nil {
 			lines := strings.Split(string(out), "\n")
 			var currentKey string
@@ -156,8 +154,7 @@ func gatherSecurityInfo() *SecurityInfo {
 
 	// Get kernel keyring (Linux only)
 	if runtime.GOOS == "linux" && exists("keyctl") {
-		cmd := exec.Command("keyctl", "show", "@u")
-		out, err := cmd.Output()
+		out, err := proc.Output(context.Background(), "keyctl", "show", "@u")
 		if err == nil {
 			output := strings.TrimSpace(string(out))
 			// Count keys (lines that contain "keyring" or have key IDs)

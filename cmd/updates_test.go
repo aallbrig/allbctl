@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -28,13 +29,7 @@ func TestCheckPackageUpdates(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if bins, ok := requiredBinary[tt.manager]; ok {
-				found := false
-				for _, bin := range bins {
-					if exists(bin) {
-						found = true
-						break
-					}
-				}
+				found := slices.ContainsFunc(bins, exists)
 				if !found {
 					t.Skipf("%s not available on this system", tt.manager)
 				}

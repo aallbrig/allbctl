@@ -204,15 +204,16 @@ func (f *PackageSummaryFuture) PrintResults() {
 		result := resultMap[m]
 		if result.Count > 0 {
 			var output string
-			if m == "ollama" {
+			switch m {
+			case "ollama":
 				if result.UpdateCount > 0 {
 					output = fmt.Sprintf("  %-15s %d models (%d want updates)\n", m+":", result.Count, result.UpdateCount)
 				} else {
 					output = fmt.Sprintf("  %-15s %d models\n", m+":", result.Count)
 				}
-			} else if m == "vagrant" || m == "vboxmanage" {
+			case "vagrant", "vboxmanage":
 				output = fmt.Sprintf("  %-15s %d VMs\n", m+":", result.Count)
-			} else {
+			default:
 				if result.UpdateCount > 0 {
 					output = fmt.Sprintf("  %-15s %d packages (%d want updates)\n", m+":", result.Count, result.UpdateCount)
 				} else {
@@ -311,11 +312,12 @@ func listInstalledPackages(ctx context.Context, args []string) {
 			if pkgs != "" {
 				count := countPackages(m, pkgs)
 				totalPackages += count
-				if m == "ollama" {
+				switch m {
+				case "ollama":
 					fmt.Printf("%-15s %d models\n", m+":", count)
-				} else if m == "vagrant" || m == "vboxmanage" {
+				case "vagrant", "vboxmanage":
 					fmt.Printf("%-15s %d VMs\n", m+":", count)
-				} else {
+				default:
 					fmt.Printf("%-15s %d packages\n", m+":", count)
 				}
 			}
@@ -525,7 +527,7 @@ func getRecentPackages(manager string) string {
 				if idx := strings.Index(pkgName, ":"); idx > 0 {
 					pkgName = pkgName[:idx]
 				}
-				result.WriteString(fmt.Sprintf("  %s %s - %s\n", date, time, pkgName))
+				fmt.Fprintf(&result, "  %s %s - %s\n", date, time, pkgName)
 			}
 		}
 		return result.String()
@@ -548,7 +550,7 @@ func getRecentPackages(manager string) string {
 				day := parts[6]
 				timeOrYear := parts[7]
 				pkgName := parts[8]
-				result.WriteString(fmt.Sprintf("  %s %s %s - %s\n", month, day, timeOrYear, pkgName))
+				fmt.Fprintf(&result, "  %s %s %s - %s\n", month, day, timeOrYear, pkgName)
 			}
 		}
 		return result.String()

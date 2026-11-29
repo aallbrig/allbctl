@@ -9,9 +9,10 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
-	"github.com/aallbrig/allbctl/pkg/telemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
 func TestSetup_NoopWhenDebugFalse(t *testing.T) {

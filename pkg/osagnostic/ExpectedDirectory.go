@@ -3,8 +3,9 @@ package osagnostic
 import (
 	"bytes"
 	"fmt"
-	"github.com/fatih/color"
 	"os"
+
+	"github.com/fatih/color"
 )
 
 type ExpectedDirectory struct {
@@ -37,7 +38,7 @@ func (e ExpectedDirectory) Validate() (out *bytes.Buffer, err error) {
 	} else {
 		_, _ = color.New(color.FgGreen).Fprint(out, "PRESENT")
 	}
-	out.WriteString(fmt.Sprintf(" %s", e.Path))
+	fmt.Fprintf(out, " %s", e.Path)
 
 	return
 }

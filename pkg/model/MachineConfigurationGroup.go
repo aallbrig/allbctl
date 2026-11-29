@@ -3,8 +3,10 @@ package model
 import (
 	"bytes"
 	"fmt"
+	"slices"
+
+	"github.com/pkg/errors"
 )
-import "github.com/pkg/errors"
 
 type MachineConfigurationGroup struct {
 	GroupName string
@@ -49,7 +51,7 @@ func (m MachineConfigurationGroup) Install() (*bytes.Buffer, error) {
 		validateOut, err := config.Validate()
 
 		if err != nil {
-			out.WriteString(fmt.Sprintf("\tInstalling: %s\n", config.Name()))
+			fmt.Fprintf(out, "\tInstalling: %s\n", config.Name())
 			installOut, err := config.Install()
 			out.WriteString(installOut.String())
 
@@ -75,9 +77,9 @@ func (m MachineConfigurationGroup) Uninstall() (*bytes.Buffer, error) {
 	}
 
 	var errs []error
-	for i := len(m.Configs) - 1; i >= 0; i-- {
-		config := m.Configs[i]
-		out.WriteString(fmt.Sprintf("\tUninstalling: %s\n", config.Name()))
+	for _, config := range slices.Backward(m.Configs) {
+
+		fmt.Fprintf(out, "\tUninstalling: %s\n", config.Name())
 
 		uninstallOut, err := config.Uninstall()
 		out.WriteString(uninstallOut.String())

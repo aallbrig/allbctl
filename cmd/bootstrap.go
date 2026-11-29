@@ -7,11 +7,12 @@ import (
 	"log"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	computerSetup "github.com/aallbrig/allbctl/pkg/computersetup"
 	"github.com/aallbrig/allbctl/pkg/osagnostic"
 	"github.com/aallbrig/allbctl/pkg/status"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
-	"github.com/spf13/cobra"
 )
 
 var (
@@ -151,8 +152,8 @@ func printBootstrapStatus(ctx context.Context) {
 	fmt.Println("Workstation Bootstrap Status:")
 	fmt.Println()
 	// Indent the output
-	lines := strings.Split(out.String(), "\n")
-	for _, line := range lines {
+	lines := strings.SplitSeq(out.String(), "\n")
+	for line := range lines {
 		if line != "" {
 			fmt.Printf("  %s\n", line)
 		}
