@@ -1,4 +1,4 @@
-baseURL = 'https://allbctl.aallbrig.com/'
+baseURL = 'https://aallbrig.github.io/allbctl/'
 languageCode = 'en-us'
 title = 'allbctl Documentation'
 theme = 'hugo-book'
