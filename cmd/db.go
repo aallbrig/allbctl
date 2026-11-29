@@ -122,6 +122,9 @@ type databaseConfig struct {
 	serverBinary string
 	// versionArgs make either binary print its version.
 	versionArgs []string
+	// serverVersionArgs make the server binary print its version when it
+	// does not understand versionArgs.
+	serverVersionArgs []string
 	// serverCheck is a command that succeeds when the server is running.
 	serverCheck    []string
 	fileExtensions []string
@@ -172,11 +175,14 @@ var databaseConfigs = map[string]databaseConfig{
 		envVarPrefixes: []string{"REDIS_"},
 	},
 	"cassandra": {
-		clientBinary:   "cqlsh",
-		serverBinary:   "cassandra",
-		versionArgs:    []string{cliVersionFlag},
-		serverCheck:    []string{dbProcessFinder, "-f", "cassandra"},
-		envVarPrefixes: []string{"CASSANDRA_"},
+		clientBinary: "cqlsh",
+		serverBinary: "cassandra",
+		versionArgs:  []string{cliVersionFlag},
+		// The launcher script parses its arguments with getopt and knows
+		// no long options: -v is the only way to ask for the version.
+		serverVersionArgs: []string{"-v"},
+		serverCheck:       []string{dbProcessFinder, "-f", "cassandra"},
+		envVarPrefixes:    []string{"CASSANDRA_"},
 	},
 	"oracle": {
 		clientBinary:   "sqlplus",
@@ -188,6 +194,15 @@ var databaseConfigs = map[string]databaseConfig{
 		versionArgs:    []string{"-?"},
 		envVarPrefixes: []string{"MSSQL_"},
 	},
+}
+
+// serverVersionCommand returns the arguments that make the server binary
+// print its version.
+func (c databaseConfig) serverVersionCommand() []string {
+	if len(c.serverVersionArgs) > 0 {
+		return c.serverVersionArgs
+	}
+	return c.versionArgs
 }
 
 // knownDatabaseNames returns every configured database name, sorted, so
@@ -250,7 +265,7 @@ func detectDatabaseServer(ctx context.Context, config databaseConfig, info *Data
 	if serverPath, err := exec.LookPath(config.serverBinary); err == nil {
 		info.ServerBinary = serverPath
 		// Often the same as the client's.
-		info.ServerVersion = binaryVersion(ctx, config.serverBinary, config.versionArgs)
+		info.ServerVersion = binaryVersion(ctx, config.serverBinary, config.serverVersionCommand())
 	}
 
 	if len(config.serverCheck) > 0 {
@@ -532,20 +547,32 @@ func formatDatabaseStatusLine(databases []*DatabaseInfo, describeVersion func(na
 }
 
 // databaseVersionExtractors pull the bare version number out of the version
-// output of the clients whose banner needs more than "the first word that
-// looks like a version" (see extractDatabaseVersion).
+// output of the clients and servers whose banner needs more than "the first
+// word that looks like a version" (see extractDatabaseVersion).
 var databaseVersionExtractors = map[string]func(output string) string{
-	"mysql":    mysqlClientVersion,   // "mysql  Ver 8.0.39 for Linux..." -> "8.0.39"
-	"mariadb":  mariadbClientVersion, // "... Distrib 10.11.6-MariaDB, ..." -> "10.11.6"
-	dbPostgres: psqlVersion,          // "psql (PostgreSQL) 16.6 (Ubuntu ...)" -> "16.6"
-	"oracle":   versionAfterVersion,  // "SQL*Plus: Release 21.0.0.0.0 ...\nVersion 21.3.0.0.0" -> "21.3.0.0.0"
+	// "mysql  Ver 8.0.39 for Linux..." and
+	// "/usr/sbin/mysqld  Ver 8.0.36 for Linux..." -> the word after "Ver".
+	"mysql": mysqlClientVersion,
+	// "... Distrib 10.11.6-MariaDB, ..." and
+	// "mariadbd  Ver 10.11.6-MariaDB-0+deb12u1 for ..." -> "10.11.6".
+	"mariadb": mariadbClientVersion,
+	// "psql (PostgreSQL) 16.6 (Ubuntu ...)", "postgres (PostgreSQL) 16.2".
+	dbPostgres: psqlVersion,
+	// "db version v7.0.5\nBuild Info: {...}" (mongod) -> "7.0.5".
+	"mongodb": labelledVersion("db version "),
+	// "Redis server v=7.2.4 sha=00000000:0 malloc=..." -> "7.2.4".
+	"redis": labelledVersion("v="),
+	// "SQL*Plus: Release 21.0.0.0.0 ...\nVersion 21.3.0.0.0" -> "21.3.0.0.0".
+	"oracle": versionAfterVersion,
+	// "Version 16.0.1000.6 Linux" (ODBC sqlcmd), "Version: v1.8.0" (go-sqlcmd).
+	"sqlserver": versionAfterVersion,
 }
 
-// extractDatabaseVersion extracts the version number from a database
-// client's version output, or "" when it holds none. It is the one place
-// that decides which version of a database is shown: the summary list of
-// `status db`, the "Databases:" line of `status` and the JSON documents all
-// go through it.
+// extractDatabaseVersion extracts the version number from the version
+// output of a database's client or server, or "" when it holds none. It is
+// the one place that decides which version of a database is shown: the
+// summary list of `status db`, the "Databases:" line of `status` and the
+// JSON documents all go through it.
 func extractDatabaseVersion(dbName, versionOutput string) string {
 	versionOutput = strings.TrimSpace(versionOutput)
 	if extract, special := databaseVersionExtractors[dbName]; special {
@@ -554,8 +581,16 @@ func extractDatabaseVersion(dbName, versionOutput string) string {
 		}
 	}
 	// "3.45.1 2024-01-30 ..." (sqlite3), "redis-cli 7.0.15", "cqlsh 6.1.0",
-	// "2.3.7" (mongosh), "Version 16.0.1000.6 Linux" (sqlcmd).
+	// "2.3.7" (mongosh), "4.1.3" (cassandra -v).
 	return firstVersionLikeWord(versionOutput)
+}
+
+// labelledVersion returns an extractor for the word that follows label,
+// without the "v" some tools put in front of the number.
+func labelledVersion(label string) func(output string) string {
+	return func(output string) string {
+		return strings.TrimPrefix(wordAfter(output, label), "v")
+	}
 }
 
 func firstField(output string) string {
@@ -609,12 +644,15 @@ func psqlVersion(output string) string {
 	return wordAfter(output, "(PostgreSQL)")
 }
 
-// versionAfterVersion returns the word after a line's leading "Version ".
+// versionAfterVersion returns the word after a line's leading "Version" or
+// "Version:" label, without a leading "v".
 func versionAfterVersion(output string) string {
 	for line := range strings.SplitSeq(output, "\n") {
-		if version, found := strings.CutPrefix(strings.TrimSpace(line), "Version "); found {
-			return firstField(version)
+		rest, found := strings.CutPrefix(strings.TrimSpace(line), "Version")
+		if !found || rest == "" || (rest[0] != ' ' && rest[0] != ':') {
+			continue
 		}
+		return strings.TrimPrefix(firstField(strings.TrimPrefix(rest, ":")), "v")
 	}
 	return ""
 }
