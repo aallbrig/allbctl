@@ -5,7 +5,17 @@ package cmd
 import (
 	"net"
 	"testing"
+
+	"github.com/aallbrig/allbctl/pkg/proc"
 )
+
+// explainPowerShellFailure reruns script and logs everything PowerShell
+// printed, since powershellOutput only reports that it failed.
+func explainPowerShellFailure(t *testing.T, script string) {
+	t.Helper()
+	out, err := proc.CombinedOutput(t.Context(), powershellExecutable(), "-NoProfile", "-NonInteractive", "-Command", script)
+	t.Logf("powershell: %v\n%s", err, out)
+}
 
 // The PowerShell scripts below are otherwise only tested against sample
 // output. These tests run them for real on a Windows host (the windows leg
@@ -17,6 +27,7 @@ func Test_Live_NetRouteScript_YieldsTheDefaultGateway(t *testing.T) {
 
 	out, ok := powershellOutput(t.Context(), netRouteScript)
 	if !ok {
+		explainPowerShellFailure(t, netRouteScript)
 		t.Fatal("PowerShell rejected netRouteScript")
 	}
 	if _, err := decodePowerShellJSON[netRoute](out); err != nil {
@@ -73,6 +84,7 @@ func Test_Live_RegistryGPUMemoryScript_Runs(t *testing.T) {
 
 	out, ok := powershellOutput(t.Context(), registryGPUMemoryScript)
 	if !ok {
+		explainPowerShellFailure(t, registryGPUMemoryScript)
 		t.Fatal("PowerShell rejected registryGPUMemoryScript")
 	}
 	// Virtual display adapters record no memory size, so an empty result
