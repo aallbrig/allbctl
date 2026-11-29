@@ -2,6 +2,9 @@ package cmd
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/shirou/gopsutil/v4/disk"
@@ -64,6 +67,8 @@ func Test_SelectDiskPartitions(t *testing.T) {
 		name       string
 		goos       string
 		partitions []disk.PartitionStat
+		// fileMounts are the mountpoints that are regular files.
+		fileMounts []string
 		want       []string
 	}{
 		{
@@ -139,6 +144,35 @@ func Test_SelectDiskPartitions(t *testing.T) {
 			want: []string{"/dev/sda1 on /", "/dev/sdb1 on /development", "/dev/sdc1 on /runner"},
 		},
 		{
+			// Docker bind-mounts single files from the host disk into the
+			// container; they are not disks of the container.
+			name: "Linux container drops host files bind-mounted over /etc",
+			goos: goosLinux,
+			partitions: []disk.PartitionStat{
+				{Device: "overlay", Mountpoint: "/", Fstype: "overlay"},
+				{Device: "proc", Mountpoint: "/proc", Fstype: "proc"},
+				{Device: "tmpfs", Mountpoint: "/dev", Fstype: "tmpfs"},
+				{Device: "shm", Mountpoint: "/dev/shm", Fstype: "tmpfs"},
+				{Device: "/dev/vda1", Mountpoint: "/etc/resolv.conf", Fstype: "ext4", Opts: []string{"bind"}},
+				{Device: "/dev/vda1", Mountpoint: "/etc/hostname", Fstype: "ext4", Opts: []string{"bind"}},
+				{Device: "/dev/vda1", Mountpoint: "/etc/hosts", Fstype: "ext4", Opts: []string{"bind"}},
+			},
+			fileMounts: []string{"/etc/resolv.conf", "/etc/hostname", "/etc/hosts"},
+			want:       nil,
+		},
+		{
+			name: "Linux container keeps a volume next to bind-mounted files",
+			goos: goosLinux,
+			partitions: []disk.PartitionStat{
+				{Device: "overlay", Mountpoint: "/", Fstype: "overlay"},
+				{Device: "/dev/vda1", Mountpoint: "/etc/hosts", Fstype: "ext4", Opts: []string{"bind"}},
+				{Device: "/dev/vda1", Mountpoint: "/workspace", Fstype: "ext4", Opts: []string{"bind"}},
+				{Device: "/dev/vdb", Mountpoint: "/data", Fstype: "xfs"},
+			},
+			fileMounts: []string{"/etc/hosts"},
+			want:       []string{"/dev/vda1 on /workspace", "/dev/vdb on /data"},
+		},
+		{
 			name: "Windows lists every drive",
 			goos: goosWindows,
 			partitions: []disk.PartitionStat{
@@ -151,7 +185,8 @@ func Test_SelectDiskPartitions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := mounts(selectDiskPartitions(tt.goos, tt.partitions))
+			isFile := func(path string) bool { return slices.Contains(tt.fileMounts, path) }
+			got := mounts(selectDiskPartitions(tt.goos, tt.partitions, isFile))
 			if fmt.Sprint(got) != fmt.Sprint(tt.want) {
 				t.Errorf("selectDiskPartitions() =\n  %v\nwant\n  %v", got, tt.want)
 			}
@@ -176,6 +211,29 @@ func Test_PhysicalStoreKey(t *testing.T) {
 	for _, tt := range tests {
 		if got := physicalStoreKey(tt.goos, tt.device); got != tt.want {
 			t.Errorf("physicalStoreKey(%s, %q) = %q, want %q", tt.goos, tt.device, got, tt.want)
+		}
+	}
+}
+
+func Test_IsRegularFile(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "hosts")
+	if err := os.WriteFile(file, []byte("127.0.0.1 localhost\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"a file", file, true},
+		{"a directory", dir, false},
+		{"a missing path", filepath.Join(dir, "absent"), false},
+	}
+	for _, tt := range tests {
+		if got := isRegularFile(tt.path); got != tt.want {
+			t.Errorf("isRegularFile(%s) = %v, want %v", tt.name, got, tt.want)
 		}
 	}
 }

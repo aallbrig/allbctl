@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"os"
 	"regexp"
 	"runtime"
 	"slices"
@@ -140,15 +141,26 @@ func isBetterMount(goos string, candidate, current disk.PartitionStat) bool {
 	return len(candidate.Mountpoint) < len(current.Mountpoint)
 }
 
+// isRegularFile reports whether path exists and is a regular file.
+func isRegularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
 // selectDiskPartitions picks the partitions to show as disks: virtual
 // filesystems are dropped and each physical store (see physicalStoreKey)
 // appears once, at its most meaningful mount, in the order the stores first
 // appear. Stores macOS only uses internally are dropped.
-func selectDiskPartitions(goos string, partitions []disk.PartitionStat) []disk.PartitionStat {
+//
+// A mount whose mountpoint is a single file, as isFileMount reports, is not
+// a disk either: a container runtime bind-mounts /etc/hosts, /etc/hostname
+// and /etc/resolv.conf from the host's disk, which the container cannot
+// otherwise see.
+func selectDiskPartitions(goos string, partitions []disk.PartitionStat, isFileMount func(mountpoint string) bool) []disk.PartitionStat {
 	var selected []disk.PartitionStat
 	position := make(map[string]int)
 	for _, partition := range partitions {
-		if !isListedPartition(goos, partition) {
+		if !isListedPartition(goos, partition) || isFileMount(partition.Mountpoint) {
 			continue
 		}
 		key := physicalStoreKey(goos, partition.Device)
@@ -176,7 +188,7 @@ func getDetailedDiskInfo(ctx context.Context) []DiskInfo {
 	}
 
 	var disks []DiskInfo
-	for _, partition := range selectDiskPartitions(runtime.GOOS, partitions) {
+	for _, partition := range selectDiskPartitions(runtime.GOOS, partitions, isRegularFile) {
 		usage, err := disk.UsageWithContext(ctx, partition.Mountpoint)
 		if err != nil || usage.Total < minRealDiskBytes {
 			continue
@@ -267,7 +279,7 @@ func getDiskInfo(ctx context.Context) string {
 
 	for _, partition := range partitions {
 		store := physicalStoreKey(runtime.GOOS, partition.Device)
-		if seen[store] || isSystemMountpoint(partition.Mountpoint) {
+		if seen[store] || isSystemMountpoint(partition.Mountpoint) || isRegularFile(partition.Mountpoint) {
 			continue
 		}
 
