@@ -54,13 +54,34 @@ func runtimeVersionNumber(rt RuntimeInfo) string {
 
 // gatherRuntimesData probes every runtime and looks up their updates.
 func gatherRuntimesData(ctx context.Context) output.RuntimesData {
+	return runtimesData(probeRuntimesWithUpdates(ctx))
+}
+
+// probeRuntimesWithUpdates probes every runtime, installed or not, and
+// looks up the newer release of each one that reports a version.
+func probeRuntimesWithUpdates(ctx context.Context) ([]RuntimeInfo, toolUpdates) {
 	probed := probeRuntimes(ctx)
 
 	queries := make([]versionQuery, 0, len(probed))
 	for _, rt := range probed {
 		queries = append(queries, versionQuery{Name: rt.Name, Version: runtimeVersionNumber(rt)})
 	}
-	return runtimesData(probed, lookupUpdates(ctx, queries))
+	return probed, lookupUpdates(ctx, queries)
+}
+
+// runtimesInlineWithUpdates renders the value of the text output's
+// "Runtimes:" line (see runtimesInlineWithHints) from runtimes that were
+// already probed and updates that were already looked up.
+func runtimesInlineWithUpdates(probed []RuntimeInfo, updates toolUpdates) string {
+	installed := make([]RuntimeInfo, 0, len(probed))
+	for _, rt := range probed {
+		if rt.Version != "" {
+			installed = append(installed, rt)
+		}
+	}
+	return formatRuntimesInline(installed, func(name, version string) string {
+		return formatUpdateArrow(version, updates[versionQuery{Name: name, Version: version}])
+	})
 }
 
 // runtimesData converts the probed runtimes, installed or not, in order.

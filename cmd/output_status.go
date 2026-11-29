@@ -12,23 +12,34 @@ import (
 // gatherStatusData gathers the full report. Like the text output, every
 // section is gathered at the same time; unlike it, nothing is written until
 // all of them are done, because a JSON document cannot be streamed in parts.
-func gatherStatusData(ctx context.Context) output.StatusData {
+// It also returns what the text output records in telemetry.
+func gatherStatusData(ctx context.Context) (output.StatusData, statusDetected) {
 	var data output.StatusData
+	var detected statusDetected
 
 	// Each function fills fields no other one touches.
 	sections := []func(){
 		func() {
-			summary := gatherSystemSummary(ctx)
-			data.System, data.Memory = systemData(summary), memoryData(summary)
+			detected.Summary = gatherSystemSummary(ctx)
+			data.System, data.Memory = systemData(detected.Summary), memoryData(detected.Summary)
 		},
 		func() { data.CPU = cpuData(getDetailedCPUInfo(ctx)) },
 		func() { data.GPUs = gpusData(getDetailedGPUInfo(ctx)) },
-		func() { data.Disks = disksData(getDetailedDiskInfo(ctx)) },
-		func() { data.Runtimes = gatherRuntimesData(ctx) },
+		func() {
+			disks := getDetailedDiskInfo(ctx)
+			data.Disks, detected.DiskCount = disksData(disks), len(disks)
+		},
+		func() {
+			probed, updates := probeRuntimesWithUpdates(ctx)
+			data.Runtimes, detected.Runtimes = runtimesData(probed, updates), runtimesInlineWithUpdates(probed, updates)
+		},
 		func() { data.Databases = gatherAllDatabasesData(ctx) },
 		func() { data.Network = gatherNetworkData(ctx) },
 		func() { data.Ports = portsData(gatherListeningPorts(ctx)) },
-		func() { data.Browsers = browsersData(detectBrowsers(ctx)) },
+		func() {
+			detected.Browsers = detectBrowsers(ctx)
+			data.Browsers = browsersData(detected.Browsers)
+		},
 		func() { data.AIAgents = gatherAIAgentsData(ctx) },
 		func() { data.PackageManagers = gatherPackageManagersData(ctx) },
 		func() { data.Packages = gatherAllPackagesData(ctx) },
@@ -41,7 +52,7 @@ func gatherStatusData(ctx context.Context) output.StatusData {
 		wg.Go(gather)
 	}
 	wg.Wait()
-	return data
+	return data, detected
 }
 
 // gatherAllDatabasesData reports on every known database, without detail.

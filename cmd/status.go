@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/output"
 	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
@@ -33,17 +34,60 @@ var StatusCmd = &cobra.Command{
 			trace.WithAttributes(attribute.String("command", "status")),
 		)
 		defer span.End()
-		if jsonRequested() {
-			data := gatherStatusData(ctx)
-			if err := context.Cause(ctx); err != nil {
-				// Interrupted: half a report is worse than none.
-				return fmt.Errorf("%w: %w", errInterrupted, err)
-			}
-			return emitJSON(cmd, outputschema.KindStatus, &data)
-		}
-		printSystemInfo(ctx)
-		return nil
+		return runStatus(ctx, cmd, hostStatusReporters)
 	},
+}
+
+// statusDetected is what one run of status found, as recorded in telemetry.
+type statusDetected struct {
+	Summary   systemSummary
+	DiskCount int
+	// Runtimes is the value of the "Runtimes:" line.
+	Runtimes string
+	Browsers []BrowserInfo
+}
+
+// statusReporters produce the two forms of the status report. They are a
+// seam: tests replace them with fixed reports instead of probing the host.
+type statusReporters struct {
+	// text streams the report to stdout.
+	text func(ctx context.Context) (statusDetected, error)
+	// json gathers the whole report for one document.
+	json func(ctx context.Context) (output.StatusData, statusDetected)
+}
+
+// hostStatusReporters report on this host.
+var hostStatusReporters = statusReporters{text: streamSystemInfo, json: gatherStatusData}
+
+// runStatus produces the report in the format asked for. Whatever the
+// format, a completed report is recorded in telemetry the same way.
+func runStatus(ctx context.Context, cmd *cobra.Command, reporters statusReporters) error {
+	if !jsonRequested() {
+		reportStatusText(ctx, reporters.text)
+		return nil
+	}
+
+	data, detected := reporters.json(ctx)
+	if err := context.Cause(ctx); err != nil {
+		// Interrupted: half a report is worse than none.
+		return fmt.Errorf("%w: %w", errInterrupted, err)
+	}
+	if err := emitJSON(cmd, outputschema.KindStatus, &data); err != nil {
+		return err
+	}
+	recordStatusTelemetry(ctx, detected)
+	return nil
+}
+
+// reportStatusText prints the text report and records what it found.
+func reportStatusText(ctx context.Context, report func(ctx context.Context) (statusDetected, error)) {
+	detected, err := report(ctx)
+	if err != nil {
+		// Interrupted, or stdout went away: there is nobody to report to.
+		telemetry.Logger.DebugContext(ctx, "status.incomplete", "error", err.Error())
+		return
+	}
+	recordStatusTelemetry(ctx, detected)
 }
 
 func init() {
@@ -145,13 +189,22 @@ func countRuntimes(runtimesInline string) int {
 
 // printSystemInfo collects and prints system information in a structured format
 func printSystemInfo(ctx context.Context) {
+	reportStatusText(ctx, streamSystemInfo)
+}
+
+// streamSystemInfo prints the sections of the report as they become ready
+// and returns what was detected along the way.
+func streamSystemInfo(ctx context.Context) (statusDetected, error) {
 	facts := newStatusFacts(ctx)
 	if err := streamSections(ctx, os.Stdout, statusSections(facts)); err != nil {
-		// Interrupted, or stdout went away: there is nobody to report to.
-		telemetry.Logger.DebugContext(ctx, "status.incomplete", "error", err.Error())
-		return
+		return statusDetected{}, err
 	}
-	recordStatusTelemetry(ctx, facts.summary(), len(facts.disks()), facts.runtimes(), facts.browsers())
+	return statusDetected{
+		Summary:   facts.summary(),
+		DiskCount: len(facts.disks()),
+		Runtimes:  facts.runtimes(),
+		Browsers:  facts.browsers(),
+	}, nil
 }
 
 // statusFacts are the gathered values that several sections, or the
@@ -244,10 +297,11 @@ func databasesLineWithHints(ctx context.Context) string {
 
 // recordStatusTelemetry emits the wide structured log and the span attributes
 // describing what the status command detected.
-func recordStatusTelemetry(ctx context.Context, summary systemSummary, diskCount int, runtimesInline string, browsers []BrowserInfo) {
-	runtimeCount := countRuntimes(runtimesInline)
-	browserNames := make([]string, 0, len(browsers))
-	for _, b := range browsers {
+func recordStatusTelemetry(ctx context.Context, detected statusDetected) {
+	summary := detected.Summary
+	runtimeCount := countRuntimes(detected.Runtimes)
+	browserNames := make([]string, 0, len(detected.Browsers))
+	for _, b := range detected.Browsers {
 		browserNames = append(browserNames, b.Name)
 	}
 	telemetry.Logger.InfoContext(ctx, "status.system_info",
@@ -256,17 +310,17 @@ func recordStatusTelemetry(ctx context.Context, summary systemSummary, diskCount
 		"shell", summary.Shell,
 		"terminal", summary.Terminal,
 		"memory", summary.Memory,
-		"disk_count", diskCount,
+		"disk_count", detected.DiskCount,
 		"runtimes_count", runtimeCount,
-		"runtimes", runtimesInline,
+		"runtimes", detected.Runtimes,
 		"browsers", browserNames,
 	)
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(
 		attribute.String("os", summary.OS),
 		attribute.String("hostname", summary.Hostname),
-		attribute.Int("disk_count", diskCount),
+		attribute.Int("disk_count", detected.DiskCount),
 		attribute.Int("runtime_count", runtimeCount),
-		attribute.Int("browser_count", len(browsers)),
+		attribute.Int("browser_count", len(detected.Browsers)),
 	)
 }
