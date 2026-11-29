@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/aallbrig/allbctl/pkg/proc"
 )
@@ -191,7 +192,7 @@ func detectInstalledBrowsers(
 
 // getBrowserVersion gets browser version using command line
 func getBrowserVersion(ctx context.Context, command string, args ...string) string {
-	output, err := proc.CombinedOutput(ctx, command, args...)
+	output, err := cachedVersionOutput(ctx, command, args...)
 	if err != nil {
 		return ""
 	}
@@ -200,7 +201,13 @@ func getBrowserVersion(ctx context.Context, command string, args ...string) stri
 
 // getFlatpakBrowserVersion gets browser version from Flatpak
 func getFlatpakBrowserVersion(ctx context.Context, appID string) string {
-	return getBrowserVersion(ctx, "flatpak", "run", appID, versionFlag)
+	// Not cached: the version is that of the application, which changes
+	// without flatpak itself changing.
+	output, err := probeCombinedOutput(ctx, "flatpak", "run", appID, versionFlag)
+	if err != nil {
+		return ""
+	}
+	return parseBrowserVersion(string(output))
 }
 
 // browserNameWords are the words of a browser's name that may precede the
@@ -273,9 +280,34 @@ func parseBrowserVersion(output string) string {
 	return ""
 }
 
-// getMacAppVersion gets version from macOS app bundle
+// macAppVersionTTL is how long the version of an application bundle is
+// served from the cache while its Info.plist is unchanged.
+const macAppVersionTTL = 24 * time.Hour
+
+const answerKindMacAppVersion = "mac-app-version"
+
+// getMacAppVersion gets version from macOS app bundle. An update replaces
+// the bundle's Info.plist, so the version is remembered until that changes.
 func getMacAppVersion(ctx context.Context, appPath string) string {
 	plistPath := filepath.Join(appPath, "Contents", "Info.plist")
+	question := toolQuestion{
+		Kind:  answerKindMacAppVersion,
+		Name:  appPath,
+		Bin:   "defaults",
+		State: fileState(plistPath),
+		TTL:   macAppVersionTTL,
+	}
+	version, err := cachedToolAnswer(ctx, question, func(ctx context.Context) (string, error) {
+		return readMacAppVersion(ctx, plistPath), nil
+	})
+	if err != nil {
+		return ""
+	}
+	return version
+}
+
+// readMacAppVersion asks `defaults` for the version recorded in plistPath.
+func readMacAppVersion(ctx context.Context, plistPath string) string {
 	for _, key := range []string{"CFBundleShortVersionString", "CFBundleVersion"} {
 		if version, err := proc.OutputString(ctx, "defaults", "read", plistPath, key); err == nil {
 			return version

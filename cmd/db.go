@@ -204,6 +204,21 @@ func knownDatabaseNames() []string {
 // detectDatabase reports on one database system, or nil when its client
 // is not installed (or the name is not a known database).
 func detectDatabase(ctx context.Context, dbName string) *DatabaseInfo {
+	info := detectDatabaseTools(ctx, dbName)
+	if info == nil {
+		return nil
+	}
+	// Find database files (only for file-based databases)
+	if extensions := databaseConfigs[dbName].fileExtensions; len(extensions) > 0 {
+		info.DatabaseFiles = findDatabaseFiles(extensions)
+	}
+	return info
+}
+
+// detectDatabaseTools is detectDatabase without the search for database
+// files under ~/src, which takes longer than everything else together and
+// which the "Databases:" line of `allbctl status` does not show.
+func detectDatabaseTools(ctx context.Context, dbName string) *DatabaseInfo {
 	config, known := databaseConfigs[dbName]
 	if !known {
 		return nil
@@ -226,12 +241,6 @@ func detectDatabase(ctx context.Context, dbName string) *DatabaseInfo {
 	if config.serverBinary != "" {
 		detectDatabaseServer(ctx, config, info)
 	}
-
-	// Find database files (only for file-based databases)
-	if len(config.fileExtensions) > 0 {
-		info.DatabaseFiles = findDatabaseFiles(config.fileExtensions)
-	}
-
 	return info
 }
 

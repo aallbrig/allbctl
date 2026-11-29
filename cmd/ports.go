@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 	"go.opentelemetry.io/otel"
@@ -126,8 +127,12 @@ func gatherDarwinPorts(ctx context.Context, info *PortInfo) {
 	if !proc.Exists("lsof") {
 		return
 	}
-	tcp := lsofSockets(ctx, "-iTCP", "-sTCP:LISTEN")
-	udp := lsofSockets(ctx, "-iUDP")
+	// The two tables do not depend on each other.
+	var tcp, udp string
+	var wg sync.WaitGroup
+	wg.Go(func() { tcp = lsofSockets(ctx, "-iTCP", "-sTCP:LISTEN") })
+	wg.Go(func() { udp = lsofSockets(ctx, "-iUDP") })
+	wg.Wait()
 
 	if pids := versionNamedPIDs(tcp, udp); len(pids) > 0 && proc.Exists("ps") {
 		if out, err := proc.OutputString(ctx, "ps", "-o", "pid=,comm=", "-p", strings.Join(pids, ",")); err == nil {
