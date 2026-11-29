@@ -11,6 +11,9 @@ Check workstation bootstrap status
 
 Check the status of workstation bootstrap configuration including directories, tools, SSH keys, and dotfiles.
 
+This is a check: it exits 0 only when the machine is fully configured, and
+1 (listing what is missing on stderr) when it is not.
+
 ```
 allbctl bootstrap status [flags]
 ```

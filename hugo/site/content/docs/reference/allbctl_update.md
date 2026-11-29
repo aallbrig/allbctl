@@ -24,6 +24,18 @@ Intentionally skipped:
 Use --dry-run to preview what commands would be executed.
 Use --managers to limit which package managers are updated.
 
+A package manager that fails does not stop the others: every selected manager
+is attempted, a summary of which succeeded, failed and were skipped is
+printed, and the exit code is 1 when any of them failed.
+
+--managers accepts only the supported managers listed above; any other name
+is a usage error (exit code 2). A supported manager that is not installed on
+this system is skipped, which is not a failure. --dry-run executes nothing
+and so never fails because an update would.
+
+Ctrl-C interrupts the package manager that is running, skips the ones still
+queued and exits with code 130.
+
 Examples:
   allbctl update                    # Update everything detected
   allbctl update --dry-run          # Preview what would happen
