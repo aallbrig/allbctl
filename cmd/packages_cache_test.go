@@ -159,8 +159,8 @@ func TestPackageCount_IsServedUntilSomethingIsInstalled(t *testing.T) {
 
 	install("ripgrep v14.1.0:\n    rg\n")
 	for range 3 {
-		if got := count(); got != 2 {
-			t.Fatalf("count = %d, want the 2 lines cargo listed", got)
+		if got := count(); got != 1 {
+			t.Fatalf("count = %d, want the 1 crate cargo listed", got)
 		}
 	}
 	if got := countLinesOf(t, logFile); got != 1 {
@@ -169,8 +169,8 @@ func TestPackageCount_IsServedUntilSomethingIsInstalled(t *testing.T) {
 
 	// `cargo install` rewrites .crates.toml: the count is asked for again.
 	install("ripgrep v14.1.0:\n    rg\nfd-find v10.2.0:\n    fd\n")
-	if got := count(); got != 4 {
-		t.Errorf("count after installing a crate = %d, want 4", got)
+	if got := count(); got != 2 {
+		t.Errorf("count after installing a crate = %d, want 2", got)
 	}
 	if got := countLinesOf(t, logFile); got != 2 {
 		t.Errorf("cargo was run %d times, want 2", got)
@@ -195,8 +195,8 @@ func TestPackageCount_WithoutAFingerprintIsOnlyKeptBriefly(t *testing.T) {
 	count := func() {
 		t.Helper()
 		updateAnswers = answerCacheIn(dir, clock, false)
-		if got := packageCountOn(t.Context(), mgrCargo, host); got != 2 {
-			t.Errorf("count = %d, want 2", got)
+		if got := packageCountOn(t.Context(), mgrCargo, host); got != 1 {
+			t.Errorf("count = %d, want 1", got)
 		}
 	}
 	count()
@@ -232,8 +232,8 @@ func TestPackageCount_AFailedListingCountsNothingAndIsRetriedSoon(t *testing.T) 
 
 	writeTestFile(t, cratesFile, "ripgrep v14.1.0:\n    rg\n")
 	clock.Advance(unfingerprintedTTL + time.Minute)
-	if got := count(); got != 2 {
-		t.Errorf("count once cargo works again = %d, want 2", got)
+	if got := count(); got != 1 {
+		t.Errorf("count once cargo works again = %d, want 1", got)
 	}
 }
 
