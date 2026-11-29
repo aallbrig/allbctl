@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -62,58 +63,114 @@ func TestEnvVarsWithPrefixes(t *testing.T) {
 	}
 }
 
-// databaseVersionSamples is what each client prints for its version flag,
-// and the version number that is shown for it.
+// databaseVersionSamples is what each client and server binary of
+// databaseConfigs prints when asked for its version, and the version number
+// that is shown for it.
 var databaseVersionSamples = []struct {
 	name     string
 	database string
-	output   string
-	want     string
+	// binary is the program that prints output.
+	binary string
+	output string
+	want   string
 }{
 	{
-		"sqlite3 prints a date and a source hash after the version", "sqlite3",
+		"sqlite3 prints a date and a source hash after the version", "sqlite3", "sqlite3",
 		"3.45.1 2024-01-30 16:01:20 e876e51a0ed5c5b3126f52e532044363a014bc594cfefa87ffb5b82257cc467a (64-bit)", "3.45.1",
 	},
 	{
-		"mysql", "mysql",
+		"sqlite3 as shipped with macOS", "sqlite3", "sqlite3",
+		"3.43.2 2023-10-10 13:08:14 1b37c146ee9ebb7acd0160c0ab1fd11017a419fa8a3187386ed8cb32b709aapl (64-bit)", "3.43.2",
+	},
+	{
+		"mysql", "mysql", "mysql",
 		"mysql  Ver 8.0.39 for Linux on x86_64 (MySQL Community Server - GPL)", "8.0.39",
 	},
 	{
-		"mysql with a distribution suffix", "mysql",
+		"mysql with a distribution suffix", "mysql", "mysql",
 		"mysql  Ver 8.0.39-0ubuntu0.24.04.2 for Linux on x86_64 ((Ubuntu))", "8.0.39-0ubuntu0.24.04.2",
 	},
 	{
-		"mysql from Homebrew", "mysql",
+		"mysql from Homebrew", "mysql", "mysql",
 		"mysql  Ver 9.0.1 for macos14.4 on arm64 (Homebrew)", "9.0.1",
 	},
 	{
-		"mariadb: Ver is the client protocol, Distrib the release", "mariadb",
+		"mysqld names itself by its full path", "mysql", "mysqld",
+		"/usr/sbin/mysqld  Ver 8.0.36 for Linux on x86_64 (MySQL Community Server - GPL)", "8.0.36",
+	},
+	{
+		"mysqld from Homebrew: the path holds a version of its own", "mysql", "mysqld",
+		"/opt/homebrew/Cellar/mysql/9.0.1_1/bin/mysqld  Ver 9.0.1 for macos14.4 on arm64 (Homebrew)", "9.0.1",
+	},
+	{
+		"mariadb: Ver is the client protocol, Distrib the release", "mariadb", "mariadb",
 		"mariadb  Ver 15.1 Distrib 10.11.6-MariaDB, for debian-linux-gnu (x86_64) using  EditLine wrapper", "10.11.6",
 	},
 	{
-		"mariadb 11", "mariadb",
+		"mariadb 11", "mariadb", "mariadb",
 		"mariadb from 11.4.2-MariaDB, client 15.2 for osx10.19 (arm64) using  EditLine wrapper", "11.4.2",
 	},
-	{"postgres", dbPostgres, "psql (PostgreSQL) 16.6", "16.6"},
 	{
-		"postgres with a distribution suffix", dbPostgres,
+		"mariadbd: Ver is the release", "mariadb", "mariadbd",
+		"mariadbd  Ver 10.11.6-MariaDB for Linux on x86_64 (MariaDB Server)", "10.11.6",
+	},
+	{
+		"mariadbd with a distribution suffix", "mariadb", "mariadbd",
+		"mariadbd  Ver 10.11.6-MariaDB-0+deb12u1 for debian-linux-gnu on x86_64 (Debian 12)", "10.11.6",
+	},
+	{"psql", dbPostgres, "psql", "psql (PostgreSQL) 16.6", "16.6"},
+	{
+		"psql with a distribution suffix", dbPostgres, "psql",
 		"psql (PostgreSQL) 16.6 (Ubuntu 16.6-0ubuntu0.24.04.1)", "16.6",
 	},
-	{"postgres from Homebrew", dbPostgres, "psql (PostgreSQL) 17.2 (Homebrew)", "17.2"},
-	{"mongodb", "mongodb", "2.3.7", "2.3.7"},
-	{"redis", "redis", "redis-cli 7.0.15", "7.0.15"},
-	{"cassandra", "cassandra", "cqlsh 6.1.0", "6.1.0"},
+	{"psql from Homebrew", dbPostgres, "psql", "psql (PostgreSQL) 17.2 (Homebrew)", "17.2"},
+	{"psql of a pre-release has no dot", dbPostgres, "psql", "psql (PostgreSQL) 17beta2", "17beta2"},
+	{"postgres", dbPostgres, dbPostgres, "postgres (PostgreSQL) 16.2", "16.2"},
 	{
-		"oracle prints the release and then the exact version", "oracle",
+		"postgres with a distribution suffix", dbPostgres, dbPostgres,
+		"postgres (PostgreSQL) 16.2 (Debian 16.2-1.pgdg120+2)", "16.2",
+	},
+	{"mongosh prints nothing but the version", "mongodb", "mongosh", "2.3.7", "2.3.7"},
+	{
+		// The build information holds other versions (OpenSSL's) that
+		// must not be mistaken for MongoDB's.
+		"mongod prints build information after the version", "mongodb", "mongod",
+		"db version v7.0.5\nBuild Info: {\n" +
+			"    \"version\": \"7.0.5\",\n" +
+			"    \"gitVersion\": \"7809d71e84e314b497f282ea8aa06d7ded3eb205\",\n" +
+			"    \"openSSLVersion\": \"OpenSSL 3.0.2 15 Mar 2022\",\n" +
+			"    \"modules\": [],\n" +
+			"    \"allocator\": \"tcmalloc\",\n" +
+			"    \"environment\": {\n        \"distmod\": \"ubuntu2204\",\n        \"distarch\": \"x86_64\",\n" +
+			"        \"target_arch\": \"x86_64\"\n    }\n}\n",
+		"7.0.5",
+	},
+	{"redis-cli", "redis", "redis-cli", "redis-cli 7.0.15", "7.0.15"},
+	{
+		"redis-server labels every field", "redis", "redis-server",
+		"Redis server v=7.2.4 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=7a5b6c8d9e0f1a2b", "7.2.4",
+	},
+	{"cqlsh", "cassandra", "cqlsh", "cqlsh 6.1.0", "6.1.0"},
+	{"cassandra -v prints nothing but the version", "cassandra", "cassandra", "4.1.3\n", "4.1.3"},
+	{
+		"sqlplus prints the release and then the exact version", "oracle", "sqlplus",
 		"\nSQL*Plus: Release 21.0.0.0.0 - Production\nVersion 21.3.0.0.0\n", "21.3.0.0.0",
 	},
 	{
-		"sqlserver", "sqlserver",
+		"sqlplus before 18c prints only the release", "oracle", "sqlplus",
+		"\nSQL*Plus: Release 12.1.0.2.0 Production\n", "12.1.0.2.0",
+	},
+	{
+		"sqlcmd from the ODBC tools", "sqlserver", "sqlcmd",
 		"Microsoft (R) SQL Server Command Line Tool\nVersion 16.0.1000.6 Linux\nCopyright (C) 2017 Microsoft Corporation.\n", "16.0.1000.6",
 	},
-	{"a banner without a version", "redis", "redis-cli", ""},
-	{"an error instead of a version", dbPostgres, "psql: error: could not find own program executable", ""},
-	{"no output", "mysql", "", ""},
+	{
+		"sqlcmd written in Go labels the version with a colon", "sqlserver", "sqlcmd",
+		"Version: v1.8.0\n\nFlags:\n  -?, --help   -? shows this syntax summary, --help shows modern sqlcmd sub-command help\n", "1.8.0",
+	},
+	{"a banner without a version", "redis", "", "redis-cli", ""},
+	{"an error instead of a version", dbPostgres, "", "psql: error: could not find own program executable", ""},
+	{"no output", "mysql", "", "", ""},
 }
 
 func TestExtractDatabaseVersion_PerDatabase(t *testing.T) {
@@ -126,15 +183,34 @@ func TestExtractDatabaseVersion_PerDatabase(t *testing.T) {
 	}
 }
 
-func TestEveryDatabaseHasAVersionSample(t *testing.T) {
+// Every program databaseConfigs asks for a version, client or server, has
+// a sample of what it prints.
+func TestEveryDatabaseBinaryHasAVersionSample(t *testing.T) {
 	sampled := map[string]bool{}
 	for _, sample := range databaseVersionSamples {
-		sampled[sample.database] = true
+		sampled[sample.database+"/"+sample.binary] = true
 	}
 	for _, name := range knownDatabaseNames() {
-		if !sampled[name] {
-			t.Errorf("no version sample for %s", name)
+		config := databaseConfigs[name]
+		for _, binary := range []string{config.clientBinary, config.serverBinary} {
+			if binary != "" && !sampled[name+"/"+binary] {
+				t.Errorf("no version sample for %s of %s", binary, name)
+			}
 		}
+	}
+}
+
+// Cassandra's launcher has no --version: it only knows -v.
+func TestCassandraServerIsAskedWithItsOwnVersionFlag(t *testing.T) {
+	config := databaseConfigs["cassandra"]
+	if got := config.serverVersionCommand(); !slices.Equal(got, []string{"-v"}) {
+		t.Errorf("cassandra is asked for its version with %q, want -v", got)
+	}
+	if got := config.versionArgs; !slices.Equal(got, []string{cliVersionFlag}) {
+		t.Errorf("cqlsh is asked for its version with %q, want %s", got, cliVersionFlag)
+	}
+	if got := databaseConfigs["mysql"].serverVersionCommand(); !slices.Equal(got, []string{cliVersionFlag}) {
+		t.Errorf("mysqld is asked for its version with %q, want the client's %s", got, cliVersionFlag)
 	}
 }
 

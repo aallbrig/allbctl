@@ -61,6 +61,9 @@ func run(t *testing.T, extraEnv []string, args ...string) result {
 	return runIn(t, throwawayHome(t), extraEnv, args...)
 }
 
+// unreachableProxy is a proxy address nothing listens on.
+const unreachableProxy = "http://127.0.0.1:1"
+
 // runIn executes allbctl with home as its HOME. The key tools are kept away
 // from the developer's own state: GNUPGHOME is pinned inside home (GnuPG
 // would otherwise follow an inherited GNUPGHOME, or %APPDATA% on Windows)
@@ -84,6 +87,12 @@ func runIn(t *testing.T, home string, extraEnv []string, args ...string) result 
 		"SSH_AUTH_SOCK=",
 		"NO_COLOR=1",
 		"OTEL_SDK_DISABLED=true",
+		// No test reaches the internet over HTTP: every request allbctl
+		// makes itself (release feeds, the public-address service) goes to
+		// a proxy that does not exist, and fails at once.
+		"HTTPS_PROXY="+unreachableProxy,
+		"HTTP_PROXY="+unreachableProxy,
+		"NO_PROXY=",
 	)
 	cmd.Env = append(cmd.Env, extraEnv...)
 

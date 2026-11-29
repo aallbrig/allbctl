@@ -33,8 +33,13 @@ const (
 	// the summary must not wait for it.
 	connectivityTimeout = 5 * time.Second
 
+	// kubeContextsTTL is how long the number of kubectl contexts is served
+	// from the cache while the kubeconfig is unchanged.
+	kubeContextsTTL = 6 * time.Hour
+
 	answerKindAWSIdentity      = "aws-identity"
 	answerKindClusterReachable = "cluster-reachable"
+	answerKindKubeContexts     = "kube-contexts"
 )
 
 // errNotConnected is the remembered failure of a connectivity check.
@@ -210,4 +215,30 @@ func kubeConfigState(home string, getenv func(string) string) string {
 		paths = []string{filepath.Join(home, ".kube", "config")}
 	}
 	return fileState(paths...)
+}
+
+// kubeContextCount is the number of contexts in the kubeconfig, as
+// `kubectl config get-contexts` lists them. kubectl only reads the
+// kubeconfig files for that, so the count is remembered until one of them
+// changes, for kubeContextsTTL at most.
+func kubeContextCount(ctx context.Context) int {
+	question := toolQuestion{
+		Kind:       answerKindKubeContexts,
+		Name:       cliKubectl,
+		Bin:        cliKubectl,
+		State:      kubeConfigState(userHomeDir(), os.Getenv),
+		TTL:        kubeContextsTTL,
+		FailureTTL: notConnectedTTL,
+	}
+	count, err := cachedToolAnswer(ctx, question, func(ctx context.Context) (int, error) {
+		output, err := proc.OutputString(ctx, cliKubectl, "config", "get-contexts", "-o", "name")
+		if err != nil {
+			return 0, err
+		}
+		return len(parseNameList(output)), nil
+	})
+	if err != nil {
+		return 0
+	}
+	return count
 }

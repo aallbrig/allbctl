@@ -186,11 +186,8 @@ func TestParseSystemProfilerHardware(t *testing.T) {
 func macProbes(modelID, modelName string, profilerCalls *atomic.Int32) hardwareProbes {
 	return hardwareProbes{
 		goos: goosDarwin,
-		output: func(_ context.Context, name string, args ...string) string {
-			if name == "sysctl" && strings.Join(args, " ") == "-n hw.model" {
-				return modelID
-			}
-			return ""
+		sysctl: func(context.Context) map[string]string {
+			return parseSysctl("hw.physicalcpu: 12\nhw.model: " + modelID + "\n")
 		},
 		macModelName: func(context.Context, string) string {
 			profilerCalls.Add(1)

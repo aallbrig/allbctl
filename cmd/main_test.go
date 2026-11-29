@@ -45,6 +45,11 @@ func runTests(m *testing.M) int {
 		fmt.Fprintf(os.Stderr, "clearing SSH_AUTH_SOCK: %v\n", err)
 		return 1
 	}
+	// No test may contact the public-address service or the connectivity
+	// probe's target: the tests of those set up local stand-ins (see
+	// newPublicIPStub and localConnectivityProbe).
+	publicIPService = ""
+	connectivityProbeAddress = "127.0.0.1:0"
 	return m.Run()
 }
 

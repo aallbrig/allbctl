@@ -462,9 +462,12 @@ func getAzureProfiles(ctx context.Context) []string {
 	return listNames(ctx, cliAzure, "account", "list", "--query", "[].user.name", "-o", "tsv")
 }
 
-// getKubeContexts returns list of kubectl contexts
+// getKubeContexts returns one entry per kubectl context. Only how many
+// there are is displayed, and only that is remembered (see
+// kubeContextCount): a context's name can identify an account, so the
+// entries are blank.
 func getKubeContexts(ctx context.Context) []string {
-	return listNames(ctx, cliKubectl, "config", "get-contexts", "-o", "name")
+	return make([]string, kubeContextCount(ctx))
 }
 
 // cloudNativeSummary gathers the installed cloud CLIs, records what was

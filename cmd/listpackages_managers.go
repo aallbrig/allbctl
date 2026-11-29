@@ -126,7 +126,7 @@ var packageManagers = []packageManager{
 	{name: mgrPip, binaries: []string{binPip3, "pip"}, args: []string{argList, "--format=columns"}, count: countPipPackages},
 	{name: mgrPipx, args: []string{argList}, count: countPipxPackages},
 	{name: mgrGem, args: []string{argList, "--local"}, count: countNonEmptyLines},
-	{name: mgrCargo, args: []string{"install", "--list"}},
+	{name: mgrCargo, args: []string{"install", "--list"}, count: countCargoCrates},
 	{
 		// Go has no install list; the binaries in GOPATH/bin are the closest thing.
 		name:    mgrGo,
@@ -402,6 +402,30 @@ func countPipPackages(lines []string) int {
 // countPipxPackages counts `pipx list` rows of the form "package <name> ...".
 func countPipxPackages(lines []string) int {
 	return countLines(lines, func(line string) bool { return strings.HasPrefix(line, "package ") })
+}
+
+// countCargoCrates counts the crates in `cargo install --list`, which
+// prints one unindented "name v1.2.3:" line per crate (with the path or
+// repository it was built from in parentheses, when it is not from the
+// registry) followed by an indented line for each binary it installed:
+//
+//	ripgrep v14.1.0:
+//	    rg
+//	cargo-edit v0.12.2 (https://example.test/cargo-edit#0123abcd):
+//	    cargo-add
+//	    cargo-rm
+func countCargoCrates(lines []string) int {
+	count := 0
+	for _, line := range lines {
+		line = strings.TrimRight(line, " \t\r")
+		if line == "" || line[0] == ' ' || line[0] == '\t' {
+			continue
+		}
+		if strings.HasSuffix(line, ":") {
+			count++
+		}
+	}
+	return count
 }
 
 // countChocoPackages counts "name version" rows, skipping choco's

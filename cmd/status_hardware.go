@@ -87,8 +87,8 @@ type hardwareProbes struct {
 	goos string
 	// readFile returns the content of a file, or "" when it cannot be read.
 	readFile func(path string) string
-	// output runs a command and returns its standard output, or "".
-	output func(ctx context.Context, name string, args ...string) string
+	// sysctl returns the macOS kernel values by name (see darwinSysctl).
+	sysctl func(ctx context.Context) map[string]string
 	// macModelName returns the marketing name of the Mac with the given
 	// model identifier, or "".
 	macModelName func(ctx context.Context, modelID string) string
@@ -108,13 +108,7 @@ func hostHardwareProbes() hardwareProbes {
 			}
 			return string(content)
 		},
-		output: func(ctx context.Context, name string, args ...string) string {
-			out, err := proc.OutputString(ctx, name, args...)
-			if err != nil {
-				return ""
-			}
-			return out
-		},
+		sysctl:        darwinSysctl,
 		macModelName:  cachedMacModelName,
 		windowsSystem: cachedWindowsComputerSystem,
 	}
@@ -194,7 +188,7 @@ const (
 // macHardware reads the model identifier ("Mac15,9") from sysctl and looks
 // up the name the model is sold under ("MacBook Pro").
 func macHardware(ctx context.Context, probes hardwareProbes) hardwareInfo {
-	info := hardwareInfo{Vendor: appleVendor, ModelID: firmwareValue(probes.output(ctx, "sysctl", "-n", "hw.model"))}
+	info := hardwareInfo{Vendor: appleVendor, ModelID: firmwareValue(probes.sysctl(ctx)[sysctlHardwareModel])}
 	if info.ModelID == "" {
 		return info
 	}

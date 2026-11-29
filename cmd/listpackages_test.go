@@ -51,7 +51,9 @@ func TestCountPackages(t *testing.T) {
 			"venvs are in /tmp/venvs\napps are exposed on your $PATH at /tmp/bin\n   package    pkg1\n    - pkg1\n   package    pkg2\n", 2,
 		},
 		{"gem counts non-empty lines", "gem", "bundler (2.5.6)\n\nrake (13.1.0)\n", 2},
-		{"cargo counts every line", "cargo", "ripgrep v14.1.0:\n    rg\n", 2},
+		{"cargo counts crates, not the binaries they installed", "cargo", sampleCargoInstallList, 3},
+		{"cargo with CRLF line endings", "cargo", "ripgrep v14.1.0:\r\n    rg.exe\r\nfd-find v10.2.0:\r\n    fd.exe\r\n", 2},
+		{"cargo with nothing installed", "cargo", "", 0},
 		{"go counts binaries", "go", "gopls\nstaticcheck\n", 2},
 		{
 			"ollama skips its header", "ollama",
@@ -82,6 +84,19 @@ func TestCountPackages(t *testing.T) {
 		})
 	}
 }
+
+// sampleCargoInstallList is `cargo install --list` with a registry crate,
+// one that installed several binaries, and one built from a git repository.
+const sampleCargoInstallList = `cargo-edit v0.12.2:
+    cargo-add
+    cargo-rm
+    cargo-set-version
+    cargo-upgrade
+example-tool v0.3.1 (https://example.test/dev/example-tool#0123abcd):
+    example-tool
+ripgrep v14.1.0:
+    rg
+`
 
 func TestDetectPackageManagers(t *testing.T) {
 	everything := func(packageManager) bool { return true }
