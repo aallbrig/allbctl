@@ -2,7 +2,7 @@
 version: '3'
 
 vars:
-  COVERAGE_MIN: '{{.COVERAGE_MIN | default "40"}}'
+  COVERAGE_MIN: '{{.COVERAGE_MIN | default "80"}}'
 
 tasks:
   test:
@@ -21,7 +21,7 @@ tasks:
       - go test -short -timeout 300s ./...
 
   test:cover:
-    desc: Run tests with coverage and enforce the minimum total (COVERAGE_MIN, default 40)
+    desc: Run tests with coverage and enforce the minimum total (COVERAGE_MIN, default 80)
     cmds:
       - go test -race -timeout 600s -coverprofile=coverage.out -covermode=atomic ./...
       - bash scripts/dev/check-coverage.sh coverage.out {{.COVERAGE_MIN}}
