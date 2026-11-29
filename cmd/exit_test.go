@@ -201,6 +201,19 @@ func TestExecuteCommand_UsageErrors(t *testing.T) {
 		{name: "unexpected argument", args: []string{"work", "extra"}, wantMessage: "unknown command"},
 		{name: "unknown flag", args: []string{"work", "--nope"}, wantMessage: "unknown flag: --nope"},
 		{name: "invalid flag value", args: []string{"work", "--limit", "many"}, wantMessage: "invalid argument"},
+		// cobra adds `help` and `completion` itself; they follow the same contract.
+		{name: "help for an unknown command", args: []string{"help", "nosuch"}, wantMessage: `unknown help topic "nosuch"`},
+		{name: "help with a stray argument", args: []string{"help", "work", "extra"}, wantMessage: `unknown help topic "work extra"`},
+		{name: "help with an unknown flag", args: []string{"help", "--nope"}, wantMessage: "unknown flag: --nope"},
+		{
+			name: "completion for an unknown shell", args: []string{"completion", "nosuchshell"},
+			wantMessage: `unknown command "nosuchshell" for "fake completion"`,
+		},
+		{
+			name: "completion with a stray argument", args: []string{"completion", "bash", "extra"},
+			wantMessage: `"fake completion bash" takes no arguments, got "extra"`,
+		},
+		{name: "completion with an unknown flag", args: []string{"completion", "zsh", "--nope"}, wantMessage: "unknown flag: --nope"},
 	}
 
 	for _, tc := range testCases {
@@ -229,6 +242,39 @@ func TestExecuteCommand_UsageErrors(t *testing.T) {
 			}
 			if len(spy.metrics) != 0 {
 				t.Errorf("metrics = %v: a command that never started must not be recorded", spy.metrics)
+			}
+		})
+	}
+}
+
+func TestExecuteCommand_BuiltinCommandsStillWork(t *testing.T) {
+	testCases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "help", args: []string{"help"}, want: "Available Commands:"},
+		{name: "help for a command", args: []string{"help", "work"}, want: "fake work [flags]"},
+		{name: "help for a nested builtin", args: []string{"help", "completion", "bash"}, want: "fake completion bash"},
+		{name: "completion alone lists the shells", args: []string{"completion"}, want: "powershell"},
+		{name: "completion script", args: []string{"completion", "bash"}, want: "bash completion"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			installTelemetrySpy(t)
+			root := fakeRoot(func(*cobra.Command) error { return nil }, tc.args...)
+			var stdout, stderr bytes.Buffer
+			root.SetOut(&stdout)
+
+			if code := executeCommand(t.Context(), root, &stderr); code != exitOK {
+				t.Fatalf("exit code = %d, want %d\nstderr:\n%s", code, exitOK, stderr.String())
+			}
+			if !strings.Contains(stdout.String(), tc.want) {
+				t.Errorf("stdout does not contain %q:\n%s", tc.want, stdout.String())
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("a successful command wrote to stderr: %q", stderr.String())
 			}
 		})
 	}

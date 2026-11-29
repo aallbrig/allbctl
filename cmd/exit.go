@@ -90,6 +90,70 @@ func atMostOneArg(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// Names of the commands cobra adds to a root command by itself.
+const (
+	helpCommandName       = "help"
+	completionCommandName = "completion"
+)
+
+// prepareBuiltinCommands makes the `help` and `completion` commands follow
+// the exit-code contract. cobra adds them only once a command is executed
+// and leaves them lenient: `help <typo>` and `completion <typo>` exit 0, and
+// a stray argument to a completion script is an ordinary failure. They are
+// created here instead, ahead of time, and given argument validators like
+// every other command. Calling it again changes nothing.
+func prepareBuiltinCommands(root *cobra.Command) {
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+
+	for _, cmd := range root.Commands() {
+		switch cmd.Name() {
+		case helpCommandName:
+			cmd.Args = helpTopicExists
+			cmd.Run = nil
+			cmd.RunE = showHelpTopic
+		case completionCommandName:
+			// Runnable, so that its arguments are validated at all; on its
+			// own it still shows its help.
+			cmd.Args = noArgs
+			cmd.RunE = func(cmd *cobra.Command, _ []string) error { return cmd.Help() }
+			for _, shell := range cmd.Commands() {
+				shell.Args = noArgs
+			}
+		}
+	}
+}
+
+// helpTopic returns the command that `help <args>` asks about. It reports
+// false when args do not name a command exactly.
+func helpTopic(help *cobra.Command, args []string) (*cobra.Command, bool) {
+	topic, rest, err := help.Root().Find(args)
+	if err != nil || topic == nil || len(rest) > 0 {
+		return nil, false
+	}
+	return topic, true
+}
+
+// helpTopicExists is the argument validator of `help`.
+func helpTopicExists(help *cobra.Command, args []string) error {
+	if _, ok := helpTopic(help, args); !ok {
+		return usageErrorf("unknown help topic %q", strings.Join(args, " "))
+	}
+	return nil
+}
+
+// showHelpTopic prints the help of the command `help <args>` asks about:
+// the same text as that command's --help.
+func showHelpTopic(help *cobra.Command, args []string) error {
+	topic, ok := helpTopic(help, args)
+	if !ok {
+		return helpTopicExists(help, args)
+	}
+	topic.InitDefaultHelpFlag()
+	topic.InitDefaultVersionFlag()
+	return topic.Help()
+}
+
 // classifyUsageErrors makes every flag-parsing and argument-validation error
 // in root's command tree a usageError, whichever validator produced it.
 func classifyUsageErrors(root *cobra.Command) {
@@ -181,6 +245,7 @@ func executeCommand(ctx context.Context, root *cobra.Command, stderr io.Writer) 
 	// cobra must not print anything itself; reportError does it exactly once.
 	root.SilenceErrors = true
 	root.SilenceUsage = true
+	prepareBuiltinCommands(root)
 	classifyUsageErrors(root)
 
 	cmd, err := root.ExecuteContextC(ctx)

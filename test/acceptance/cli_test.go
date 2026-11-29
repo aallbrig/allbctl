@@ -309,6 +309,31 @@ func TestUsageErrorsExitTwo(t *testing.T) {
 			message: `unknown command "definitely-not-a-subcommand" for "allbctl bootstrap"`,
 		},
 		{
+			name:    "help for an unknown command",
+			args:    []string{"help", "definitely-not-a-command"},
+			message: `unknown help topic "definitely-not-a-command"`,
+		},
+		{
+			name:    "help for an unknown subcommand",
+			args:    []string{"help", "status", "definitely-not-a-subcommand"},
+			message: `unknown help topic "status definitely-not-a-subcommand"`,
+		},
+		{
+			name:    "completion for an unknown shell",
+			args:    []string{"completion", "definitely-not-a-shell"},
+			message: `unknown command "definitely-not-a-shell" for "allbctl completion"`,
+		},
+		{
+			name:    "extra argument to a completion script",
+			args:    []string{"completion", "bash", "extra"},
+			message: `"allbctl completion bash" takes no arguments, got "extra"`,
+		},
+		{
+			name:    "unknown flag to a completion script",
+			args:    []string{"completion", "zsh", "--definitely-not-a-flag"},
+			message: "unknown flag: --definitely-not-a-flag",
+		},
+		{
 			name:    "conflicting --dirty and --clean",
 			args:    []string{"status", "projects", "--dirty", "--clean"},
 			message: "--clean and --dirty cannot be used together",
@@ -487,6 +512,41 @@ func TestUpdateDryRunChangesNothingAndSucceeds(t *testing.T) {
 	res := run(t, nil, "update", "--dry-run")
 	if res.exitCode != 0 {
 		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.combined())
+	}
+}
+
+// TestHelpCommandMatchesHelpFlag: `allbctl help <command>` is the same help
+// as `allbctl <command> --help`, on stdout, exit 0.
+func TestHelpCommandMatchesHelpFlag(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range [][]string{{"status"}, {"status", "projects"}, {"completion", "bash"}, {"update"}} {
+		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			t.Parallel()
+			viaCommand := run(t, nil, append([]string{"help"}, command...)...)
+			viaFlag := run(t, nil, append(command, "--help")...)
+			if viaCommand.exitCode != 0 {
+				t.Fatalf("exit code = %d, want 0\n%s", viaCommand.exitCode, viaCommand.stderr)
+			}
+			if viaCommand.stdout == "" || viaCommand.stdout != viaFlag.stdout {
+				t.Errorf("`help %[1]s` and `%[1]s --help` differ:\n%[2]s\n---\n%[3]s",
+					strings.Join(command, " "), viaCommand.stdout, viaFlag.stdout)
+			}
+		})
+	}
+}
+
+// TestBareCompletionListsShells: `allbctl completion` without a shell is a
+// request for its help, not an error.
+func TestBareCompletionListsShells(t *testing.T) {
+	res := run(t, nil, "completion")
+	if res.exitCode != 0 {
+		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.stderr)
+	}
+	for _, shell := range []string{"bash", "zsh", "fish", "powershell"} {
+		if !strings.Contains(res.stdout, shell) {
+			t.Errorf("`completion` does not list %s:\n%s", shell, res.stdout)
+		}
 	}
 }
 

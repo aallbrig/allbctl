@@ -13,6 +13,10 @@ Generate the autocompletion script for allbctl for the specified shell.
 See each sub-command's help for details on how to use the generated script.
 
 
+```
+allbctl completion [flags]
+```
+
 ### Options
 
 ```
