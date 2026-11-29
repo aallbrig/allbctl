@@ -112,9 +112,10 @@ fi
 
 echo "$head_sha" > "$state_file"
 
-# deploy-docs.yml fires on a GitHub-side "release published" event with no
-# local git action of its own — chain off this job instead of polling for it.
-if [ "$JOB" = "Create GitHub Release" ] && [ "$conclusion" = "success" ]; then
+# deploy-docs.yml is dispatched by release.yml's "Trigger Docs Deploy" job,
+# with no local git action of its own — chain off that job instead of
+# polling for it.
+if [ "$JOB" = "Trigger Docs Deploy" ] && [ "$conclusion" = "success" ]; then
   mkdir -p .ci-watch
   touch .ci-watch/deploy-docs.trigger
 fi

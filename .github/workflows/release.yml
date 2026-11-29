@@ -113,6 +113,21 @@ jobs:
           draft: false
           prerelease: false
 
+  # A release created with the workflow token does not emit the "release
+  # published" event to other workflows, so deploy-docs.yml never ran on its
+  # own. Dispatch it explicitly (workflow_dispatch is exempt from that rule).
+  deploy-docs:
+    name: Trigger Docs Deploy
+    needs: release
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch deploy-docs.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-docs.yml --repo "$GITHUB_REPOSITORY" --ref main
+
   # Signed build provenance for the release archives (verify with
   # `gh attestation verify <archive> --repo aallbrig/allbctl`). Kept out of the
   # release job's dependency chain so an attestation outage cannot block a
