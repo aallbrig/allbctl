@@ -28,11 +28,14 @@ type host struct {
 	lookPath       func(name string) bool
 	combinedOutput func(ctx context.Context, name string, args ...string) ([]byte, error)
 	hostname       func() (string, error)
+	// euid is the effective user ID: 0 for root, -1 on Windows.
+	euid func() int
 }
 
 func defaultHost() host {
 	return host{
 		goos:           runtime.GOOS,
+		euid:           os.Geteuid,
 		lookPath:       proc.Exists,
 		combinedOutput: proc.CombinedOutput,
 		hostname:       os.Hostname,

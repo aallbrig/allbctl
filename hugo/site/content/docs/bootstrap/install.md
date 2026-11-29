@@ -27,6 +27,7 @@ exit code:
 
 ```
 Manual steps required:
+  - Installable Command: gh: run: sudo apt install -y gh
   - Shell Config Tools: install direnv, fzf with your package manager
 ```
 
@@ -43,10 +44,17 @@ with the first package manager found:
 - macOS: Homebrew (which must already be installed)
 - Windows: winget, then choco, then scoop
 
-The package manager is run directly and non-interactively (for example
-`apt install -y gh`), not through `sudo`. On Linux that only succeeds with
-root privileges: run `bootstrap install` as root, or install git and gh
-yourself first.
+The package manager is run non-interactively (for example
+`apt install -y gh`). On Linux it needs root privileges:
+
+- as root, it is run directly;
+- otherwise it is run through `sudo -n` when sudo would not ask for a
+  password (passwordless sudo, or a cached credential from a recent `sudo`);
+- otherwise nothing is attempted and the command to run is listed as a
+  manual step, for example `Installable Command: gh: run: sudo apt install -y gh`.
+
+allbctl never prompts for a password. To let it install the tools, run
+`sudo -v` first, or run the listed commands yourself.
 
 `gh` is not in the default repositories of every distribution; where the
 package is unknown, the step fails and names the command it tried.
@@ -127,6 +135,7 @@ lines depend on the machine; the messages you will see include:
 | `Installing gh...` / `Using: <command>` | a tool is being installed, and with which command |
 | `✅ Successfully installed gh` | the tool was installed |
 | `❌ Failed to install gh` | the package manager failed |
+| `⚠️  Needs root privileges; nothing was installed. ...` | Linux, not root, and sudo would prompt: a manual step |
 | `Cloning <url> to <path>...` / `✅ Dotfiles cloned successfully` | the dotfiles were cloned |
 | `Running install script: ./fresh.sh` / `✅ Install script completed` | the dotfiles script ran |
 | `Generating SSH key...` / `✅ SSH key generated` | with `--register-ssh-keys` |
@@ -143,7 +152,8 @@ Error: bootstrap install failed for:
 
 ### Linux
 - The package manager is detected automatically
-- Package installation needs root privileges; allbctl does not call `sudo`
+- Package installation needs root privileges: allbctl uses `sudo -n` when
+  that works without a password and otherwise lists the command to run
 
 ### macOS
 - Requires Homebrew; without it the tool steps fail with
