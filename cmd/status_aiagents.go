@@ -34,14 +34,16 @@ var aiAgentNames = []string{
 }
 
 // aiAgentVersionRules maps an agent to the way its version output is read.
-// Agents without an entry report their first output line unchanged.
+// Every agent falls back to the first version-like word of a line.
 var aiAgentVersionRules = map[string]versionRule{
-	// "0.0.365" - just the version number
-	agentCopilot: verbatimVersion,
+	// "0.0.365", or "GitHub Copilot CLI 0.0.408." -> "0.0.408"
+	agentCopilot: versionLikeField(versionTrimCharsV),
 	// "aider 0.50.0" -> "0.50.0"
 	agentAider: versionAfterPrefix(agentAider + " "),
-	// "ollama version is 0.13.5" -> "0.13.5"
-	agentOllama:     firstMatch(versionAfterMarker("version is "), versionLikeField(versionTrimCharsV)),
+	// "ollama version is 0.13.5" -> "0.13.5". With its daemon down ollama
+	// prints "Warning: could not connect to a running Ollama instance" and
+	// then "Warning: client version is 0.13.5".
+	agentOllama:     versionAfterMarker("version is "),
 	"cursor":        versionLikeField(versionTrimCharsV),
 	"claude":        versionLikeField(versionTrimCharsV),
 	"continue":      versionLikeField(versionTrimCharsV),
@@ -51,14 +53,23 @@ var aiAgentVersionRules = map[string]versionRule{
 }
 
 // detectAIAgents detects available AI coding assistants
+//
+// The agents are returned in the order of aiAgentNames; their version
+// commands, which are independent of each other, run concurrently.
 func detectAIAgents(ctx context.Context) []AIAgent {
-	var agents []AIAgent
+	var installed []string
 	for _, name := range aiAgentNames {
 		if exists(name) {
-			agents = append(agents, AIAgent{Name: name, Version: getAIAgentVersion(ctx, name)})
+			installed = append(installed, name)
 		}
 	}
-	return agents
+	if len(installed) == 0 {
+		return nil
+	}
+
+	return mapConcurrently(ctx, statusProbeWorkers, installed, func(ctx context.Context, name string) AIAgent {
+		return AIAgent{Name: name, Version: getAIAgentVersion(ctx, name)}
+	})
 }
 
 // getAIAgentVersion returns the version of an AI agent, or "" when the agent
@@ -72,11 +83,7 @@ func getAIAgentVersion(ctx context.Context, agent string) string {
 
 // extractAIAgentVersion extracts clean version from AI agent output
 func extractAIAgentVersion(agent, output string) string {
-	line := firstLineTrimmed(output)
-	if line == "" {
-		return ""
-	}
-	return applyVersionRules(aiAgentVersionRules, nil, agent, line)
+	return extractToolVersion(aiAgentVersionRules, versionLikeField(versionTrimCharsV), agent, output)
 }
 
 // formatAIAgents renders the AI agents line. decorate turns an agent's
@@ -93,8 +100,11 @@ func formatAIAgents(agents []AIAgent, decorate func(name, version string) string
 	return fmt.Sprintf("  %s\n", joinToolVersions(tools))
 }
 
-// printAIAgents displays available AI coding assistants
-func printAIAgents(ctx context.Context, agents []AIAgent) {
-	decorate := func(name, version string) string { return withUpdateHint(ctx, name, version) }
-	fmt.Print(formatAIAgents(agents, decorate))
+// renderAIAgents detects the available AI coding assistants and renders
+// them with their available updates.
+func renderAIAgents(ctx context.Context) string {
+	agents := detectAIAgents(ctx)
+	return withConcurrentUpdateHints(ctx, func(describe func(name, version string) string) string {
+		return formatAIAgents(agents, describe)
+	})
 }

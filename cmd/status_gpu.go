@@ -179,53 +179,119 @@ func parseSystemProfilerGPUs(output string) []GPUInfo {
 	return gpus
 }
 
-// getWindowsGPUInfo gets GPU information on Windows
+// Win32_VideoController and the properties read from it.
+const (
+	videoControllerClass   = "Win32_VideoController"
+	videoControllerName    = "Name"
+	videoControllerRAM     = "AdapterRAM"
+	videoControllerDriver  = "DriverVersion"
+	videoControllerColumns = videoControllerName + "," + videoControllerRAM + "," + videoControllerDriver
+)
+
+// windowsVideoController is one Win32_VideoController instance as PowerShell
+// prints it. AdapterRAM and DriverVersion are null for some adapters.
+type windowsVideoController struct {
+	Name          string
+	AdapterRAM    int64
+	DriverVersion string
+}
+
+// getWindowsGPUInfo gets GPU information on Windows: through PowerShell
+// where possible, and through wmic (removed from current Windows 11 builds)
+// only when PowerShell gave no answer.
 func getWindowsGPUInfo(ctx context.Context) []GPUInfo {
-	out, err := proc.Output(ctx, "wmic", "path", "win32_VideoController", "get", "Name,AdapterRAM,DriverVersion", "/format:csv")
+	out, ok := cimInstancesJSON(ctx, videoControllerClass, videoControllerName, videoControllerRAM, videoControllerDriver)
+	if ok {
+		if gpus := parsePowerShellGPUs(out); len(gpus) > 0 {
+			return gpus
+		}
+	}
+
+	wmicOut, err := proc.Output(ctx, wmicBin, "path", videoControllerClass, "get", videoControllerColumns, "/format:csv")
 	if err != nil {
 		return nil
 	}
-	return parseWmicGPUs(string(out))
+	return parseWmicGPUs(string(wmicOut))
 }
 
-// parseWmicGPUs parses the CSV printed by
-// `wmic path win32_VideoController get Name,AdapterRAM,DriverVersion /format:csv`.
-// The first line is skipped as the header; the remaining rows are read as
-// Node,AdapterRAM,Name[,DriverVersion].
-func parseWmicGPUs(output string) []GPUInfo {
+// newWindowsGPU builds the GPU for one video controller. It reports false
+// for a controller without a name.
+func newWindowsGPU(name string, ramBytes int64, driver string) (GPUInfo, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return GPUInfo{}, false
+	}
+
+	gpu := GPUInfo{Name: name, Vendor: detectVendor(name), Driver: strings.TrimSpace(driver)}
+	if ramBytes > 0 {
+		gpu.Memory = fmt.Sprintf("%.0f MB", float64(ramBytes)/1024/1024)
+	}
+	return gpu, true
+}
+
+// parsePowerShellGPUs parses the JSON printed by
+// `Get-CimInstance Win32_VideoController | Select-Object ... | ConvertTo-Json`.
+func parsePowerShellGPUs(output string) []GPUInfo {
+	controllers, err := decodePowerShellJSON[windowsVideoController](output)
+	if err != nil {
+		return nil
+	}
+
 	var gpus []GPUInfo
-	for i, line := range strings.Split(output, "\n") {
-		// Skip header and empty lines
-		if i == 0 || strings.TrimSpace(line) == "" {
-			continue
-		}
-		if gpu, ok := parseWmicGPULine(line); ok {
+	for _, controller := range controllers {
+		if gpu, ok := newWindowsGPU(controller.Name, controller.AdapterRAM, controller.DriverVersion); ok {
 			gpus = append(gpus, gpu)
 		}
 	}
 	return gpus
 }
 
-// parseWmicGPULine parses one CSV row of the wmic video controller listing.
-func parseWmicGPULine(line string) (GPUInfo, bool) {
-	fields := strings.Split(line, ",")
-	if len(fields) < 3 {
-		return GPUInfo{}, false
+// parseWmicGPUs parses the CSV printed by
+// `wmic path Win32_VideoController get Name,AdapterRAM,DriverVersion /format:csv`.
+//
+// wmic prints a blank line, then a header row, and sorts the columns
+// alphabetically whatever order was asked for, so values are looked up by
+// the name in the header rather than by position.
+func parseWmicGPUs(output string) []GPUInfo {
+	lines := nonEmptyLines(output)
+	if len(lines) == 0 {
+		return nil
 	}
 
-	name := strings.TrimSpace(fields[2])
-	if name == "" || strings.HasPrefix(strings.ToLower(name), "name") {
-		return GPUInfo{}, false
+	header := strings.Split(lines[0], ",")
+	columns := make(map[string]int, len(header))
+	for i, name := range header {
+		columns[strings.ToLower(strings.TrimSpace(name))] = i
+	}
+	if _, ok := columns[strings.ToLower(videoControllerName)]; !ok {
+		return nil
 	}
 
-	gpu := GPUInfo{Name: name, Vendor: detectVendor(name)}
-	if ramBytes, err := strconv.ParseInt(strings.TrimSpace(fields[1]), 10, 64); err == nil && ramBytes > 0 {
-		gpu.Memory = fmt.Sprintf("%.0f MB", float64(ramBytes)/1024/1024)
+	var gpus []GPUInfo
+	for _, line := range lines[1:] {
+		// wmic does not quote values, so a comma inside the last column
+		// must not start a new one.
+		fields := strings.SplitN(line, ",", len(header))
+		if len(fields) < len(header) {
+			continue
+		}
+		value := func(column string) string {
+			if i, ok := columns[strings.ToLower(column)]; ok {
+				return strings.TrimSpace(fields[i])
+			}
+			return ""
+		}
+
+		// An unparsable or empty AdapterRAM leaves the memory unknown.
+		ramBytes, err := strconv.ParseInt(value(videoControllerRAM), 10, 64)
+		if err != nil {
+			ramBytes = 0
+		}
+		if gpu, ok := newWindowsGPU(value(videoControllerName), ramBytes, value(videoControllerDriver)); ok {
+			gpus = append(gpus, gpu)
+		}
 	}
-	if len(fields) >= 4 && fields[3] != "" {
-		gpu.Driver = strings.TrimSpace(fields[3])
-	}
-	return gpu, true
+	return gpus
 }
 
 // isAMDName reports whether a lower-cased GPU name belongs to AMD, including
@@ -292,9 +358,4 @@ func writeIfSet(b *strings.Builder, format, value string) {
 	if value != "" {
 		fmt.Fprintf(b, format, value)
 	}
-}
-
-// printGPUInfo prints detailed GPU information
-func printGPUInfo(gpus []GPUInfo) {
-	fmt.Print(formatGPUInfo(gpus))
 }

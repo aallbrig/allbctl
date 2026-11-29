@@ -1,7 +1,10 @@
 package cmd
 
 import (
+	"context"
 	"reflect"
+	"slices"
+	"sync"
 	"testing"
 )
 
@@ -27,25 +30,72 @@ func Test_FormatPackageManagers(t *testing.T) {
 func Test_DetectManagers(t *testing.T) {
 	present := func() bool { return true }
 	absent := func() bool { return false }
-	specs := []managerSpec{
-		{Key: "status-test-alpha", Label: "Alpha", Present: present},
-		{Key: "status-test-beta", Label: "Beta", Present: absent},
-		{Key: "status-test-gamma", Label: "Gamma", Present: present},
-	}
-	// An empty version keeps the test off the update checker.
-	var asked []string
-	getVersion := func(key string) string {
+	// Versions are read concurrently, so the requests are recorded under a
+	// lock. An empty version keeps the test off the update checker.
+	var (
+		mu    sync.Mutex
+		asked []string
+	)
+	getVersion := func(_ context.Context, key string) string {
+		mu.Lock()
+		defer mu.Unlock()
 		asked = append(asked, key)
 		return ""
 	}
+	categories := []managerCategory{
+		{Label: "First", GetVersion: getVersion, Specs: []managerSpec{
+			{Key: "status-test-alpha", Label: "Alpha", Present: present},
+			{Key: "status-test-beta", Label: "Beta", Present: absent},
+			{Key: "status-test-gamma", Label: "Gamma", Present: present},
+		}},
+		{Label: "Empty", GetVersion: getVersion, Specs: []managerSpec{
+			{Key: "status-test-delta", Label: "Delta", Present: absent},
+		}},
+		{Label: "Last", GetVersion: getVersion, Specs: []managerSpec{
+			{Key: "status-test-epsilon", Label: "Epsilon", Present: present},
+		}},
+	}
 
-	got := detectManagers(t.Context(), specs, getVersion)
-	want := []toolVersion{{Label: "Alpha"}, {Label: "Gamma"}}
+	got := detectManagers(t.Context(), categories)
+	want := []packageManagerGroup{
+		{Label: "First", Managers: []toolVersion{{Label: "Alpha"}, {Label: "Gamma"}}},
+		{Label: "Empty"},
+		{Label: "Last", Managers: []toolVersion{{Label: "Epsilon"}}},
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("detectManagers() = %+v, want %+v", got, want)
 	}
-	if wantAsked := []string{"status-test-alpha", "status-test-gamma"}; !reflect.DeepEqual(asked, wantAsked) {
+
+	slices.Sort(asked)
+	if wantAsked := []string{"status-test-alpha", "status-test-epsilon", "status-test-gamma"}; !reflect.DeepEqual(asked, wantAsked) {
 		t.Errorf("versions requested for %v, want %v", asked, wantAsked)
+	}
+}
+
+func Test_DetectManagers_KeepsSpecOrderWhateverFinishesFirst(t *testing.T) {
+	present := func() bool { return true }
+	// The first manager only answers once the second one has, so the
+	// completion order is the reverse of the display order.
+	secondDone := make(chan struct{})
+	getVersion := func(ctx context.Context, key string) string {
+		if key == "status-test-slow" {
+			select {
+			case <-secondDone:
+			case <-ctx.Done():
+			}
+			return ""
+		}
+		close(secondDone)
+		return ""
+	}
+
+	got := detectManagers(t.Context(), []managerCategory{{Label: "Group", GetVersion: getVersion, Specs: []managerSpec{
+		{Key: "status-test-slow", Label: "Slow", Present: present},
+		{Key: "status-test-fast", Label: "Fast", Present: present},
+	}}})
+	want := []packageManagerGroup{{Label: "Group", Managers: []toolVersion{{Label: "Slow"}, {Label: "Fast"}}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("detectManagers() = %+v, want %+v", got, want)
 	}
 }
 

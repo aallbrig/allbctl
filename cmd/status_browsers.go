@@ -125,27 +125,39 @@ func detectBrowsers(ctx context.Context) []BrowserInfo {
 	case goosLinux:
 		return detectLinuxBrowsers(ctx)
 	case goosDarwin:
-		return detectInstalledBrowsers(macBrowsers, func(appPath string) string {
-			return getMacAppVersion(ctx, appPath)
-		})
+		return detectInstalledBrowsers(ctx, macBrowsers, getMacAppVersion)
 	case goosWindows:
-		return detectInstalledBrowsers(windowsBrowsers(), getWindowsBrowserVersion)
+		return detectInstalledBrowsers(ctx, windowsBrowsers(), func(_ context.Context, browserPath string) string {
+			return getWindowsBrowserVersion(browserPath)
+		})
 	}
 	return nil
 }
 
-// detectLinuxBrowsers detects browsers on Linux
-func detectLinuxBrowsers(ctx context.Context) []BrowserInfo {
+// probeBrowsers runs probe for every candidate concurrently,
+// statusProbeWorkers at a time, and returns the browsers that were found in
+// the order of candidates. probe returns nil for a browser that is absent.
+func probeBrowsers[T any](ctx context.Context, candidates []T, probe func(ctx context.Context, candidate T) *BrowserInfo) []BrowserInfo {
 	var browsers []BrowserInfo
-	for _, sources := range linuxBrowsers {
-		for _, source := range sources {
-			if version := linuxBrowserVersion(ctx, source); version != "" {
-				browsers = append(browsers, BrowserInfo{Name: source.Name, Version: version})
-				break
-			}
+	for _, found := range mapConcurrently(ctx, statusProbeWorkers, candidates, probe) {
+		if found != nil {
+			browsers = append(browsers, *found)
 		}
 	}
 	return browsers
+}
+
+// detectLinuxBrowsers detects browsers on Linux. The sources of one browser
+// family are tried in order; the families are probed concurrently.
+func detectLinuxBrowsers(ctx context.Context) []BrowserInfo {
+	return probeBrowsers(ctx, linuxBrowsers, func(ctx context.Context, sources []linuxBrowserSource) *BrowserInfo {
+		for _, source := range sources {
+			if version := linuxBrowserVersion(ctx, source); version != "" {
+				return &BrowserInfo{Name: source.Name, Version: version}
+			}
+		}
+		return nil
+	})
 }
 
 // linuxBrowserVersion asks one browser source for its version.
@@ -157,23 +169,24 @@ func linuxBrowserVersion(ctx context.Context, source linuxBrowserSource) string 
 }
 
 // detectInstalledBrowsers reports each browser whose first existing path is
-// found on disk, reading its version with getVersion.
-func detectInstalledBrowsers(locations []browserLocation, getVersion func(path string) string) []BrowserInfo {
-	var browsers []BrowserInfo
-	for _, location := range locations {
+// found on disk, reading its version with getVersion. The browsers are
+// probed concurrently and reported in the order of locations.
+func detectInstalledBrowsers(
+	ctx context.Context, locations []browserLocation, getVersion func(ctx context.Context, path string) string,
+) []BrowserInfo {
+	return probeBrowsers(ctx, locations, func(ctx context.Context, location browserLocation) *BrowserInfo {
 		for _, path := range location.Paths {
 			if _, err := os.Stat(path); err != nil {
 				continue
 			}
-			version := getVersion(path)
+			version := getVersion(ctx, path)
 			if version == "" {
 				version = browserVersionInstalled
 			}
-			browsers = append(browsers, BrowserInfo{Name: location.Name, Version: version})
-			break
+			return &BrowserInfo{Name: location.Name, Version: version}
 		}
-	}
-	return browsers
+		return nil
+	})
 }
 
 // getBrowserVersion gets browser version using command line
@@ -328,7 +341,11 @@ func formatBrowsers(browsers []BrowserInfo) string {
 	return fmt.Sprintf("  %s\n", joinToolVersions(tools))
 }
 
-// printBrowsers displays detected browsers
-func printBrowsers(browsers []BrowserInfo) {
-	fmt.Print(formatBrowsers(browsers))
+// formatBrowsersSection renders the "Browsers:" block of the status output
+// with its trailing blank line, or "" when no browser was detected.
+func formatBrowsersSection(browsers []BrowserInfo) string {
+	if len(browsers) == 0 {
+		return ""
+	}
+	return "Browsers:\n" + formatBrowsers(browsers) + "\n"
 }

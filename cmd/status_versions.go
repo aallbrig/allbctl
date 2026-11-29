@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/aallbrig/allbctl/pkg/proc"
@@ -20,10 +21,23 @@ const (
 	versionTrimChars = "()[]{}\"',"
 	// versionTrimCharsV additionally strips a leading "v" ("v1.2.3" -> "1.2.3").
 	versionTrimCharsV = versionTrimChars + "vV"
+	// versionTrailingPunctuation ends a sentence or clause, never a version.
+	versionTrailingPunctuation = ".,;:!"
 )
 
-// versionRule extracts a version from the first line of a tool's version
-// output. It reports false when the line is not in the shape it expects.
+// versionShapeRegex matches what may be shown as a version: a single word
+// that starts with a digit, optionally after a "v" ("1.2.3", "v1.7",
+// "7.0.14r161095").
+var versionShapeRegex = regexp.MustCompile(`^[vV]?\d\S*$`)
+
+// isVersionLike reports whether s can be shown as a version. Warnings, error
+// messages and bare tool names cannot.
+func isVersionLike(s string) bool {
+	return versionShapeRegex.MatchString(s)
+}
+
+// versionRule extracts a version from one line of a tool's version output.
+// It reports false when the line is not in the shape it expects.
 type versionRule func(line string) (string, bool)
 
 // verbatimVersion accepts the line as it is: the tool prints only its version.
@@ -65,15 +79,16 @@ func versionAfterMarker(marker string) versionRule {
 	}
 }
 
-// versionLikeField returns the first word that contains a dot and, once the
-// characters in trimChars are stripped, starts with a digit.
+// versionLikeField returns the first word that contains a dot and, once any
+// sentence punctuation after it and the characters in trimChars are
+// stripped, starts with a digit: "GitHub Copilot CLI 0.0.408." -> "0.0.408".
 func versionLikeField(trimChars string) versionRule {
 	return func(line string) (string, bool) {
 		for field := range strings.FieldsSeq(line) {
 			if !strings.Contains(field, ".") {
 				continue
 			}
-			field = strings.Trim(field, trimChars)
+			field = strings.Trim(strings.TrimRight(field, versionTrailingPunctuation), trimChars)
 			if field != "" && field[0] >= '0' && field[0] <= '9' {
 				return field, true
 			}
@@ -89,18 +104,6 @@ func orVerbatim(rule versionRule) versionRule {
 			return version, true
 		}
 		return line, true
-	}
-}
-
-// firstMatch tries each rule in order.
-func firstMatch(rules ...versionRule) versionRule {
-	return func(line string) (string, bool) {
-		for _, rule := range rules {
-			if version, ok := rule(line); ok {
-				return version, true
-			}
-		}
-		return "", false
 	}
 }
 
@@ -129,25 +132,36 @@ func pacmanVersion(line string) (string, bool) {
 	return "", false
 }
 
-// applyVersionRules runs the rule registered for name, then fallback, and
-// finally returns the line unchanged. A nil rule or fallback is skipped.
-func applyVersionRules(rules map[string]versionRule, fallback versionRule, name, line string) string {
-	for _, rule := range []versionRule{rules[name], fallback} {
-		if rule == nil {
+// extractToolVersion reads a tool's version from its version output. Each
+// line is tried in turn with the rule registered for name and then with
+// fallback (a nil rule or fallback is skipped); the first result that looks
+// like a version wins. It returns "" when no line yields one, so that a
+// warning or an error message is never presented as a version.
+func extractToolVersion(rules map[string]versionRule, fallback versionRule, name, output string) string {
+	candidates := []versionRule{rules[name], fallback}
+	for line := range strings.SplitSeq(output, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
 			continue
 		}
-		if version, ok := rule(line); ok {
+		if version, ok := versionInLine(candidates, line); ok {
 			return version
 		}
 	}
-	return line
+	return ""
 }
 
-// firstLineTrimmed returns the first line of output without surrounding
-// whitespace.
-func firstLineTrimmed(output string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(output), "\n")
-	return strings.TrimSpace(line)
+// versionInLine returns the first version-like result rules produce for line.
+func versionInLine(rules []versionRule, line string) (string, bool) {
+	for _, rule := range rules {
+		if rule == nil {
+			continue
+		}
+		if version, ok := rule(line); ok && isVersionLike(version) {
+			return version, true
+		}
+	}
+	return "", false
 }
 
 // toolVersionOutput runs a tool's version command and returns its trimmed

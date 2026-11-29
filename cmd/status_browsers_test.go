@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -82,7 +83,7 @@ func Test_DetectInstalledBrowsers(t *testing.T) {
 	}
 	versions := map[string]string{first: "1.0", fallback: "2.0"}
 
-	got := detectInstalledBrowsers(locations, func(path string) string { return versions[path] })
+	got := detectInstalledBrowsers(t.Context(), locations, func(_ context.Context, path string) string { return versions[path] })
 	want := []BrowserInfo{
 		{Name: "First", Version: "1.0"},
 		{Name: "Fallback", Version: "2.0"},

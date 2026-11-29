@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/mem"
@@ -119,71 +120,183 @@ func countRuntimes(runtimesInline string) int {
 
 // printSystemInfo collects and prints system information in a structured format
 func printSystemInfo(ctx context.Context) {
-	// Start package detection early (runs in background)
-	packagesFuture := startPackageSummary(ctx)
+	facts := newStatusFacts(ctx)
+	if err := streamSections(ctx, os.Stdout, statusSections(facts)); err != nil {
+		// Interrupted, or stdout went away: there is nobody to report to.
+		telemetry.Logger.DebugContext(ctx, "status.incomplete", "error", err.Error())
+		return
+	}
+	recordStatusTelemetry(ctx, facts.summary(), len(facts.disks()), facts.runtimes(), facts.browsers())
+}
 
-	summary := gatherSystemSummary(ctx)
-	fmt.Print(formatStatusHeader(summary.User, summary.Hostname, Version, Commit))
+// statusFacts are the gathered values that several sections, or the
+// telemetry record, need. Each is gathered once, by whoever asks first;
+// later callers wait for and share that result.
+type statusFacts struct {
+	summary  func() systemSummary
+	disks    func() []DiskInfo
+	runtimes func() string
+	browsers func() []BrowserInfo
+}
 
-	cpuDetails := getDetailedCPUInfo(ctx)
-	gpuDetails := getDetailedGPUInfo(ctx)
+// newStatusFacts prepares the shared facts without gathering any of them yet.
+func newStatusFacts(ctx context.Context) *statusFacts {
+	return &statusFacts{
+		summary:  sync.OnceValue(func() systemSummary { return gatherSystemSummary(ctx) }),
+		disks:    sync.OnceValue(func() []DiskInfo { return getDetailedDiskInfo(ctx) }),
+		runtimes: sync.OnceValue(func() string { return runtimesInlineWithHints(ctx) }),
+		browsers: sync.OnceValue(func() []BrowserInfo { return detectBrowsers(ctx) }),
+	}
+}
 
-	// Print system information (no "Host:" header)
-	fmt.Printf("OS:        %s\n", summary.OS)
-	fmt.Printf("Hostname:  %s\n", summary.Hostname)
-	fmt.Printf("Shell:     %s\n", summary.Shell)
-	fmt.Printf("Terminal:  %s\n", summary.Terminal)
-	fmt.Printf("CPU:\n")
-	printCPUInfo(cpuDetails)
-	fmt.Printf("GPU(s):\n")
-	printGPUInfo(gpuDetails)
-	fmt.Printf("Memory:    %s\n", summary.Memory)
+// statusSections lists the blocks of `allbctl status` in the order they are
+// printed. Every block gathers independently of the others, so they are all
+// started together (see streamSections); only the order of this list decides
+// where a block appears.
+func statusSections(facts *statusFacts) []statusSection {
+	return []statusSection{
+		{Name: "summary", Render: func(context.Context) string { return formatSummaryHead(facts.summary()) }},
+		{Name: "cpu", Render: func(ctx context.Context) string { return "CPU:\n" + formatCPUInfo(getDetailedCPUInfo(ctx)) }},
+		{Name: "gpu", Render: func(ctx context.Context) string { return "GPU(s):\n" + formatGPUInfo(getDetailedGPUInfo(ctx)) }},
+		{Name: "memory", Render: func(context.Context) string { return fmt.Sprintf("Memory:    %s\n", facts.summary().Memory) }},
+		{Name: "disks", Render: func(ctx context.Context) string { return formatDisksSection(ctx, facts.disks()) }},
+		{Name: "hardware", Render: func(context.Context) string { return fmt.Sprintf("Hardware:  %s\n", facts.summary().Hardware) }},
+		{Name: "runtimes", Render: func(context.Context) string { return formatRuntimesLine(facts.runtimes()) }},
+		{Name: "databases", Render: func(ctx context.Context) string { return databasesLineWithHints(ctx) + "\n" }},
+		{Name: "network", Render: func(ctx context.Context) string { return renderNetworkSection(ctx) + "\n" }},
+		{Name: "ports", Render: func(ctx context.Context) string { return renderPortsSummary(ctx) + "\n" }},
+		{Name: "browsers", Render: func(context.Context) string { return formatBrowsersSection(facts.browsers()) }},
+		{Name: "ai-agents", Render: func(ctx context.Context) string { return "AI Agents:\n" + renderAIAgents(ctx) + "\n" }},
+		{Name: "package-managers", Render: func(ctx context.Context) string {
+			return "Package Managers:\n" + formatPackageManagers(gatherPackageManagers(ctx)) + "\n"
+		}},
+		{Name: "packages", Render: func(ctx context.Context) string {
+			return "Packages:\n" + formatPackageSummary(ctx, startPackageSummary(ctx)) + "\n"
+		}},
+		{Name: "cloud-native", Render: func(ctx context.Context) string { return renderCloudNativeSummary(ctx) + "\n" }},
+		{Name: "projects", Render: renderProjectsInline},
+	}
+}
 
-	disks := printDisksSection(ctx)
+// formatSummaryHead renders the banner and the one-line facts that open the
+// status output (there is no "Host:" header).
+func formatSummaryHead(summary systemSummary) string {
+	return formatStatusHeader(summary.User, summary.Hostname, Version, Commit) +
+		fmt.Sprintf("OS:        %s\n", summary.OS) +
+		fmt.Sprintf("Hostname:  %s\n", summary.Hostname) +
+		fmt.Sprintf("Shell:     %s\n", summary.Shell) +
+		fmt.Sprintf("Terminal:  %s\n", summary.Terminal)
+}
 
-	fmt.Printf("Hardware:  %s\n", summary.Hardware)
+// formatRuntimesLine renders the "Runtimes:" line, or "" when no runtime
+// was detected.
+func formatRuntimesLine(runtimesInline string) string {
+	if runtimesInline == "" {
+		return ""
+	}
+	return fmt.Sprintf("Runtimes:  %s\n", runtimesInline)
+}
 
-	// Runtimes (using shared function)
-	runtimesInline := detectRuntimesInline(ctx)
-	if runtimesInline != "" {
-		fmt.Printf("Runtimes:  %s\n", runtimesInline)
+// runtimesInlineWithHints is detectRuntimesInline with the update look-ups
+// made concurrently.
+func runtimesInlineWithHints(ctx context.Context) string {
+	runtimes := detectRuntimes(ctx)
+	return withConcurrentUpdateHints(ctx, func(describe func(name, version string) string) string {
+		return formatRuntimesInline(runtimes, describe)
+	})
+}
+
+// databasesLineWithHints renders the "Databases:" line (see
+// PrintDatabaseSummaryForStatus) with the update look-ups made concurrently.
+func databasesLineWithHints(ctx context.Context) string {
+	databases := detectAllDatabases(ctx)
+	return withConcurrentUpdateHints(ctx, func(describe func(name, version string) string) string {
+		return formatDatabaseStatusLine(databases, describe)
+	})
+}
+
+// formatPackageSummary waits for the package counts and renders one row per
+// manager that has packages, in detection order: the text
+// PackageSummaryFuture.PrintResults prints. It gives up waiting once ctx is
+// cancelled.
+func formatPackageSummary(ctx context.Context, future *PackageSummaryFuture) string {
+	if future == nil {
+		return "  No package managers detected\n"
 	}
 
-	// Databases summary
-	PrintDatabaseSummaryForStatus(ctx)
-	fmt.Println()
-
-	printNetworkInfo(ctx)
-	fmt.Println()
-
-	printPortsSummary(ctx)
-	fmt.Println()
-
-	browsers := detectBrowsers(ctx)
-	if len(browsers) > 0 {
-		fmt.Println("Browsers:")
-		printBrowsers(browsers)
-		fmt.Println()
+	results := make(map[string]PackageResult, len(future.managers))
+	for range future.managers {
+		select {
+		case result := <-future.resultChan:
+			results[result.Manager] = result
+		case <-ctx.Done():
+			return ""
+		}
 	}
 
-	fmt.Println("AI Agents:")
-	printAIAgents(ctx, detectAIAgents(ctx))
-	fmt.Println()
+	var b strings.Builder
+	for _, manager := range future.managers {
+		if result := results[manager]; result.Count > 0 {
+			b.WriteString("  " + formatPackageCount(manager, result.Count, result.UpdateCount) + "\n")
+		}
+	}
+	return b.String()
+}
 
-	fmt.Println("Package Managers:")
-	printPackageManagers(gatherPackageManagers(ctx))
-	fmt.Println()
+// renderCloudNativeSummary gathers the cloud CLIs and renders the "Cloud
+// Native:" block, or "" when none is installed. It is the returning form of
+// printCloudNativeSummary, telemetry included.
+func renderCloudNativeSummary(ctx context.Context) string {
+	clis := detectCloudCLIs(ctx)
 
-	// Packages section - wait for background detection to complete
-	fmt.Println("Packages:")
-	packagesFuture.PrintResults()
-	fmt.Println()
+	cliNames := make([]string, 0, len(clis))
+	for _, cli := range clis {
+		cliNames = append(cliNames, cli.Name)
+	}
+	if len(clis) == 0 {
+		telemetry.Logger.InfoContext(ctx, "status.cloud-native", "cli_count", 0)
+		return ""
+	}
+	telemetry.Logger.InfoContext(ctx, "status.cloud-native", "cli_count", len(clis), "clis", cliNames)
+	trace.SpanFromContext(ctx).SetAttributes(
+		attribute.Int("cloud_native.cli_count", len(clis)),
+		attribute.StringSlice("cloud_native.clis", cliNames),
+	)
+	return formatCloudNativeSummary(clis)
+}
 
-	printCloudNativeForStatus(ctx)
+// statusProjectsLimit is how many recently touched projects status lists.
+const statusProjectsLimit = 5
 
-	printProjectsInline(ctx, 5)
+// renderProjectsInline gathers the git repositories under ~/src and renders
+// the "Projects:" block, or "" when there are none. It is the returning form
+// of printProjectsInline with a limit of statusProjectsLimit.
+func renderProjectsInline(ctx context.Context) string {
+	repos, _ := srcRepos(ctx)
+	if len(repos) == 0 {
+		return ""
+	}
+	return formatProjectsInline(len(repos), getReposByModTime(ctx, repos))
+}
 
-	recordStatusTelemetry(ctx, summary, len(disks), runtimesInline, browsers)
+// formatProjectsInline renders the project totals and the most recently
+// touched repositories. repoInfos is sorted most recent first.
+func formatProjectsInline(total int, repoInfos []RepoInfo) string {
+	var b strings.Builder
+	// Format: "Projects: 4 total (2 dirty)"
+	if dirtyCount := countDirtyRepos(repoInfos); dirtyCount > 0 {
+		fmt.Fprintf(&b, "Projects: %d total (%d dirty)\n", total, dirtyCount)
+	} else {
+		fmt.Fprintf(&b, "Projects: %d total\n", total)
+	}
+
+	shown := repoInfos[:min(len(repoInfos), statusProjectsLimit)]
+	fmt.Fprintf(&b, "  Last %d recently touched:\n", len(shown))
+	pathWidth, remoteWidth := repoColumnWidths(shown)
+	for _, repo := range shown {
+		b.WriteString("    " + formatRepoRow(repo, pathWidth, remoteWidth, true) + "\n")
+	}
+	return b.String()
 }
 
 // recordStatusTelemetry emits the wide structured log and the span attributes

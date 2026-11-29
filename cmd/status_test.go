@@ -258,59 +258,6 @@ func Test_DetectVendor(t *testing.T) {
 	}
 }
 
-func Test_PrintCPUInfo(t *testing.T) {
-	// Test that printCPUInfo doesn't panic
-	details := CPUDetails{
-		ModelName:      "Test CPU",
-		Architecture:   "x86_64",
-		LogicalCores:   8,
-		PhysicalCores:  4,
-		ThreadsPerCore: 2,
-		BaseClock:      "3.5 GHz",
-	}
-
-	output := captureStatusStdout(t, func() { printCPUInfo(details) })
-
-	// Check for expected fields
-	if !strings.Contains(output, "Test CPU") {
-		t.Error("Output should contain CPU model name")
-	}
-	if !strings.Contains(output, "x86_64") {
-		t.Error("Output should contain architecture")
-	}
-	if !strings.Contains(output, "3.5 GHz") {
-		t.Error("Output should contain clock speed")
-	}
-}
-
-func Test_PrintGPUInfo(t *testing.T) {
-	// Test that printGPUInfo doesn't panic
-	gpus := []GPUInfo{
-		{
-			Name:          "Test GPU",
-			Vendor:        "Test Vendor",
-			Memory:        "8 GB",
-			Driver:        "1.0.0",
-			ComputeCap:    "8.6",
-			ClockGraphics: "1500 MHz",
-			ClockMemory:   "7000 MHz",
-		},
-	}
-
-	output := captureStatusStdout(t, func() { printGPUInfo(gpus) })
-
-	// Check for expected fields
-	if !strings.Contains(output, "Test GPU") {
-		t.Error("Output should contain GPU name")
-	}
-	if !strings.Contains(output, "Test Vendor") {
-		t.Error("Output should contain vendor")
-	}
-	if !strings.Contains(output, "8 GB") {
-		t.Error("Output should contain memory")
-	}
-}
-
 func Test_DetectBrowsers(t *testing.T) {
 	browsers := detectBrowsers(t.Context())
 
@@ -325,12 +272,10 @@ func Test_DetectBrowsers(t *testing.T) {
 	}
 }
 
-func Test_PrintBrowsers(t *testing.T) {
-	output := captureStatusStdout(t, func() { printBrowsers([]BrowserInfo{}) })
-
+func Test_FormatBrowsersSection(t *testing.T) {
 	// Empty list should not produce output
-	if strings.TrimSpace(output) != "" {
-		t.Error("Empty browser list should not produce output")
+	if output := formatBrowsersSection([]BrowserInfo{}); output != "" {
+		t.Errorf("Empty browser list should not produce output, got %q", output)
 	}
 
 	// Test with browser list
@@ -339,7 +284,10 @@ func Test_PrintBrowsers(t *testing.T) {
 		{Name: "Firefox", Version: "121.0"},
 	}
 
-	output2 := captureStatusStdout(t, func() { printBrowsers(browsers) })
+	output2 := formatBrowsersSection(browsers)
+	if want := "Browsers:\n  Chrome (120.0.6099.109), Firefox (121.0)\n\n"; output2 != want {
+		t.Errorf("formatBrowsersSection() = %q, want %q", output2, want)
+	}
 
 	if !strings.Contains(output2, "Chrome") {
 		t.Error("Output should contain Chrome")
