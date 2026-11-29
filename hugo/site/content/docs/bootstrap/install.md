@@ -18,8 +18,17 @@ allbctl bootstrap install --register-ssh-keys
 ```
 
 Every step is attempted even when an earlier one fails. The command exits 0
-when every step succeeded, and otherwise lists the failed steps on stderr and
+when no step failed, and otherwise lists the failed steps on stderr and
 exits 1.
+
+A step allbctl cannot carry out itself is not a failure. It is listed at the
+end under `Manual steps required:` with what to do, and does not affect the
+exit code:
+
+```
+Manual steps required:
+  - Shell Config Tools: install direnv, fzf with your package manager
+```
 
 ## What Gets Applied
 
@@ -52,8 +61,9 @@ package is unknown, the step fails and names the command it tried.
 
 ### 5. Checks that are not applied
 - **Shell config tools**: tools referenced in the shell configuration files
-  but not installed are listed for you to install. While any is missing, this
-  step counts as failed and the command exits 1.
+  but not installed are listed for you to install, as a manual step: allbctl
+  does not know which package provides them. `bootstrap status` keeps
+  reporting them as missing (and exits 1) until they are installed.
 - **`GITHUB_TOKEN`** (macOS): reported, never set.
 
 ## Flags
@@ -126,7 +136,7 @@ When a step fails, the command ends with a summary on stderr:
 
 ```
 Error: bootstrap install failed for:
-  - Shell Config Tools: cannot automatically install shell config tools
+  - Installable Command: gh: exit status 100
 ```
 
 ## Platform-Specific Notes

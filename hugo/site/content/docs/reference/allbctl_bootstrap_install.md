@@ -17,6 +17,10 @@ Use --register-ssh-keys flag to enable SSH key generation and GitHub registratio
 Every step is attempted even when an earlier one fails. Exits 1, listing the
 failed steps on stderr, when any step failed.
 
+A step allbctl cannot carry out itself is listed under "Manual steps
+required" with what to do, and does not affect the exit code: a tool named
+in a shell start-up file (allbctl does not know which package provides it).
+
 ```
 allbctl bootstrap install [flags]
 ```
