@@ -29,7 +29,11 @@ type SystemInfo struct {
 	PlatformVersion *string `json:"platformVersion"`
 	Shell           *string `json:"shell"`
 	Terminal        *string `json:"terminal"`
+	// Hardware is the one-line description; the fields after it are its parts.
 	Hardware        *string `json:"hardware"`
+	HardwareVendor  *string `json:"hardwareVendor"`
+	HardwareModel   *string `json:"hardwareModel"`
+	HardwareModelID *string `json:"hardwareModelId"`
 }
 
 // CPU describes the processor.

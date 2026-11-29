@@ -106,7 +106,6 @@ type systemSummary struct {
 	Shell    string
 	Terminal string
 	Memory   string
-	Hardware string
 
 	// The parts OS and Memory are rendered from, for the JSON output.
 	// Empty or zero when unknown.
@@ -124,7 +123,6 @@ func gatherSystemSummary(ctx context.Context) systemSummary {
 		Shell:    firstNonEmpty(os.Getenv("SHELL"), os.Getenv("COMSPEC"), statusUnknown),
 		Terminal: detectTerminal(),
 		Memory:   statusUnknown,
-		Hardware: statusUnknown,
 	}
 
 	if hostname, err := os.Hostname(); err == nil {
@@ -136,11 +134,6 @@ func gatherSystemSummary(ctx context.Context) systemSummary {
 		summary.OS = fmt.Sprintf("%s %s", hostInfo.Platform, hostInfo.PlatformVersion)
 		summary.Platform, summary.PlatformVersion = hostInfo.Platform, hostInfo.PlatformVersion
 	}
-	if hostInfo != nil {
-		// gopsutil can return partial information alongside an error.
-		summary.Hardware = hardwareLabel(hostInfo.Platform, hostInfo.Hostname)
-	}
-
 	if memInfo, err := mem.VirtualMemoryWithContext(ctx); err == nil {
 		summary.Memory = formatMemoryTotal(memInfo.Total)
 		summary.MemoryBytes = memInfo.Total
@@ -157,19 +150,6 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-// hardwareLabel builds the "Hardware:" value from the platform and the
-// hostname reported by the OS.
-func hardwareLabel(platform, hostname string) string {
-	label := statusUnknown
-	if platform != "" {
-		label = platform
-	}
-	if hostname != "" && !strings.Contains(label, hostname) {
-		label = hostname + " " + label
-	}
-	return label
 }
 
 // formatMemoryTotal renders the total installed memory in binary gigabytes.
@@ -233,6 +213,7 @@ func streamSystemInfo(ctx context.Context) (statusDetected, error) {
 // later callers wait for and share that result.
 type statusFacts struct {
 	summary  func() systemSummary
+	hardware func() hardwareInfo
 	disks    func() []DiskInfo
 	runtimes func() string
 	browsers func() []BrowserInfo
@@ -242,6 +223,7 @@ type statusFacts struct {
 func newStatusFacts(ctx context.Context) *statusFacts {
 	return &statusFacts{
 		summary:  sync.OnceValue(func() systemSummary { return gatherSystemSummary(ctx) }),
+		hardware: sync.OnceValue(func() hardwareInfo { return gatherHardware(ctx) }),
 		disks:    sync.OnceValue(func() []DiskInfo { return getDetailedDiskInfo(ctx) }),
 		runtimes: sync.OnceValue(func() string { return runtimesInlineWithHints(ctx) }),
 		browsers: sync.OnceValue(func() []BrowserInfo { return detectBrowsers(ctx) }),
@@ -259,7 +241,7 @@ func statusSections(facts *statusFacts) []statusSection {
 		{Name: "gpu", Render: func(ctx context.Context) string { return "GPU(s):\n" + formatGPUInfo(getDetailedGPUInfo(ctx)) }},
 		{Name: "memory", Render: func(context.Context) string { return fmt.Sprintf("Memory:    %s\n", facts.summary().Memory) }},
 		{Name: "disks", Render: func(ctx context.Context) string { return formatDisksSection(ctx, facts.disks()) }},
-		{Name: "hardware", Render: func(context.Context) string { return fmt.Sprintf("Hardware:  %s\n", facts.summary().Hardware) }},
+		{Name: "hardware", Render: func(context.Context) string { return fmt.Sprintf("Hardware:  %s\n", facts.hardware().label()) }},
 		{Name: "runtimes", Render: func(context.Context) string { return formatRuntimesLine(facts.runtimes()) }},
 		{Name: "databases", Render: func(ctx context.Context) string { return databasesLineWithHints(ctx) + "\n" }},
 		{Name: "network", Render: func(ctx context.Context) string { return renderNetworkSection(ctx) + "\n" }},

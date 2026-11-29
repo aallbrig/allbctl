@@ -46,7 +46,13 @@ while the slower ones (package managers, cloud CLIs) are still being asked.
   for itself are left out: an Apple Silicon Mac shows its APFS container once,
   at `/`. Inside a container, files bind-mounted from the host (`/etc/hosts`,
   `/etc/resolv.conf`, `/etc/hostname`) are not listed either
-- **Hardware**: hostname and platform
+- **Hardware**: the machine's manufacturer and model, e.g.
+  `Apple MacBook Pro (Mac15,9)`, `Dell Inc. XPS 13 9310` or
+  `Raspberry Pi 4 Model B Rev 1.4`. It is read from `sysctl hw.model` and
+  `system_profiler` on macOS (the model name is cached: it never changes),
+  from the DMI table or the device tree under `/sys` on Linux, and from
+  `Win32_ComputerSystem` on Windows; `Unknown` where the machine does not
+  identify itself (WSL 1, some containers)
 
 ### Development Tools
 - **Runtimes**: Detected programming languages (Python, Go, Node.js, Java, etc.)
@@ -119,7 +125,7 @@ Disks:     2 total (1383.7 GiB)
   Size:      915.8 GiB total
   Used:      402.1 GiB (43.9%)
   Free:      513.7 GiB
-Hardware:  dev-laptop ubuntu
+Hardware:  Dell Inc. XPS 13 9310
 Runtimes:  Python (3.12.3), Node.js (22.11.0 → 24.11.1 (LTS)), Go (1.25.5)
 Databases: sqlite3 (3.45.1), postgres (16.6) [running]
 
@@ -193,7 +199,7 @@ Disks:     1 total (460.4 GiB)
   Size:      460.4 GiB total
   Used:      212.4 GiB (46.1%)
   Free:      248.0 GiB
-Hardware:  dev-laptop darwin
+Hardware:  Apple MacBook Air (Mac14,2)
 ```
 
 ## Subcommands

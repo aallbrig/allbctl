@@ -163,7 +163,7 @@ Disks:     2 total (1383.7 GiB)
   Size:      915.8 GiB total
   Used:      402.1 GiB (43.9%)
   Free:      513.7 GiB
-Hardware:  dev-laptop ubuntu
+Hardware:  Dell Inc. XPS 13 9310
 Runtimes:  Python (3.12.3), Node.js (22.11.0 → 24.11.1 (LTS)), Go (1.25.5)
 Databases: sqlite3 (3.45.1), postgres (16.6) [running]
 

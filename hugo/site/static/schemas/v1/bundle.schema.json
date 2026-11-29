@@ -248,7 +248,10 @@
                 "platformVersion",
                 "shell",
                 "terminal",
-                "hardware"
+                "hardware",
+                "hardwareVendor",
+                "hardwareModel",
+                "hardwareModelId"
               ],
               "additionalProperties": false,
               "properties": {
@@ -299,7 +302,28 @@
                     "string",
                     "null"
                   ],
-                  "description": "Short description of the hardware, or null when unknown."
+                  "description": "One-line description of the machine, built from the three fields below (\"Apple MacBook Pro (Mac15,9)\"), or null when unknown."
+                },
+                "hardwareVendor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Manufacturer of the machine as its firmware reports it (\"Apple\", \"Dell Inc.\", \"LENOVO\"), or null when unknown."
+                },
+                "hardwareModel": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Name the machine model is sold under (\"MacBook Pro\", \"XPS 13 9310\", \"Raspberry Pi 4 Model B Rev 1.4\"), or null when unknown."
+                },
+                "hardwareModelId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The manufacturer's identifier of the model where that differs from its name (\"Mac15,9\", a Lenovo machine type), or null."
                 }
               }
             },

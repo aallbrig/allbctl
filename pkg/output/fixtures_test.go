@@ -322,7 +322,10 @@ func fullStatus() output.StatusData {
 			PlatformVersion: new("24.04"),
 			Shell:           new("/bin/bash"),
 			Terminal:        new("xterm-256color"),
-			Hardware:        new("dev-laptop ubuntu"),
+			Hardware:        new("LENOVO ThinkPad X1 Carbon Gen 9 (20XW00FPUS)"),
+			HardwareVendor:  new("LENOVO"),
+			HardwareModel:   new("ThinkPad X1 Carbon Gen 9"),
+			HardwareModelID: new("20XW00FPUS"),
 		},
 		CPU: output.CPU{
 			Model: new("Example CPU 9000"), Architecture: "amd64", ClockGHz: new(3.2),

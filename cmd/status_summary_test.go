@@ -6,28 +6,6 @@ import (
 	"testing"
 )
 
-func Test_HardwareLabel(t *testing.T) {
-	tests := []struct {
-		name     string
-		platform string
-		hostname string
-		want     string
-	}{
-		{"platform and hostname", "ubuntu", "devbox", "devbox ubuntu"},
-		{"platform only", "darwin", "", "darwin"},
-		{"hostname only", "", "devbox", "devbox Unknown"},
-		{"neither", "", "", "Unknown"},
-		{"hostname already in platform", "devbox-os", "devbox", "devbox-os"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := hardwareLabel(tt.platform, tt.hostname); got != tt.want {
-				t.Errorf("hardwareLabel(%q, %q) = %q, want %q", tt.platform, tt.hostname, got, tt.want)
-			}
-		})
-	}
-}
-
 func Test_FormatStatusHeader(t *testing.T) {
 	want := "dev@devbox\nallbctl v1.2.3 (commit abc1234)\n\n"
 	if got := formatStatusHeader("dev", "devbox", "v1.2.3", "abc1234"); got != want {
@@ -89,7 +67,7 @@ func Test_GatherSystemSummary(t *testing.T) {
 	if summary.Shell != statusUnknown {
 		t.Errorf("Shell = %q, want %q when neither SHELL nor COMSPEC is set", summary.Shell, statusUnknown)
 	}
-	if summary.Hostname == "" || summary.OS == "" || summary.Memory == "" || summary.Hardware == "" || summary.Terminal == "" {
+	if summary.Hostname == "" || summary.OS == "" || summary.Memory == "" || summary.Terminal == "" {
 		t.Errorf("summary has empty fields: %+v", summary)
 	}
 }

@@ -20,8 +20,12 @@ func gatherStatusData(ctx context.Context) (output.StatusData, statusDetected) {
 	// Each function fills fields no other one touches.
 	sections := []func(){
 		func() {
+			var hardware hardwareInfo
+			var wg sync.WaitGroup
+			wg.Go(func() { hardware = gatherHardware(ctx) })
 			detected.Summary = gatherSystemSummary(ctx)
-			data.System, data.Memory = systemData(detected.Summary), memoryData(detected.Summary)
+			wg.Wait()
+			data.System, data.Memory = systemData(detected.Summary, hardware), memoryData(detected.Summary)
 		},
 		func() { data.CPU = cpuData(getDetailedCPUInfo(ctx)) },
 		func() { data.GPUs = gpusData(getDetailedGPUInfo(ctx)) },
@@ -75,8 +79,8 @@ func gatherAllPackagesData(ctx context.Context) output.PackagesData {
 	return data
 }
 
-// systemData converts the one-line system facts.
-func systemData(summary systemSummary) output.SystemInfo {
+// systemData converts the one-line system facts and the machine's identity.
+func systemData(summary systemSummary, hardware hardwareInfo) output.SystemInfo {
 	return output.SystemInfo{
 		User:            knownString(summary.User),
 		Hostname:        knownString(summary.Hostname),
@@ -84,7 +88,10 @@ func systemData(summary systemSummary) output.SystemInfo {
 		PlatformVersion: knownString(summary.PlatformVersion),
 		Shell:           knownString(summary.Shell),
 		Terminal:        knownString(summary.Terminal),
-		Hardware:        knownString(summary.Hardware),
+		Hardware:        knownString(hardware.label()),
+		HardwareVendor:  output.String(hardware.Vendor),
+		HardwareModel:   output.String(hardware.Model),
+		HardwareModelID: output.String(hardware.ModelID),
 	}
 }
 

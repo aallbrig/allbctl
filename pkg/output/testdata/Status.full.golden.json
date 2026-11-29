@@ -15,7 +15,10 @@
       "platformVersion": "24.04",
       "shell": "/bin/bash",
       "terminal": "xterm-256color",
-      "hardware": "dev-laptop ubuntu"
+      "hardware": "LENOVO ThinkPad X1 Carbon Gen 9 (20XW00FPUS)",
+      "hardwareVendor": "LENOVO",
+      "hardwareModel": "ThinkPad X1 Carbon Gen 9",
+      "hardwareModelId": "20XW00FPUS"
     },
     "cpu": {
       "model": "Example CPU 9000",
