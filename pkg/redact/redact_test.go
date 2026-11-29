@@ -38,6 +38,31 @@ func TestEnvValue(t *testing.T) {
 	}
 }
 
+func TestAWSAccountIDs(t *testing.T) {
+	// 123456789012 is the account ID AWS uses in its own documentation.
+	tests := []struct {
+		name, value, want string
+	}{
+		{"bare account ID", "123456789012", redact.Mask},
+		{"SSO profile name", "AdministratorAccess-123456789012", "AdministratorAccess-" + redact.Mask},
+		{"ARN", "arn:aws:iam::123456789012:role/example", "arn:aws:iam::" + redact.Mask + ":role/example"},
+		{"two IDs sharing a separator", "123456789012,210987654321", redact.Mask + "," + redact.Mask},
+		{"two IDs in a sentence", "from 123456789012 to 210987654321.", "from " + redact.Mask + " to " + redact.Mask + "."},
+		{"eleven digits are not an account ID", "12345678901", "12345678901"},
+		{"thirteen digits are not an account ID", "1234567890123", "1234567890123"},
+		{"a name without digits", "default", "default"},
+		{"empty", "", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := redact.AWSAccountIDs(tt.value); got != tt.want {
+				t.Errorf("AWSAccountIDs(%q) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestIsSecretKey(t *testing.T) {
 	for _, key := range []string{"AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "db_password", "API_KEY", "SESSION_ID"} {
 		if !redact.IsSecretKey(key) {
