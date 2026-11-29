@@ -433,6 +433,68 @@ extra positional arguments, an unknown name for `update --managers`,
 `--clean` on `status projects`, a negative `--limit`, and a `--config` file
 that does not exist.
 
+### Scripting / JSON output
+
+Every command that reports on the machine — `status` and all of its
+subcommands, `version` and `bootstrap status` — takes `-o, --output text|json`.
+With `--output json`, stdout is exactly one JSON document followed by a
+newline; errors still go to stderr and the exit codes above still apply.
+
+```bash
+allbctl status ports --output json
+```
+
+```json
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusPorts",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": { "os": "linux", "arch": "amd64" },
+  "data": {
+    "tcpCount": 1,
+    "udpCount": 0,
+    "totalCount": 1,
+    "listeners": [
+      { "protocol": "tcp", "address": "0.0.0.0", "port": 22, "process": "sshd", "pid": 812 }
+    ]
+  }
+}
+```
+
+The envelope (`apiVersion`, `kind`, `generatedAt`, `allbctlVersion`, `host`,
+`data`) is the same for every command; `kind` says what `data` holds. Fields
+are always present: what is unknown is `null`, a tool that is absent has
+`"installed": false`, and arrays are never `null`. Credentials are redacted
+exactly as in the text output.
+
+```bash
+# TCP ports something is listening on
+allbctl status ports -o json | jq '.data.listeners[] | select(.protocol == "tcp") | .port'
+
+# Runtimes with a newer release available
+allbctl status runtimes -o json | jq -r '.data.runtimes[] | select(.update != null) | .name'
+
+# Repositories with uncommitted or unpushed work
+allbctl status projects --dirty -o json | jq -r '.data.repositories[].path'
+
+# What bootstrap would still have to do
+allbctl bootstrap status -o json | jq -r '.data.sections[].notInPlace[].step'
+```
+
+Each kind of document has a JSON Schema (draft 2020-12), shipped in the binary
+and published with the docs site under `/schemas/v1/`:
+
+```bash
+allbctl schema                  # list the kinds
+allbctl schema StatusPorts      # one kind's schema
+allbctl schema --all            # every schema as one self-contained bundle
+```
+
+Within `apiVersion: allbctl/v1` changes are additive only; a breaking change
+gets a new `apiVersion`. See the "JSON Output" page of the docs for the list
+of kinds, the conventions and the stability policy.
+
 ### Testing
 
 #### Windows VM Testing

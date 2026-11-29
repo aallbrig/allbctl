@@ -46,14 +46,14 @@ The same `task` targets back every layer, so they cannot drift apart:
 | Strict lint: complexity, security (gosec), correctness, style | `task lint-go` |
 | Shell scripts | `task lint-shell` |
 | GitHub workflows | `task lint-actions` |
-| JSON Schema validation of config files | `task schema-check` |
 | Unit tests, race detector | `task test` |
 | Coverage threshold (80% of statements) | `task test:cover` |
 | End-to-end CLI acceptance tests | `task test:acceptance` |
 | Benchmarks | `task test:bench` |
 | Known vulnerabilities | `task vuln` |
 | Secrets | `task secrets` |
-| Generated CLI docs in sync | `task docs-check` |
+| JSON Schema validation of config files; `--output json` schemas valid and goldens match them | `task schema-check` |
+| Generated CLI docs and published schemas in sync | `task docs-check` (fix: `task gen-docs`, `task gen-schemas`) |
 | Taskfiles ≤ 500 lines each | `task taskfile-loc` |
 
 ### Lint strictness
@@ -65,6 +65,38 @@ per-file exemption list. If the config and the code disagree, change the code.
 
 `//nolint` is for verified false positives only and must name the linter and
 give a reason — the config rejects bare directives.
+
+### Changing the JSON output
+
+`--output json` is a public contract. Its types live in `pkg/output`, one
+hand-written schema per kind in `schemas/output/` (embedded by
+`pkg/outputschema`, printed by `allbctl schema`), and the `cmd/output*.go`
+files map what the commands gather onto those types.
+
+A change to a `data` struct needs, in the same commit:
+
+1. the schema in `schemas/output/<Kind>.schema.json` (every property
+   described and `required`; closed sets as `enum`);
+2. the fixtures in `pkg/output/fixtures_test.go` and their golden files:
+   `go test ./pkg/output -update`, then review the diff of `testdata/`;
+3. the published copies: `task gen-schemas`;
+4. the docs: `hugo/site/content/docs/json-output/_index.md`, and the README
+   if an example there changed.
+
+Every schema sets `additionalProperties: false` and requires every property,
+so forgetting step 1 makes the unit and acceptance tests fail rather than
+letting the code and the schema drift apart; `task docs-check` fails on a
+stale step 3.
+
+Within `apiVersion: allbctl/v1` only additive changes are allowed. Renaming
+or removing a field, or changing its type, needs a new `apiVersion`. A new
+kind needs a `Kind…` constant in `pkg/outputschema`, a schema file, a `full`
+and an `empty` fixture, and an entry in `jsonCommands()` in
+`test/acceptance/json_test.go`; tests enforce each of these.
+
+Absent values are `null` (pointer fields), never omitted: no `omitempty`.
+Run everything that could be a credential through `pkg/redact`, exactly as
+the text renderer does.
 
 ### Rules for code that touches the host
 

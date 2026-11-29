@@ -18,6 +18,7 @@ Every change must pass the harness; never bypass it (`--no-verify`, force-push t
 - **Host access goes through three packages:** `pkg/proc` for external commands (deadline + empty stdin; never call `exec.Command` directly), `pkg/fsscan` for directory walks (pruned, depth- and time-bounded), `pkg/redact` for anything credential-shaped before it is printed or logged.
 - **Acceptance tests** live in `test/acceptance` (build tag `acceptance`) and drive the compiled binary in a throwaway `HOME`. A new command or flag needs a case there.
 - **Config files are schema-checked** (`task schema-check`); repo-specific schemas are in `schemas/`.
+- **`--output json` is a public contract.** Types are in `pkg/output`, one hand-written schema per kind in `schemas/output/`, mapping code in `cmd/output*.go`. A change to a `data` struct needs the schema, the golden file (`go test ./pkg/output -update`), the published copy (`task gen-schemas`) and the docs (`hugo/site/content/docs/json-output/`) updated in the same commit; `additionalProperties: false` makes the tests fail otherwise, and `task docs-check` fails on a stale published copy. Within `allbctl/v1` changes are additive only. See "Changing the JSON output" in `CONTRIBUTING.md`.
 - **Commits** follow Conventional Commits (enforced by the `commit-msg` hook): `fix`/`perf`/`refactor`/… → patch, `feat` → minor, `!`/`BREAKING CHANGE` → major.
 - **This repo is public.** No secrets, tokens, real hostnames, account IDs or personal paths in code, tests, docs, commit messages, PRs or issues.
 
