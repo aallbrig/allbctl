@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"runtime"
 	"slices"
 	"strings"
@@ -156,25 +157,59 @@ func parseRouteGetGateway(output string) (string, bool) {
 	return "", false
 }
 
-// parseIpconfigGateway reads the first non-empty "Default Gateway" value from
-// Windows `ipconfig` output. The label is only matched in English; see
-// netRouteGateway for the source that works in every display language.
+// ipconfigGatewayLabel is how an English-language `ipconfig` labels the
+// default gateway of an adapter.
+const ipconfigGatewayLabel = "Default Gateway"
+
+// parseIpconfigGateway reads the default gateway from Windows `ipconfig`
+// output. A dual-stack adapter lists its IPv6 gateway on the labelled line
+// and its IPv4 gateway on an unlabelled continuation line:
+//
+//	Default Gateway . . . . . . . . . : fe80::1%12
+//	                                    192.0.2.1
+//
+// The first IPv4 gateway wins, as it is the one the rest of the network
+// section describes; without one the first value listed is returned. The
+// label is only matched in English; see netRouteGateway for the source that
+// works in every display language.
 func parseIpconfigGateway(output string) (string, bool) {
-	for line := range strings.SplitSeq(output, "\n") {
-		if !strings.Contains(line, "Default Gateway") {
-			continue
-		}
-		// Only the first colon separates the label from the value: an IPv6
-		// gateway such as "fe80::1%12" contains more of them.
-		_, value, found := strings.Cut(line, ":")
-		if !found {
-			continue
-		}
-		if gateway := strings.TrimSpace(value); gateway != "" {
+	gateways := ipconfigGateways(output)
+	for _, gateway := range gateways {
+		if addr, err := netip.ParseAddr(gateway); err == nil && addr.Is4() {
 			return gateway, true
 		}
 	}
+	if len(gateways) > 0 {
+		return gateways[0], true
+	}
 	return "", false
+}
+
+// ipconfigGateways lists every "Default Gateway" value in `ipconfig` output
+// in the order given, continuation lines included.
+func ipconfigGateways(output string) []string {
+	var gateways []string
+	inGateway := false
+	for line := range strings.SplitSeq(output, "\n") {
+		if strings.Contains(line, ipconfigGatewayLabel) {
+			// Only the first colon separates the label from the value: an
+			// IPv6 gateway such as "fe80::1%12" contains more of them.
+			_, value, _ := strings.Cut(line, ":")
+			if gateway := strings.TrimSpace(value); gateway != "" {
+				gateways = append(gateways, gateway)
+			}
+			inGateway = true
+			continue
+		}
+		// A continuation line holds nothing but another address.
+		value := strings.TrimSpace(line)
+		if _, err := netip.ParseAddr(value); inGateway && err == nil {
+			gateways = append(gateways, value)
+			continue
+		}
+		inGateway = false
+	}
+	return gateways
 }
 
 // formatPortsSummary renders the listening ports line, or "" when nothing is
