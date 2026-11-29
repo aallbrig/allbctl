@@ -1,5 +1,14 @@
 package languages
 
+// Names of languages that several extensions or filenames map to.
+const (
+	langJavaScript = "JavaScript"
+	langTypeScript = "TypeScript"
+	langRuby       = "Ruby"
+	langShell      = "Shell"
+	langGLSL       = "GLSL"
+)
+
 // extensionToLanguage maps file extensions (with leading dot) to language names.
 // Modeled after GitHub's linguist for the most common programming languages.
 var extensionToLanguage = map[string]string{
@@ -12,16 +21,16 @@ var extensionToLanguage = map[string]string{
 	".pyx": "Python",
 
 	// JavaScript
-	".js":  "JavaScript",
-	".mjs": "JavaScript",
-	".cjs": "JavaScript",
-	".jsx": "JavaScript",
+	".js":  langJavaScript,
+	".mjs": langJavaScript,
+	".cjs": langJavaScript,
+	".jsx": langJavaScript,
 
 	// TypeScript
-	".ts":  "TypeScript",
-	".tsx": "TypeScript",
-	".mts": "TypeScript",
-	".cts": "TypeScript",
+	".ts":  langTypeScript,
+	".tsx": langTypeScript,
+	".mts": langTypeScript,
+	".cts": langTypeScript,
 
 	// Java
 	".java": "Java",
@@ -49,8 +58,8 @@ var extensionToLanguage = map[string]string{
 	".rs": "Rust",
 
 	// Ruby
-	".rb":  "Ruby",
-	".erb": "Ruby",
+	".rb":  langRuby,
+	".erb": langRuby,
 
 	// PHP
 	".php": "PHP",
@@ -101,10 +110,10 @@ var extensionToLanguage = map[string]string{
 	".dart": "Dart",
 
 	// Shell
-	".sh":   "Shell",
-	".bash": "Shell",
-	".zsh":  "Shell",
-	".fish": "Shell",
+	".sh":   langShell,
+	".bash": langShell,
+	".zsh":  langShell,
+	".fish": langShell,
 
 	// PowerShell
 	".ps1":  "PowerShell",
@@ -202,11 +211,11 @@ var extensionToLanguage = map[string]string{
 	".gd": "GDScript",
 
 	// GLSL / Shaders
-	".glsl":     "GLSL",
-	".vert":     "GLSL",
-	".frag":     "GLSL",
-	".shader":   "GLSL",
-	".gdshader": "GLSL",
+	".glsl":     langGLSL,
+	".vert":     langGLSL,
+	".frag":     langGLSL,
+	".shader":   langGLSL,
+	".gdshader": langGLSL,
 
 	// Assembly
 	".asm": "Assembly",
@@ -235,9 +244,9 @@ var filenameToLanguage = map[string]string{
 	"Dockerfile":     "Dockerfile",
 	"Makefile":       "Makefile",
 	"GNUmakefile":    "Makefile",
-	"Vagrantfile":    "Ruby",
-	"Gemfile":        "Ruby",
-	"Rakefile":       "Ruby",
+	"Vagrantfile":    langRuby,
+	"Gemfile":        langRuby,
+	"Rakefile":       langRuby,
 	"CMakeLists.txt": "CMake",
 	"Justfile":       "Just",
 	"justfile":       "Just",

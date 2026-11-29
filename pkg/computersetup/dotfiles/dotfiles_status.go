@@ -41,7 +41,7 @@ const fetchTimeout = 5 * time.Second
 // uncommitted changes, unpushed local commits, unpulled upstream commits.
 // It never returns an error and never modifies the caller's err semantics —
 // it only writes advisory lines when something is wrong.
-func appendGitWarnings(d DotfilesSetup, out *bytes.Buffer) {
+func appendGitWarnings(ctx context.Context, d Setup, out *bytes.Buffer) {
 	repo, err := git.PlainOpen(d.LocalPath)
 	if err != nil {
 		writeWarning(out, fmt.Sprintf("git open failed: %v", err), "")
@@ -58,7 +58,7 @@ func appendGitWarnings(d DotfilesSetup, out *bytes.Buffer) {
 	}
 
 	// Fetch origin with a hard timeout so a stuck transport can't freeze us.
-	if fetchErr := fetchWithHardTimeout(repo, fetchTimeout); fetchErr != nil {
+	if fetchErr := fetchWithHardTimeout(ctx, repo, fetchTimeout); fetchErr != nil {
 		writeWarning(out,
 			fmt.Sprintf("could not reach origin: %v", fetchErr),
 			"")
@@ -101,7 +101,7 @@ func appendGitWarnings(d DotfilesSetup, out *bytes.Buffer) {
 // appendModularDotfileWarnings checks every expected modular file and
 // appends a warning when a file exists in the dotfiles repo but is not
 // correctly symlinked into $HOME.
-func appendModularDotfileWarnings(d DotfilesSetup, out *bytes.Buffer) {
+func appendModularDotfileWarnings(d Setup, out *bytes.Buffer) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return
@@ -158,9 +158,9 @@ func appendModularDotfileWarnings(d DotfilesSetup, out *bytes.Buffer) {
 // optional remediation hint shown after the message.
 func writeWarning(out *bytes.Buffer, message, hint string) {
 	out.WriteString("\n    ")
-	_, _ = color.New(color.FgYellow).Fprintf(out, "⚠ %s", message)
+	paint(out, color.FgYellow, "⚠ "+message)
 	if hint != "" {
-		_, _ = color.New(color.Faint).Fprintf(out, "  (run: %s)", hint)
+		paint(out, color.Faint, fmt.Sprintf("  (run: %s)", hint))
 	}
 }
 
@@ -208,8 +208,8 @@ func ancestorSet(repo *git.Repository, from plumbing.Hash) (map[plumbing.Hash]st
 // fetchWithHardTimeout wraps FetchContext in a goroutine with a belt-and-braces
 // time.After fallback — go-git's SSH transports don't always honor context
 // cancellation cleanly. Returns nil on success or NoErrAlreadyUpToDate.
-func fetchWithHardTimeout(repo *git.Repository, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func fetchWithHardTimeout(ctx context.Context, repo *git.Repository, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	done := make(chan error, 1)

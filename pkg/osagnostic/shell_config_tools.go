@@ -2,103 +2,101 @@ package osagnostic
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/fatih/color"
 )
 
+// ShellConfigTools is the configuration that checks every tool referenced
+// by the user's shell start-up files is installed.
 type ShellConfigTools struct {
 	checker *ShellConfigToolChecker
 }
 
+// NewShellConfigTools returns a ShellConfigTools for the current user's
+// shell start-up files.
 func NewShellConfigTools() *ShellConfigTools {
 	return &ShellConfigTools{
 		checker: NewShellConfigToolChecker(),
 	}
 }
 
+// Name returns the configuration's label.
 func (s *ShellConfigTools) Name() string {
 	return "Shell Config Tools"
 }
 
-func (s *ShellConfigTools) Validate() (*bytes.Buffer, error) {
+// Validate lists the referenced tools grouped by the file that references
+// them, and returns an error when any is missing from PATH.
+func (s *ShellConfigTools) Validate(_ context.Context) (*bytes.Buffer, error) {
 	out := bytes.NewBufferString("")
 
 	tools := s.checker.ExtractTools()
-
 	if len(tools) == 0 {
 		out.WriteString("No tools found in shell config files\n")
 		return out, nil
 	}
 
-	// Group tools by source file
 	toolsByFile := make(map[string][]ToolStatus)
 	for _, tool := range tools {
 		toolsByFile[tool.Source] = append(toolsByFile[tool.Source], tool)
 	}
 
-	// Get sorted list of files
-	var files []string
+	files := make([]string, 0, len(toolsByFile))
 	for file := range toolsByFile {
 		files = append(files, file)
 	}
-	sort.Strings(files)
+	slices.Sort(files)
 
 	homeDir := os.Getenv("HOME")
-	hasErrors := false
+	missingCount := 0
 
-	// Output grouped by file
 	for _, file := range files {
-		// Replace home directory with $HOME for display
-		displayPath := file
-		if homeDir != "" && strings.HasPrefix(file, homeDir) {
-			displayPath = "$HOME" + strings.TrimPrefix(file, homeDir)
-		}
+		fmt.Fprintf(out, "%s:\n", displayPath(file, homeDir))
 
-		fmt.Fprintf(out, "%s:\n", displayPath)
-
-		// Sort tools within each file
 		fileTools := toolsByFile[file]
-		sort.Slice(fileTools, func(i, j int) bool {
-			return fileTools[i].Tool < fileTools[j].Tool
+		slices.SortFunc(fileTools, func(a, b ToolStatus) int {
+			return strings.Compare(a.Tool, b.Tool)
 		})
 
 		for _, tool := range fileTools {
 			if tool.Available {
-				color.New(color.FgGreen).Fprint(out, "INSTALLED")
+				paint(out, color.FgGreen, "INSTALLED")
 				fmt.Fprintf(out, " %s\n", tool.Tool)
-			} else {
-				color.New(color.FgRed).Fprint(out, "MISSING")
-				fmt.Fprintf(out, "   %s\n", tool.Tool)
-				hasErrors = true
+				continue
 			}
+			paint(out, color.FgRed, "MISSING")
+			fmt.Fprintf(out, "   %s\n", tool.Tool)
+			missingCount++
 		}
 	}
 
-	if hasErrors {
-		// Count missing tools
-		missingCount := 0
-		for _, tool := range tools {
-			if !tool.Available {
-				missingCount++
-			}
-		}
+	if missingCount > 0 {
 		return out, fmt.Errorf("%d tool(s) referenced in shell config are not available", missingCount)
 	}
-
 	return out, nil
 }
 
-func (s *ShellConfigTools) Install() (*bytes.Buffer, error) {
+// displayPath abbreviates the user's home directory to $HOME.
+func displayPath(path, homeDir string) string {
+	if homeDir != "" && strings.HasPrefix(path, homeDir) {
+		return "$HOME" + strings.TrimPrefix(path, homeDir)
+	}
+	return path
+}
+
+// Install cannot install arbitrary tools; it lists the missing ones and
+// returns an error so the user knows manual action is needed.
+func (s *ShellConfigTools) Install(_ context.Context) (*bytes.Buffer, error) {
 	out := bytes.NewBufferString("")
 
-	tools := s.checker.ExtractTools()
 	var missingTools []string
-
-	for _, tool := range tools {
+	for _, tool := range s.checker.ExtractTools() {
 		if !tool.Available {
 			missingTools = append(missingTools, tool.Tool)
 		}
@@ -113,10 +111,11 @@ func (s *ShellConfigTools) Install() (*bytes.Buffer, error) {
 	fmt.Fprintf(out, "  %s\n", strings.Join(missingTools, ", "))
 	out.WriteString("\nPlease install them manually using your package manager.\n")
 
-	return out, fmt.Errorf("cannot automatically install shell config tools")
+	return out, errors.New("cannot automatically install shell config tools")
 }
 
-func (s *ShellConfigTools) Uninstall() (*bytes.Buffer, error) {
+// Uninstall only explains that there is nothing to uninstall.
+func (s *ShellConfigTools) Uninstall(_ context.Context) (*bytes.Buffer, error) {
 	out := bytes.NewBufferString("")
 	out.WriteString("Shell config tools checker does not support uninstall\n")
 	return out, nil

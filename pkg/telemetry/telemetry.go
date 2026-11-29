@@ -105,10 +105,10 @@ var Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 //
 // If neither is active, no-op providers are installed.
 func Setup(ctx context.Context, debug bool) (shutdown func(context.Context) error, err error) {
+	// An empty endpoint means the OTLP path is disabled.
 	otlpEndpoint := os.Getenv(otlpEndpointEnv)
-	otlpEnabled := otlpEndpoint != ""
 
-	if !debug && !otlpEnabled {
+	if !debug && otlpEndpoint == "" {
 		otel.SetTracerProvider(tracenoop.NewTracerProvider())
 		otel.SetMeterProvider(metricnoop.NewMeterProvider())
 		return func(context.Context) error { return nil }, nil
@@ -125,125 +125,163 @@ func Setup(ctx context.Context, debug bool) (shutdown func(context.Context) erro
 		return nil, fmt.Errorf("build otel resource: %w", err)
 	}
 
-	// ── Trace provider ───────────────────────────────────────────────────────
-	var traceOpts []sdktrace.TracerProviderOption
-	traceOpts = append(traceOpts, sdktrace.WithResource(res))
-
-	if debug {
-		consoleExp, cErr := stdouttrace.New(
-			stdouttrace.WithWriter(os.Stderr),
-			stdouttrace.WithPrettyPrint(),
-		)
-		if cErr != nil {
-			return nil, fmt.Errorf("stdouttrace exporter: %w", cErr)
-		}
-		traceOpts = append(traceOpts, sdktrace.WithBatcher(consoleExp))
+	tp, err := newTracerProvider(ctx, res, debug, otlpEndpoint)
+	if err != nil {
+		return nil, err
 	}
-
-	if otlpEnabled {
-		otlpExp, oErr := otlptracehttp.New(ctx,
-			otlptracehttp.WithEndpointURL(otlpEndpoint+"/v1/traces"),
-			otlptracehttp.WithInsecure(),
-		)
-		if oErr != nil {
-			// Non-fatal: log and continue without OTLP traces
-			fmt.Fprintf(os.Stderr, "OTLP trace exporter warning: %v\n", oErr)
-		} else {
-			traceOpts = append(traceOpts, sdktrace.WithBatcher(otlpExp))
-		}
-	}
-
-	tp := sdktrace.NewTracerProvider(traceOpts...)
 	otel.SetTracerProvider(tp)
-
-	// ── Metric provider ──────────────────────────────────────────────────────
-	var metricReaders []sdkmetric.Option
-	metricReaders = append(metricReaders, sdkmetric.WithResource(res))
 
 	// ManualReader lets us flush metrics as slog JSON records at shutdown.
 	mReader := sdkmetric.NewManualReader()
-	metricReaders = append(metricReaders, sdkmetric.WithReader(mReader))
+	mp := newMeterProvider(ctx, res, mReader, otlpEndpoint)
+	otel.SetMeterProvider(mp)
 
-	if otlpEnabled {
-		otlpMetricExp, oErr := otlpmetrichttp.New(ctx,
+	lp := newLoggerProvider(ctx, res, otlpEndpoint)
+	if lp != nil {
+		otel.SetLoggerProvider(lp)
+	}
+	installLogger(debug, lp)
+
+	active := &signals{debug: debug, metricReader: mReader, meters: mp, tracers: tp, loggers: lp}
+	return active.shutdown, nil
+}
+
+// newTracerProvider builds the trace provider with a console exporter (debug)
+// and/or an OTLP exporter (otlpEndpoint non-empty).
+func newTracerProvider(
+	ctx context.Context, res *resource.Resource, debug bool, otlpEndpoint string,
+) (*sdktrace.TracerProvider, error) {
+	opts := []sdktrace.TracerProviderOption{sdktrace.WithResource(res)}
+
+	if debug {
+		consoleExp, err := stdouttrace.New(
+			stdouttrace.WithWriter(os.Stderr),
+			stdouttrace.WithPrettyPrint(),
+		)
+		if err != nil {
+			return nil, fmt.Errorf("stdouttrace exporter: %w", err)
+		}
+		opts = append(opts, sdktrace.WithBatcher(consoleExp))
+	}
+
+	if otlpEndpoint != "" {
+		otlpExp, err := otlptracehttp.New(ctx,
+			otlptracehttp.WithEndpointURL(otlpEndpoint+"/v1/traces"),
+			otlptracehttp.WithInsecure(),
+		)
+		if err != nil {
+			// Non-fatal: warn and continue without OTLP traces.
+			fmt.Fprintf(os.Stderr, "OTLP trace exporter warning: %v\n", err)
+		} else {
+			opts = append(opts, sdktrace.WithBatcher(otlpExp))
+		}
+	}
+
+	return sdktrace.NewTracerProvider(opts...), nil
+}
+
+// newMeterProvider builds the metric provider. reader always collects in
+// memory; an OTLP periodic reader is added when otlpEndpoint is non-empty.
+func newMeterProvider(
+	ctx context.Context, res *resource.Resource, reader sdkmetric.Reader, otlpEndpoint string,
+) *sdkmetric.MeterProvider {
+	opts := []sdkmetric.Option{sdkmetric.WithResource(res), sdkmetric.WithReader(reader)}
+
+	if otlpEndpoint != "" {
+		otlpExp, err := otlpmetrichttp.New(ctx,
 			otlpmetrichttp.WithEndpointURL(otlpEndpoint+"/v1/metrics"),
 			otlpmetrichttp.WithInsecure(),
 		)
-		if oErr != nil {
-			fmt.Fprintf(os.Stderr, "OTLP metric exporter warning: %v\n", oErr)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "OTLP metric exporter warning: %v\n", err)
 		} else {
-			metricReaders = append(metricReaders,
-				sdkmetric.WithReader(sdkmetric.NewPeriodicReader(otlpMetricExp)),
-			)
+			opts = append(opts, sdkmetric.WithReader(sdkmetric.NewPeriodicReader(otlpExp)))
 		}
 	}
 
-	mp := sdkmetric.NewMeterProvider(metricReaders...)
-	otel.SetMeterProvider(mp)
+	return sdkmetric.NewMeterProvider(opts...)
+}
 
-	// ── Log provider ─────────────────────────────────────────────────────────
-	// Build a fan-out slog.Logger that routes to every active log sink:
-	//   - stderr JSON handler (debug mode)
-	//   - OTel log provider → OTLP HTTP exporter (when endpoint is set)
-	var logHandlers []slog.Handler
+// newLoggerProvider builds the OTLP log provider, or returns nil when the
+// OTLP path is disabled or its exporter cannot be created.
+func newLoggerProvider(ctx context.Context, res *resource.Resource, otlpEndpoint string) *sdklog.LoggerProvider {
+	if otlpEndpoint == "" {
+		return nil
+	}
+
+	otlpExp, err := otlploghttp.New(ctx,
+		otlploghttp.WithEndpointURL(otlpEndpoint+"/v1/logs"),
+		otlploghttp.WithInsecure(),
+	)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "OTLP log exporter warning: %v\n", err)
+		return nil
+	}
+
+	return sdklog.NewLoggerProvider(
+		sdklog.WithResource(res),
+		sdklog.WithProcessor(sdklog.NewBatchProcessor(otlpExp)),
+	)
+}
+
+// installLogger points Logger at every active log sink: a stderr JSON
+// handler in debug mode, and the OTel log provider when lp is non-nil. With
+// no active sink the discard logger is kept.
+func installLogger(debug bool, lp *sdklog.LoggerProvider) {
+	var handlers []slog.Handler
 
 	if debug {
-		logHandlers = append(logHandlers,
+		handlers = append(handlers,
 			slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}),
 		)
 	}
-
-	var lp *sdklog.LoggerProvider
-	if otlpEnabled {
-		otlpLogExp, oErr := otlploghttp.New(ctx,
-			otlploghttp.WithEndpointURL(otlpEndpoint+"/v1/logs"),
-			otlploghttp.WithInsecure(),
+	if lp != nil {
+		handlers = append(handlers,
+			otelslog.NewHandler(instrumentationScope, otelslog.WithLoggerProvider(lp)),
 		)
-		if oErr != nil {
-			fmt.Fprintf(os.Stderr, "OTLP log exporter warning: %v\n", oErr)
-		} else {
-			lp = sdklog.NewLoggerProvider(
-				sdklog.WithResource(res),
-				sdklog.WithProcessor(sdklog.NewBatchProcessor(otlpLogExp)),
-			)
-			otel.SetLoggerProvider(lp)
-			logHandlers = append(logHandlers,
-				otelslog.NewHandler(instrumentationScope, otelslog.WithLoggerProvider(lp)),
-			)
-		}
 	}
 
-	switch len(logHandlers) {
+	switch len(handlers) {
 	case 0:
-		// both debug and otlp paths inactive — keep the discard logger
+		// nothing to log to
 	case 1:
-		Logger = slog.New(logHandlers[0])
+		Logger = slog.New(handlers[0])
 	default:
-		Logger = slog.New(&multiHandler{handlers: logHandlers})
+		Logger = slog.New(&multiHandler{handlers: handlers})
+	}
+}
+
+// signals holds the live providers so they can be flushed and stopped.
+type signals struct {
+	debug        bool
+	metricReader *sdkmetric.ManualReader
+	meters       *sdkmetric.MeterProvider
+	tracers      *sdktrace.TracerProvider
+	loggers      *sdklog.LoggerProvider // nil when the OTLP log path is inactive
+}
+
+// shutdown flushes and stops every provider, reporting all failures.
+func (s *signals) shutdown(ctx context.Context) error {
+	var errs []error
+
+	if s.debug {
+		if err := flushMetrics(ctx, s.metricReader); err != nil {
+			errs = append(errs, fmt.Errorf("flush metrics: %w", err))
+		}
+	}
+	if err := s.meters.Shutdown(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("metric provider shutdown: %w", err))
+	}
+	if err := s.tracers.Shutdown(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("trace provider shutdown: %w", err))
+	}
+	if s.loggers != nil {
+		if err := s.loggers.Shutdown(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("log provider shutdown: %w", err))
+		}
 	}
 
-	return func(ctx context.Context) error {
-		var errs []error
-
-		if debug {
-			if mErr := flushMetrics(ctx, mReader); mErr != nil {
-				errs = append(errs, fmt.Errorf("flush metrics: %w", mErr))
-			}
-		}
-		if mErr := mp.Shutdown(ctx); mErr != nil {
-			errs = append(errs, fmt.Errorf("metric provider shutdown: %w", mErr))
-		}
-		if tErr := tp.Shutdown(ctx); tErr != nil {
-			errs = append(errs, fmt.Errorf("trace provider shutdown: %w", tErr))
-		}
-		if lp != nil {
-			if lErr := lp.Shutdown(ctx); lErr != nil {
-				errs = append(errs, fmt.Errorf("log provider shutdown: %w", lErr))
-			}
-		}
-
-		return errors.Join(errs...)
-	}, nil
+	return errors.Join(errs...)
 }
 
 // flushMetrics collects all in-memory metrics and writes them as slog records.
@@ -255,55 +293,80 @@ func flushMetrics(ctx context.Context, reader *sdkmetric.ManualReader) error {
 
 	for _, sm := range rm.ScopeMetrics {
 		for _, m := range sm.Metrics {
-			logMetric(m)
+			logMetric(ctx, m)
 		}
 	}
 	return nil
 }
 
-// logMetric writes a single OTel metric as a structured slog record.
-func logMetric(m metricdata.Metrics) {
-	base := []slog.Attr{
-		slog.String("name", m.Name),
-		slog.String("description", m.Description),
-	}
+// metricRecordMessage is the slog message of every flushed metric record.
+const metricRecordMessage = "otel.metric"
 
-	log := func(extra ...slog.Attr) func(attrs attribute.Set) {
-		return func(attrs attribute.Set) {
-			all := append(append(base, extra...), attrsToSlogAttr(attrs)...)
-			Logger.LogAttrs(context.Background(), slog.LevelInfo, "otel.metric", all...)
-		}
-	}
-
+// logMetric writes a single OTel metric as structured slog records, one per
+// data point.
+func logMetric(ctx context.Context, m metricdata.Metrics) {
 	switch data := m.Data.(type) {
 	case metricdata.Sum[int64]:
-		for _, dp := range data.DataPoints {
-			log(slog.String("kind", "sum"), slog.Int64("value", dp.Value), slog.Time("time", dp.Time))(dp.Attributes)
-		}
+		logDataPoints(ctx, m, "sum", data.DataPoints)
 	case metricdata.Sum[float64]:
-		for _, dp := range data.DataPoints {
-			log(slog.String("kind", "sum"), slog.Float64("value", dp.Value), slog.Time("time", dp.Time))(dp.Attributes)
-		}
+		logDataPoints(ctx, m, "sum", data.DataPoints)
 	case metricdata.Gauge[int64]:
-		for _, dp := range data.DataPoints {
-			log(slog.String("kind", "gauge"), slog.Int64("value", dp.Value), slog.Time("time", dp.Time))(dp.Attributes)
-		}
+		logDataPoints(ctx, m, "gauge", data.DataPoints)
 	case metricdata.Gauge[float64]:
-		for _, dp := range data.DataPoints {
-			log(slog.String("kind", "gauge"), slog.Float64("value", dp.Value), slog.Time("time", dp.Time))(dp.Attributes)
-		}
+		logDataPoints(ctx, m, "gauge", data.DataPoints)
 	case metricdata.Histogram[int64]:
-		for _, dp := range data.DataPoints {
-			log(slog.String("kind", "histogram"), slog.Int64("sum", dp.Sum), slog.Uint64("count", dp.Count), slog.Time("time", dp.Time))(dp.Attributes)
-		}
+		logHistogramPoints(ctx, m, data.DataPoints)
 	case metricdata.Histogram[float64]:
-		for _, dp := range data.DataPoints {
-			log(slog.String("kind", "histogram"), slog.Float64("sum", dp.Sum), slog.Uint64("count", dp.Count), slog.Time("time", dp.Time))(dp.Attributes)
-		}
+		logHistogramPoints(ctx, m, data.DataPoints)
 	default:
-		raw, _ := json.Marshal(m) //nolint:errcheck
-		Logger.Info("otel.metric", "name", m.Name, "raw", string(raw))
+		attrs := []slog.Attr{slog.String("name", m.Name)}
+		if raw, err := json.Marshal(m); err != nil {
+			attrs = append(attrs, slog.String("marshal_error", err.Error()))
+		} else {
+			attrs = append(attrs, slog.String("raw", string(raw)))
+		}
+		Logger.LogAttrs(ctx, slog.LevelInfo, metricRecordMessage, attrs...)
 	}
+}
+
+// logDataPoints logs the points of a sum or gauge.
+func logDataPoints[N int64 | float64](
+	ctx context.Context, m metricdata.Metrics, kind string, points []metricdata.DataPoint[N],
+) {
+	for _, dp := range points {
+		logMetricRecord(ctx, m, dp.Attributes,
+			slog.String("kind", kind),
+			slog.Any("value", dp.Value),
+			slog.Time("time", dp.Time),
+		)
+	}
+}
+
+// logHistogramPoints logs the sum and count of each histogram point.
+func logHistogramPoints[N int64 | float64](
+	ctx context.Context, m metricdata.Metrics, points []metricdata.HistogramDataPoint[N],
+) {
+	for _, dp := range points {
+		logMetricRecord(ctx, m, dp.Attributes,
+			slog.String("kind", "histogram"),
+			slog.Any("sum", dp.Sum),
+			slog.Uint64("count", dp.Count),
+			slog.Time("time", dp.Time),
+		)
+	}
+}
+
+// logMetricRecord emits one record: the metric's identity, the data point's
+// own fields, then the data point's attributes.
+func logMetricRecord(ctx context.Context, m metricdata.Metrics, pointAttrs attribute.Set, fields ...slog.Attr) {
+	record := make([]slog.Attr, 0, 2+len(fields)+pointAttrs.Len())
+	record = append(record,
+		slog.String("name", m.Name),
+		slog.String("description", m.Description),
+	)
+	record = append(record, fields...)
+	record = append(record, attrsToSlogAttr(pointAttrs)...)
+	Logger.LogAttrs(ctx, slog.LevelInfo, metricRecordMessage, record...)
 }
 
 // attrsToSlogAttr converts an OTel attribute set to a slice of slog.Attr.
