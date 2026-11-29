@@ -209,10 +209,7 @@ func Benchmark_StatusCommand(b *testing.B) {
 // Test_PackageDetectionPerformance tests the async package detection specifically
 func Test_PackageDetectionPerformance(t *testing.T) {
 	start := time.Now()
-	future := startPackageSummary(t.Context())
-	if future != nil {
-		captureStatusStdout(t, future.PrintResults)
-	}
+	gatherPackageSummary(t.Context(), getDetectedPackageManagers())
 	duration := time.Since(start)
 
 	t.Logf("Package detection completed in %v", duration)

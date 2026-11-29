@@ -133,10 +133,14 @@ Examples:
 		switch {
 		case allFlag || dirtyFlag || cleanFlag || verboseFlag || (langExplicit && languagesFlag):
 			printProjectsSummary(ctx)
-		// Default: show all projects (no limit), unless --limit is specified
-		case !printProjectsInline(ctx, limitFlag):
-			// Asked for explicitly, so say so rather than print nothing.
-			fmt.Println("Projects: no git repositories found in ~/src")
+		default:
+			// Every project (no limit), unless --limit is specified.
+			block := formatProjectsInline(gatherProjects(ctx), limitFlag)
+			if block == "" {
+				// Asked for explicitly, so say so rather than print nothing.
+				block = "Projects: no git repositories found in ~/src\n"
+			}
+			fmt.Print(block)
 		}
 
 		telemetry.Logger.InfoContext(ctx, "status.projects",
@@ -365,37 +369,53 @@ func buildSummaryLine(repos []RepoInfo, displayMode string) string {
 	return strings.Join(parts, "  ")
 }
 
-// printProjectsInline prints a summary for the status command. It reports
-// whether anything was printed (false when ~/src has no git repositories).
-// limit controls how many recently-touched projects to show; 0 means no limit
-// (show all). A cancelled ctx stops inspecting repositories.
-func printProjectsInline(ctx context.Context, limit int) bool {
+// projectsOverview is what the "Projects:" block is rendered from.
+type projectsOverview struct {
+	// Total is the number of git repositories under ~/src.
+	Total int
+	// Repos describes them, most recently touched first.
+	Repos []RepoInfo
+}
+
+// gatherProjects inspects the git repositories under ~/src. A cancelled ctx
+// stops inspecting repositories.
+func gatherProjects(ctx context.Context) projectsOverview {
 	repos, _ := srcRepos(ctx)
 	if len(repos) == 0 {
-		return false
+		return projectsOverview{}
+	}
+	return projectsOverview{Total: len(repos), Repos: getReposByModTime(ctx, repos)}
+}
+
+// formatProjectsInline renders the "Projects:" block shown by both `status`
+// and `status projects`: the totals, then the limit most recently touched
+// repositories (all of them when limit is 0). It is empty when there are no
+// repositories.
+func formatProjectsInline(overview projectsOverview, limit int) string {
+	if overview.Total == 0 {
+		return ""
 	}
 
-	repoInfos := getReposByModTime(ctx, repos)
-
+	var b strings.Builder
 	// Format: "Projects: 4 total (2 dirty)"
-	if dirtyCount := countDirtyRepos(repoInfos); dirtyCount > 0 {
-		fmt.Printf("Projects: %d total (%d dirty)\n", len(repos), dirtyCount)
+	if dirtyCount := countDirtyRepos(overview.Repos); dirtyCount > 0 {
+		fmt.Fprintf(&b, "Projects: %d total (%d dirty)\n", overview.Total, dirtyCount)
 	} else {
-		fmt.Printf("Projects: %d total\n", len(repos))
+		fmt.Fprintf(&b, "Projects: %d total\n", overview.Total)
 	}
 
-	// Show recently touched projects; limit=0 means show all
-	count := len(repoInfos)
-	if limit > 0 && limit < count {
-		count = limit
-	}
+	shown := overview.Repos
 	if limit > 0 {
-		fmt.Printf("  Last %d recently touched:\n", count)
+		shown = limitRepos(shown, limit)
+		fmt.Fprintf(&b, "  Last %d recently touched:\n", len(shown))
 	} else {
-		fmt.Printf("  Recently touched (%d):\n", count)
+		fmt.Fprintf(&b, "  Recently touched (%d):\n", len(shown))
 	}
-	printRepoTable(repoInfos[:count], "    ", false, true)
-	return true
+	pathWidth, remoteWidth := repoColumnWidths(shown)
+	for _, repo := range shown {
+		b.WriteString("    " + formatRepoRow(repo, pathWidth, remoteWidth, true) + "\n")
+	}
+	return b.String()
 }
 
 // gitRepoSearchBudget caps how long repository discovery may take.

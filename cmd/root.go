@@ -126,11 +126,6 @@ func init() {
 	StatusCmd.AddCommand(PortsCmd)
 	StatusCmd.AddCommand(CloudNativeCmd)
 
-	// `allbctl status <typo>` must fail rather than run the full status.
-	if StatusCmd.Args == nil {
-		StatusCmd.Args = noArgs
-	}
-
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $HOME/.allbctl.yaml)")
 	rootCmd.PersistentFlags().BoolVar(&debugMode, "debug", false, "Enable debug telemetry (structured logs, traces, and metrics to stderr)")
 

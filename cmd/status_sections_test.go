@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -251,11 +250,11 @@ func Test_FormatProjectsInline(t *testing.T) {
 			repo("one", true), repo("two", false), repo("three", false),
 			repo("four", false), repo("five", false), repo("six", true), repo("seven", false),
 		}
-		got := formatProjectsInline(9, infos)
+		got := formatProjectsInline(projectsOverview{Total: 9, Repos: infos}, defaultRecentProjects)
 
 		lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
-		if len(lines) != 2+statusProjectsLimit {
-			t.Fatalf("got %d lines, want a totals line, a heading and %d rows:\n%s", len(lines), statusProjectsLimit, got)
+		if len(lines) != 2+defaultRecentProjects {
+			t.Fatalf("got %d lines, want a totals line, a heading and %d rows:\n%s", len(lines), defaultRecentProjects, got)
 		}
 		if lines[0] != "Projects: 9 total (2 dirty)" {
 			t.Errorf("totals line = %q", lines[0])
@@ -263,7 +262,7 @@ func Test_FormatProjectsInline(t *testing.T) {
 		if lines[1] != "  Last 5 recently touched:" {
 			t.Errorf("heading = %q", lines[1])
 		}
-		pathWidth, remoteWidth := repoColumnWidths(infos[:statusProjectsLimit])
+		pathWidth, remoteWidth := repoColumnWidths(infos[:defaultRecentProjects])
 		for i, line := range lines[2:] {
 			if want := "    " + formatRepoRow(infos[i], pathWidth, remoteWidth, true); line != want {
 				t.Errorf("row %d = %q, want %q", i, line, want)
@@ -272,7 +271,7 @@ func Test_FormatProjectsInline(t *testing.T) {
 	})
 
 	t.Run("fewer repositories than the limit, none dirty", func(t *testing.T) {
-		got := formatProjectsInline(2, []RepoInfo{repo("one", false), repo("two", false)})
+		got := formatProjectsInline(projectsOverview{Total: 2, Repos: []RepoInfo{repo("one", false), repo("two", false)}}, defaultRecentProjects)
 		if !strings.HasPrefix(got, "Projects: 2 total\n  Last 2 recently touched:\n    ") {
 			t.Errorf("formatProjectsInline() =\n%s", got)
 		}
@@ -280,52 +279,52 @@ func Test_FormatProjectsInline(t *testing.T) {
 			t.Errorf("formatProjectsInline() has %d lines, want 4:\n%s", strings.Count(got, "\n"), got)
 		}
 	})
+
+	t.Run("no limit lists every repository", func(t *testing.T) {
+		infos := []RepoInfo{
+			repo("one", false), repo("two", false), repo("three", false),
+			repo("four", false), repo("five", false), repo("six", false),
+		}
+		got := formatProjectsInline(projectsOverview{Total: 6, Repos: infos}, 0)
+		if !strings.HasPrefix(got, "Projects: 6 total\n  Recently touched (6):\n    ") {
+			t.Errorf("formatProjectsInline() =\n%s", got)
+		}
+		if strings.Count(got, "\n") != 8 {
+			t.Errorf("formatProjectsInline() has %d lines, want 8:\n%s", strings.Count(got, "\n"), got)
+		}
+	})
+
+	t.Run("no repositories", func(t *testing.T) {
+		if got := formatProjectsInline(projectsOverview{}, defaultRecentProjects); got != "" {
+			t.Errorf("formatProjectsInline(none) = %q, want empty", got)
+		}
+	})
 }
 
 func Test_FormatPackageSummary(t *testing.T) {
-	future := func(results ...PackageResult) *PackageSummaryFuture {
-		f := &PackageSummaryFuture{resultChan: make(chan PackageResult, len(results))}
-		for _, result := range results {
-			f.managers = append(f.managers, result.Manager)
-		}
-		// Results arrive in the reverse of detection order.
-		for _, result := range slices.Backward(results) {
-			f.resultChan <- result
-		}
-		return f
-	}
-
-	t.Run("rows follow detection order and skip empty managers", func(t *testing.T) {
-		got := formatPackageSummary(t.Context(), future(
-			PackageResult{Manager: "brew", Count: 42, UpdateCount: 3},
-			PackageResult{Manager: "pipx"},
-			PackageResult{Manager: "npm", Count: 7},
-		))
-		want := "  " + formatPackageCount("brew", 42, 3) + "\n" +
-			"  " + formatPackageCount("npm", 7, 0) + "\n"
+	t.Run("rows follow the given order and skip empty managers", func(t *testing.T) {
+		got := formatPackageSummary([]PackageResult{
+			{Manager: "brew", Count: 42, UpdateCount: 3},
+			{Manager: "pipx"},
+			{Manager: "npm", Count: 7},
+		}, "  ")
+		want := "  brew:           42 packages (3 want updates)\n" +
+			"  npm:            7 packages\n"
 		if got != want {
 			t.Errorf("formatPackageSummary() =\n%s\nwant\n%s", got, want)
 		}
 	})
 
-	t.Run("matches what PrintResults prints", func(t *testing.T) {
-		results := []PackageResult{{Manager: "brew", Count: 42, UpdateCount: 3}, {Manager: "npm", Count: 7}}
-		printed := captureStatusStdout(t, future(results...).PrintResults)
-		if got := formatPackageSummary(t.Context(), future(results...)); got != printed {
-			t.Errorf("formatPackageSummary() = %q, PrintResults printed %q", got, printed)
-		}
-		printedNone := captureStatusStdout(t, (*PackageSummaryFuture)(nil).PrintResults)
-		if got := formatPackageSummary(t.Context(), nil); got != printedNone {
-			t.Errorf("formatPackageSummary(nil) = %q, PrintResults printed %q", got, printedNone)
+	t.Run("the subcommand's unindented form", func(t *testing.T) {
+		got := formatPackageSummary([]PackageResult{{Manager: "ollama", Count: 2}}, "")
+		if want := "ollama:         2 models\n"; got != want {
+			t.Errorf("formatPackageSummary() = %q, want %q", got, want)
 		}
 	})
 
-	t.Run("stops waiting when cancelled", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		pending := &PackageSummaryFuture{resultChan: make(chan PackageResult), managers: []string{"brew"}}
-		if got := formatPackageSummary(ctx, pending); got != "" {
-			t.Errorf("formatPackageSummary(cancelled) = %q, want empty", got)
+	t.Run("no package managers", func(t *testing.T) {
+		if got, want := formatPackageSummary(nil, "  "), "  No package managers detected\n"; got != want {
+			t.Errorf("formatPackageSummary(nil) = %q, want %q", got, want)
 		}
 	})
 }
@@ -346,23 +345,6 @@ func Test_WithConcurrentUpdateHints(t *testing.T) {
 	cancel()
 	if got, want := withConcurrentUpdateHints(ctx, format), "a=1.0 b= c=3.0"; got != want {
 		t.Errorf("withConcurrentUpdateHints(cancelled) = %q, want %q", got, want)
-	}
-}
-
-// printCloudNativeForStatus is the print-as-you-go form of the cloud-native
-// block; the status section must render the same text. The connectivity
-// mark depends on the network at the moment of each call, so it is not
-// compared.
-func Test_CloudNativeSection_MatchesPrintedForm(t *testing.T) {
-	if testing.Short() {
-		t.Skip("queries the cloud CLIs installed on this host")
-	}
-	withoutMarks := strings.NewReplacer("✓", "?", "✗", "?")
-
-	printed := captureStatusStdout(t, func() { printCloudNativeForStatus(t.Context()) })
-	rendered := renderCloudNativeSummary(t.Context()) + "\n"
-	if withoutMarks.Replace(rendered) != withoutMarks.Replace(printed) {
-		t.Errorf("status renders the cloud-native block as\n%s\nbut printCloudNativeForStatus prints\n%s", rendered, printed)
 	}
 }
 

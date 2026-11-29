@@ -24,6 +24,8 @@ const statusUnknown = "Unknown"
 var StatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Display system information (like neofetch)",
+	// `allbctl status <typo>` must fail rather than run the full status.
+	Args: noArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.printSystemInfo",
@@ -171,10 +173,12 @@ func statusSections(facts *statusFacts) []statusSection {
 			return "Package Managers:\n" + formatPackageManagers(gatherPackageManagers(ctx)) + "\n"
 		}},
 		{Name: "packages", Render: func(ctx context.Context) string {
-			return "Packages:\n" + formatPackageSummary(ctx, startPackageSummary(ctx)) + "\n"
+			return "Packages:\n" + formatPackageSummary(gatherPackageSummary(ctx, getDetectedPackageManagers()), "  ") + "\n"
 		}},
-		{Name: "cloud-native", Render: func(ctx context.Context) string { return renderCloudNativeSummary(ctx) + "\n" }},
-		{Name: "projects", Render: renderProjectsInline},
+		{Name: "cloud-native", Render: func(ctx context.Context) string { return cloudNativeSummary(ctx) + "\n" }},
+		{Name: "projects", Render: func(ctx context.Context) string {
+			return formatProjectsInline(gatherProjects(ctx), defaultRecentProjects)
+		}},
 	}
 }
 
@@ -213,90 +217,6 @@ func databasesLineWithHints(ctx context.Context) string {
 	return withConcurrentUpdateHints(ctx, func(describe func(name, version string) string) string {
 		return formatDatabaseStatusLine(databases, describe)
 	})
-}
-
-// formatPackageSummary waits for the package counts and renders one row per
-// manager that has packages, in detection order: the text
-// PackageSummaryFuture.PrintResults prints. It gives up waiting once ctx is
-// cancelled.
-func formatPackageSummary(ctx context.Context, future *PackageSummaryFuture) string {
-	if future == nil {
-		return "  No package managers detected\n"
-	}
-
-	results := make(map[string]PackageResult, len(future.managers))
-	for range future.managers {
-		select {
-		case result := <-future.resultChan:
-			results[result.Manager] = result
-		case <-ctx.Done():
-			return ""
-		}
-	}
-
-	var b strings.Builder
-	for _, manager := range future.managers {
-		if result := results[manager]; result.Count > 0 {
-			b.WriteString("  " + formatPackageCount(manager, result.Count, result.UpdateCount) + "\n")
-		}
-	}
-	return b.String()
-}
-
-// renderCloudNativeSummary gathers the cloud CLIs and renders the "Cloud
-// Native:" block, or "" when none is installed. It is the returning form of
-// printCloudNativeSummary, telemetry included.
-func renderCloudNativeSummary(ctx context.Context) string {
-	clis := detectCloudCLIs(ctx)
-
-	cliNames := make([]string, 0, len(clis))
-	for _, cli := range clis {
-		cliNames = append(cliNames, cli.Name)
-	}
-	if len(clis) == 0 {
-		telemetry.Logger.InfoContext(ctx, "status.cloud-native", "cli_count", 0)
-		return ""
-	}
-	telemetry.Logger.InfoContext(ctx, "status.cloud-native", "cli_count", len(clis), "clis", cliNames)
-	trace.SpanFromContext(ctx).SetAttributes(
-		attribute.Int("cloud_native.cli_count", len(clis)),
-		attribute.StringSlice("cloud_native.clis", cliNames),
-	)
-	return formatCloudNativeSummary(clis)
-}
-
-// statusProjectsLimit is how many recently touched projects status lists.
-const statusProjectsLimit = 5
-
-// renderProjectsInline gathers the git repositories under ~/src and renders
-// the "Projects:" block, or "" when there are none. It is the returning form
-// of printProjectsInline with a limit of statusProjectsLimit.
-func renderProjectsInline(ctx context.Context) string {
-	repos, _ := srcRepos(ctx)
-	if len(repos) == 0 {
-		return ""
-	}
-	return formatProjectsInline(len(repos), getReposByModTime(ctx, repos))
-}
-
-// formatProjectsInline renders the project totals and the most recently
-// touched repositories. repoInfos is sorted most recent first.
-func formatProjectsInline(total int, repoInfos []RepoInfo) string {
-	var b strings.Builder
-	// Format: "Projects: 4 total (2 dirty)"
-	if dirtyCount := countDirtyRepos(repoInfos); dirtyCount > 0 {
-		fmt.Fprintf(&b, "Projects: %d total (%d dirty)\n", total, dirtyCount)
-	} else {
-		fmt.Fprintf(&b, "Projects: %d total\n", total)
-	}
-
-	shown := repoInfos[:min(len(repoInfos), statusProjectsLimit)]
-	fmt.Fprintf(&b, "  Last %d recently touched:\n", len(shown))
-	pathWidth, remoteWidth := repoColumnWidths(shown)
-	for _, repo := range shown {
-		b.WriteString("    " + formatRepoRow(repo, pathWidth, remoteWidth, true) + "\n")
-	}
-	return b.String()
 }
 
 // recordStatusTelemetry emits the wide structured log and the span attributes
