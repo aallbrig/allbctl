@@ -20,6 +20,7 @@ var RuntimesCmd = &cobra.Command{
 	Long: `Display detected programming language runtimes and their versions.
 
 This is the same output shown in the 'Runtimes:' section of 'allbctl status'.`,
+	Args: noArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		ctx, span := otel.Tracer(tracerName).Start(commandContext(cmd), "status.runtimes")
 		defer span.End()

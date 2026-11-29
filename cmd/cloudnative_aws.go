@@ -113,12 +113,14 @@ type resourceTagger interface {
 	) (*resourcegroupstaggingapi.GetResourcesOutput, error)
 }
 
-// printAWSDetails prints detailed AWS resource information
-func printAWSDetails(ctx context.Context, query awsQuery) {
+// printAWSDetails prints detailed AWS resource information. It returns an
+// error when --profile names a profile that is not configured: reporting on
+// nothing and exiting 0 would hide the typo from a script.
+func printAWSDetails(ctx context.Context, query awsQuery) error {
 	if !proc.Exists(cliAWS) {
 		fmt.Println("AWS CLI not found")
 		telemetry.Logger.InfoContext(ctx, "status.cloud-native.aws", "available", false)
-		return
+		return nil
 	}
 
 	version := getCloudCLIVersion(ctx, cliAWS)
@@ -134,13 +136,12 @@ func printAWSDetails(ctx context.Context, query awsQuery) {
 			"version", version,
 			"profile_count", 0,
 		)
-		return
+		return nil
 	}
 
 	profiles, found := selectAWSProfiles(allProfiles, query.Profile)
 	if !found {
-		fmt.Printf("Profile '%s' not found. Available profiles: %v\n", query.Profile, allProfiles)
-		return
+		return fmt.Errorf("AWS profile %q not found (available: %s)", query.Profile, strings.Join(allProfiles, ", "))
 	}
 
 	fmt.Printf("Profiles: %d\n", len(profiles))
@@ -157,6 +158,7 @@ func printAWSDetails(ctx context.Context, query awsQuery) {
 	)
 
 	printAWSProfileReports(ctx, profiles, query.Region)
+	return nil
 }
 
 // selectAWSProfiles applies the --profile filter. It reports false when a

@@ -18,6 +18,7 @@ var versionCmd = &cobra.Command{
 	Use:   argVersion,
 	Short: "Print the version number of allbctl",
 	Long:  `Print the version number and commit hash of allbctl`,
+	Args:  noArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		// cmd.Printf writes to stderr; version output is data and belongs on stdout.
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "allbctl %s (commit %s)\n", Version, Commit)

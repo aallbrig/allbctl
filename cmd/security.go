@@ -24,6 +24,7 @@ var SecurityCmd = &cobra.Command{
 	Use:   "security",
 	Short: "Display security and authentication status",
 	Long:  `Display information about SSH keys, GPG keys, and kernel keyring.`,
+	Args:  noArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.security")

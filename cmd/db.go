@@ -53,20 +53,23 @@ Examples:
   allbctl status db postgres         # Show only PostgreSQL info
   allbctl status db --detail         # Show detailed info for all databases
   allbctl status db sqlite3 --detail # Show detailed SQLite3 info with .db files`,
-	Run: func(cmd *cobra.Command, args []string) {
+	Args: atMostOneArg,
+	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.db")
 		defer span.End()
 
 		if len(args) > 0 {
 			dbName := args[0]
-			showDatabaseInfo(ctx, dbName, dbDetailFlag)
+			span.SetAttributes(attribute.String("db.filter", dbName))
+			if err := showDatabaseInfo(ctx, dbName, dbDetailFlag); err != nil {
+				return err
+			}
 			telemetry.Logger.InfoContext(ctx, "status.db",
 				"database", dbName,
 				"detail", dbDetailFlag,
 			)
-			span.SetAttributes(attribute.String("db.filter", dbName))
-			return
+			return nil
 		}
 
 		detected := detectAllDatabases(ctx)
@@ -82,6 +85,7 @@ Examples:
 			attribute.Int("db.detected_count", len(detectedNames)),
 			attribute.StringSlice("db.databases", detectedNames),
 		)
+		return nil
 	},
 }
 
@@ -307,14 +311,21 @@ func findDatabaseFiles(extensions []string) []string {
 	return files
 }
 
-func showDatabaseInfo(ctx context.Context, dbName string, detailed bool) {
+// showDatabaseInfo prints what is known about one database. A name allbctl
+// does not know is a usage error; a known database that is not installed is
+// a failure, because the caller asked about it specifically.
+func showDatabaseInfo(ctx context.Context, dbName string, detailed bool) error {
+	if _, known := databaseConfigs[dbName]; !known {
+		return usageErrorf("unknown database %q (known: %s)", dbName, strings.Join(knownDatabaseNames(), ", "))
+	}
+
 	info := detectDatabase(ctx, dbName)
 	if info == nil {
-		fmt.Printf("Database '%s' not detected on this system\n", dbName)
-		os.Exit(1)
+		return fmt.Errorf("database %q not detected on this system", dbName)
 	}
 
 	fmt.Print(formatDatabaseInfo(info, detailed, userHomeDir()))
+	return nil
 }
 
 // userHomeDir returns the home directory, or "" when it cannot be found.

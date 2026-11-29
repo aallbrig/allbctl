@@ -22,6 +22,7 @@ var GitConfigCmd = &cobra.Command{
 	Use:   "git",
 	Short: "Display git global configuration",
 	Long:  `Display git global configuration including user name, email, and editor.`,
+	Args:  noArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.git")
