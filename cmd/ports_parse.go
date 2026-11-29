@@ -91,10 +91,17 @@ func (p *PortInfo) addSocketTable(output string, layout socketTableLayout) {
 			continue
 		}
 		entry := proto + ":" + addr[colon+1:]
+		listener := portListener{Proto: proto, Local: addr}
 		if len(fields) > layout.processField && fields[layout.processField] != "" {
 			entry += fmt.Sprintf(" (%s)", fields[layout.processField])
+			listener.Owner = fields[layout.processField]
+		} else if last := fields[len(fields)-1]; netstatOwnerPattern.MatchString(last) {
+			// netstat leaves the State column of a UDP row empty, which
+			// shifts "PID/Program name" one column to the left.
+			listener.Owner = last
 		}
 		p.Ports = append(p.Ports, entry)
+		p.Listeners = append(p.Listeners, listener)
 	}
 }
 
@@ -102,7 +109,7 @@ func (p *PortInfo) addSocketTable(output string, layout socketTableLayout) {
 // output. proto is the protocol lsof was asked for.
 func (p *PortInfo) addLsofListeners(output, proto string) {
 	// COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME
-	const commandField, nameField, minFields = 0, 8, 9
+	const commandField, pidField, nameField, minFields = 0, 1, 8, 9
 
 	for _, fields := range dataRows(output, lsofHeaders) {
 		if len(fields) < minFields {
@@ -110,6 +117,9 @@ func (p *PortInfo) addLsofListeners(output, proto string) {
 		}
 		p.count(proto)
 		p.Ports = append(p.Ports, fmt.Sprintf("%s:%s (%s)", proto, fields[nameField], fields[commandField]))
+		p.Listeners = append(p.Listeners, portListener{
+			Proto: proto, Local: fields[nameField], Owner: fields[commandField], PID: fields[pidField],
+		})
 	}
 }
 
@@ -129,6 +139,8 @@ func (p *PortInfo) addWindowsNetstat(output string) {
 		}
 		p.count(proto)
 		p.Ports = append(p.Ports, proto+":"+fields[localField])
+		// The PID is the last column of TCP and UDP rows alike.
+		p.Listeners = append(p.Listeners, portListener{Proto: proto, Local: fields[localField], PID: fields[len(fields)-1]})
 	}
 }
 

@@ -31,6 +31,8 @@ $ allbctl status cloud-native aws      # Show detailed AWS resources by region
 $ allbctl update                       # Update all detected package managers
 $ allbctl update --dry-run             # Preview updates without executing
 $ allbctl update --managers apt,npm    # Only update apt and npm
+$ allbctl status ports --output json   # Machine-readable output (every status command, version, bootstrap status)
+$ allbctl schema StatusPorts           # JSON Schema of that output
 
 Exit codes:
 
@@ -44,6 +46,10 @@ Exit codes:
 
 Command output is written to stdout. Errors and diagnostics are written to
 stderr, and an error is reported exactly once.
+
+With --output json, a command prints exactly one JSON document to stdout;
+errors still go to stderr and the exit codes are the same. "allbctl schema"
+prints the JSON Schema of every document.
 
 
 ```
@@ -62,6 +68,7 @@ allbctl [flags]
 
 * [allbctl bootstrap](allbctl_bootstrap.md)	 - Manage workstation bootstrap configuration
 * [allbctl completion](allbctl_completion.md)	 - Generate the autocompletion script for the specified shell
+* [allbctl schema](allbctl_schema.md)	 - Print the JSON Schema of allbctl's JSON output
 * [allbctl status](allbctl_status.md)	 - Display system information (like neofetch)
 * [allbctl update](allbctl_update.md)	 - Update and upgrade all detected package managers
 * [allbctl version](allbctl_version.md)	 - Print the version number of allbctl

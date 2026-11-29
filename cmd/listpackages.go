@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
@@ -42,6 +43,17 @@ You can also specify a specific package manager to list only its packages:
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, span := otel.Tracer(tracerName).Start(commandContext(cmd), "status.list-packages")
 		defer span.End()
+		if jsonRequested() {
+			only := ""
+			if len(args) > 0 {
+				only = args[0]
+			}
+			data, err := gatherPackagesData(ctx, only, detailFlag)
+			if err != nil {
+				return err
+			}
+			return emitJSON(cmd, outputschema.KindStatusPackages, &data)
+		}
 		return listInstalledPackages(ctx, args)
 	},
 }
@@ -170,10 +182,10 @@ func packageManagerNames() []string {
 	return names
 }
 
-// listPackagesForManager prints the full listing of one requested manager.
-// A name allbctl does not know is a usage error; a known manager that is not
+// requirePackageManager checks a manager named on the command line. A name
+// allbctl does not know is a usage error; a known manager that is not
 // installed is a failure, because the caller asked about it specifically.
-func listPackagesForManager(ctx context.Context, manager string) error {
+func requirePackageManager(ctx context.Context, manager string) error {
 	if _, known := findPackageManager(manager); !known {
 		return usageErrorf("unknown package manager %q (supported: %s)",
 			manager, strings.Join(packageManagerNames(), ", "))
@@ -186,13 +198,21 @@ func listPackagesForManager(ctx context.Context, manager string) error {
 		)
 		return fmt.Errorf("package manager %q not found on this system", manager)
 	}
+	return nil
+}
+
+// listPackagesForManager prints the full listing of one requested manager,
+// which must pass requirePackageManager.
+func listPackagesForManager(ctx context.Context, manager string) error {
+	if err := requirePackageManager(ctx, manager); err != nil {
+		return err
+	}
 
 	pkgs := getPackages(ctx, manager)
 	if strings.HasPrefix(pkgs, errorRunningPrefix) {
 		// getPackages reports a failed listing in-band; asked about one
 		// manager specifically, that is the command's failure.
-		failure, _, _ := strings.Cut(pkgs, "\n")
-		return fmt.Errorf("listing %s packages: %s", manager, failure)
+		return listingFailedError(manager, pkgs)
 	}
 
 	count := 0

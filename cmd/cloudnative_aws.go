@@ -158,7 +158,7 @@ func printAWSDetails(ctx context.Context, query awsQuery) error {
 
 	profiles, found := selectAWSProfiles(allProfiles, query.Profile)
 	if !found {
-		return fmt.Errorf("AWS profile %q not found (available: %s)", query.Profile, strings.Join(allProfiles, ", "))
+		return awsProfileNotFoundError(query.Profile, allProfiles)
 	}
 
 	fmt.Printf("Profiles: %d\n", len(profiles))

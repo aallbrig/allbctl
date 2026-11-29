@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
@@ -27,11 +28,16 @@ var SystemctlCmd = &cobra.Command{
 	Short: "Display systemd service status",
 	Long:  `Display count of running system and user services, and any failed services.`,
 	Args:  noArgs,
-	Run: func(cmd *cobra.Command, _ []string) {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.systemctl")
 		defer span.End()
+		if jsonRequested() {
+			data := gatherSystemctlData(ctx)
+			return emitJSON(cmd, outputschema.KindStatusSystemctl, &data)
+		}
 		PrintSystemctlInfo(ctx)
+		return nil
 	},
 }
 

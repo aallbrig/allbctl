@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
@@ -23,11 +24,16 @@ var GitConfigCmd = &cobra.Command{
 	Short: "Display git global configuration",
 	Long:  `Display git global configuration including user name, email, and editor.`,
 	Args:  noArgs,
-	Run: func(cmd *cobra.Command, _ []string) {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.git")
 		defer span.End()
+		if jsonRequested() {
+			data := gatherGitData(ctx)
+			return emitJSON(cmd, outputschema.KindStatusGit, &data)
+		}
 		PrintGitConfigInfo(ctx)
+		return nil
 	},
 }
 

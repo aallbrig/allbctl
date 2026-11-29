@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
@@ -25,11 +26,18 @@ var ContainersCmd = &cobra.Command{
 	Short: "Display container and virtualization information",
 	Long:  `Display information about containers (Docker, Podman) and virtualization status.`,
 	Args:  noArgs,
-	Run: func(cmd *cobra.Command, _ []string) {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.containers")
 		defer span.End()
+		if jsonRequested() {
+			report := gatherContainersReport(ctx)
+			recordContainersTelemetry(ctx, report)
+			data := containersData(report)
+			return emitJSON(cmd, outputschema.KindStatusContainers, &data)
+		}
 		PrintContainersInfo(ctx)
+		return nil
 	},
 }
 

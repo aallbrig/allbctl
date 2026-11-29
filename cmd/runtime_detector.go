@@ -105,31 +105,37 @@ func standardRuntimeChecks() []namedRuntimeCheck {
 	}
 }
 
-// detectRuntimes probes every known runtime concurrently and returns the
-// ones that are installed, in the order of getAllRuntimeChecks.
-func detectRuntimes(ctx context.Context) []RuntimeInfo {
+// probeRuntimes probes every known runtime concurrently and returns all of
+// them in the order of getAllRuntimeChecks. A runtime that is not installed
+// has an empty Version.
+func probeRuntimes(ctx context.Context) []RuntimeInfo {
 	checks := getAllRuntimeChecks()
-	versions := make([]string, len(checks))
+	probed := make([]RuntimeInfo, len(checks))
 
 	var wg sync.WaitGroup
 	for i, check := range checks {
 		wg.Go(func() {
-			versions[i] = checkRuntime(ctx, check.Command)
+			probed[i] = RuntimeInfo{
+				Name:     check.Name,
+				Version:  checkRuntime(ctx, check.Command),
+				Category: check.Category,
+			}
 		})
 	}
 	wg.Wait()
 
+	return probed
+}
+
+// detectRuntimes returns the runtimes that are installed, in the order of
+// getAllRuntimeChecks.
+func detectRuntimes(ctx context.Context) []RuntimeInfo {
 	var runtimes []RuntimeInfo
-	for i, check := range checks {
-		if versions[i] != "" {
-			runtimes = append(runtimes, RuntimeInfo{
-				Name:     check.Name,
-				Version:  versions[i],
-				Category: check.Category,
-			})
+	for _, rt := range probeRuntimes(ctx) {
+		if rt.Version != "" {
+			runtimes = append(runtimes, rt)
 		}
 	}
-
 	return runtimes
 }
 
