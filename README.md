@@ -130,13 +130,15 @@ under a fingerprint of what it depends on and for a limited time:
 | Answer | Served from the cache until |
 |---|---|
 | Version of a tool (`--version`) | the tool's executable changes (path, size or modification time), a version pin file in the working directory changes (`go.mod`, `rust-toolchain`, `.tool-versions`, …), or 6 hours pass. Launchers of version managers (`…/shims/…`) are always asked. |
-| Package count of a manager | the manager's record of installed packages changes (Homebrew's `Cellar`/`Caskroom`, npm's global `node_modules`, pip's `site-packages`, `~/.cargo/.crates.toml`, …) or 6 hours pass; 10 minutes for a manager without such a record. `ollama` and `go` are always asked. |
+| Package count of a manager | the manager's record of installed packages changes (Homebrew's `Cellar`/`Caskroom`, npm's global `node_modules`, pip's `site-packages`, `~/.cargo/.crates.toml`, …) or 6 hours pass; 10 minutes for a manager without such a record. `go` is always asked (its "packages" are a directory listing). |
+| Number of Ollama models (`ollama list`) | a model manifest under `~/.ollama/models/manifests` (or `$OLLAMA_MODELS`) is added, removed or rewritten, the Ollama server starts or stops listening, or 6 hours pass. Asked every time when there are no manifests to go by or `OLLAMA_HOST` names another machine. |
 | Outdated packages of a manager | 6 hours pass, or `allbctl update` runs that manager |
 | Newest upstream release of a tool | 24 hours pass |
 | CI status of a repository's branch (one GitHub API call per ten repositories that have to be asked about) | the branch gets a new commit or 10 minutes pass; a failed look-up is remembered just as long, and once the look-ups time out the remaining repositories of that run are not asked |
 | A repository's remote | its or your git configuration changes, or 24 hours pass |
 | "AWS accepts this profile's credentials" (`aws sts get-caller-identity`) | the AWS configuration or the single sign-on cache changes or 1 hour passes; "not connected" for 10 minutes |
 | "kubectl reaches a cluster" (`kubectl cluster-info`) | the kubeconfig changes or 10 minutes pass |
+| Number of kubectl contexts (`kubectl config get-contexts`) | a kubeconfig file (`$KUBECONFIG`, or `~/.kube/config`) changes in size or modification time, or 6 hours pass. Only the number is kept, never a context's name. |
 | GPUs of a Mac (`system_profiler`) | the machine restarts or 7 days pass |
 | Public IP address | the local network changes (default gateway, or the address or state of any interface) or 1 hour passes; a failed look-up for 5 minutes |
 

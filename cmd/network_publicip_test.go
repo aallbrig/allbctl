@@ -60,9 +60,9 @@ func newPublicIPStub(t *testing.T, reply string) *publicIPStub {
 	return stub
 }
 
-// localConnectivityProbe makes the connectivity check succeed without the
-// internet, by pointing it at a listener on this machine.
-func localConnectivityProbe(t *testing.T) {
+// localListener accepts TCP connections on this machine for the rest of
+// the test, without ever answering, and returns its address.
+func localListener(t *testing.T) string {
 	t.Helper()
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -70,13 +70,19 @@ func localConnectivityProbe(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		if closeErr := listener.Close(); closeErr != nil {
-			t.Errorf("closing the connectivity listener: %v", closeErr)
+			t.Errorf("closing the listener: %v", closeErr)
 		}
 	})
+	return listener.Addr().String()
+}
 
+// localConnectivityProbe makes the connectivity check succeed without the
+// internet, by pointing it at a listener on this machine.
+func localConnectivityProbe(t *testing.T) {
+	t.Helper()
 	previous := connectivityProbeAddress
 	t.Cleanup(func() { connectivityProbeAddress = previous })
-	connectivityProbeAddress = listener.Addr().String()
+	connectivityProbeAddress = localListener(t)
 }
 
 func TestCheckInternetConnectivity(t *testing.T) {
@@ -246,20 +252,10 @@ func TestPublicIP_IsNotAskedForWhenOffline(t *testing.T) {
 func TestPublicIP_AServiceThatDoesNotAnswerIsGivenUpOn(t *testing.T) {
 	useUpdateAnswers(t, newTestClock())
 
-	// Accepts connections and never replies.
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listening: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := listener.Close(); closeErr != nil {
-			t.Errorf("closing the listener: %v", closeErr)
-		}
-	})
-
 	previousService, previousClient := publicIPService, publicIPClient
 	t.Cleanup(func() { publicIPService, publicIPClient = previousService, previousClient })
-	publicIPService = "http://" + listener.Addr().String() + "/ip"
+	// Accepts connections and never replies.
+	publicIPService = "http://" + localListener(t) + "/ip"
 	publicIPClient = newPublicIPClient(100 * time.Millisecond)
 
 	start := time.Now()

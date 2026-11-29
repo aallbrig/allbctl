@@ -56,7 +56,7 @@ func getDetailedCPUInfo(ctx context.Context) CPUDetails {
 			applyLscpu(&details, string(out))
 		}
 	case goosDarwin:
-		applyDarwinSysctl(ctx, &details)
+		applyDarwinSysctl(&details, darwinSysctl(ctx))
 	case goosWindows:
 		applyWindowsCPU(ctx, &details)
 	}
@@ -273,34 +273,30 @@ func applyLscpuClusters(details *CPUDetails, clusters []lscpuCluster) {
 	}
 }
 
-// applyDarwinSysctl refines details with macOS sysctl values.
-func applyDarwinSysctl(ctx context.Context, details *CPUDetails) {
-	sysctl := func(name string) (string, bool) {
-		out, err := proc.OutputString(ctx, "sysctl", "-n", name)
-		return out, err == nil
-	}
-
-	if model, ok := sysctl("machdep.cpu.brand_string"); ok {
+// applyDarwinSysctl refines details with the macOS kernel values in
+// values (see darwinSysctl); a value sysctl does not know is absent.
+func applyDarwinSysctl(details *CPUDetails, values map[string]string) {
+	if model, ok := values[sysctlCPUBrand]; ok {
 		details.ModelName = model
 	}
-	if value, ok := sysctl("hw.physicalcpu"); ok {
+	if value, ok := values[sysctlPhysicalCores]; ok {
 		scanInt(value, &details.PhysicalCores)
 	}
-	if value, ok := sysctl("hw.logicalcpu"); ok {
+	if value, ok := values[sysctlLogicalCores]; ok {
 		scanInt(value, &details.LogicalCores)
 	}
 
 	// P and E core counts (Apple Silicon)
-	if value, ok := sysctl("hw.perflevel0.physicalcpu"); ok {
+	if value, ok := values[sysctlPerformanceCores]; ok {
 		scanInt(value, &details.PCores)
 		details.HasPECores = true
 	}
-	if value, ok := sysctl("hw.perflevel1.physicalcpu"); ok {
+	if value, ok := values[sysctlEfficiencyCores]; ok {
 		scanInt(value, &details.ECores)
 		details.HasPECores = true
 	}
 
-	if value, ok := sysctl("hw.cpufrequency"); ok {
+	if value, ok := values[sysctlCPUFrequency]; ok {
 		if hz := scanFloat(value); hz > 0 {
 			details.BaseClock = formatClockGHz(hz / 1e9)
 		}

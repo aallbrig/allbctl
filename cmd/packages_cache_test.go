@@ -17,8 +17,9 @@ import (
 // the given environment.
 func sampleStateHost(home, prefix string, env map[string]string) packageStateHost {
 	return packageStateHost{
-		home:   home,
-		getenv: func(key string) string { return env[key] },
+		home:      home,
+		getenv:    func(key string) string { return env[key] },
+		listening: func(string) bool { return false },
 		executable: func(name string) (string, string) {
 			found := filepath.Join(prefix, "bin", name)
 			return found, found
@@ -243,8 +244,8 @@ func TestPackageCount_ManagersThatAreAskedEveryTime(t *testing.T) {
 			t.Errorf("uncachedPackageCounts names %q, which is not a package manager", manager)
 		}
 	}
-	if !uncachedPackageCounts[mgrOllama] {
-		t.Error("ollama's model count would be served while its server is not running")
+	if !uncachedPackageCounts[mgrGo] {
+		t.Error("go's binaries would be counted from the cache instead of the directory")
 	}
 	if got := packageCountOn(t.Context(), "not-a-manager", sampleStateHost("", "", nil)); got != 0 {
 		t.Errorf("count of an unknown manager = %d, want 0", got)

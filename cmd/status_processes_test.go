@@ -95,6 +95,10 @@ func fakeDeveloperMachine(t *testing.T) (cacheDir string) {
 	}
 	writeTestFile(t, filepath.Join(home, ".aws", "config"), "[default]\nregion = us-east-1\n")
 	writeTestFile(t, filepath.Join(home, ".kube", "config"), "current-context: staging\n")
+	// One Ollama model, and a server that listens.
+	writeTestFile(t, filepath.Join(home, ".ollama", "models", "manifests", "registry.example.test", "library", "llama3.2", "latest"), "{}")
+	t.Setenv("OLLAMA_MODELS", "")
+	t.Setenv("OLLAMA_HOST", localListener(t))
 	t.Chdir(home)
 
 	newFeedServer(t)
@@ -182,10 +186,9 @@ const (
 	// processes per fake tool and per repository.
 	coldProcessBudget = 48
 	// warmProcessBudget bounds a run right after another one: one
-	// `git status` per repository, one question about git's configuration,
-	// and the two whose answer can change without leaving a trace (kubectl
-	// contexts, ollama's models).
-	warmProcessBudget = fakeRepositories + 3
+	// `git status` per repository and one question about git's
+	// configuration. Nothing else has to be asked again.
+	warmProcessBudget = fakeRepositories + 1
 )
 
 func Test_Status_StartsABoundedNumberOfProcesses(t *testing.T) {

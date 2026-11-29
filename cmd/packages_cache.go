@@ -55,13 +55,16 @@ type packageStateHost struct {
 	// executable returns the path name resolves to on PATH, as found and
 	// with symbolic links resolved; both "" when it is not installed.
 	executable func(name string) (found, resolved string)
+	// listening reports whether a server accepts connections at address.
+	listening func(address string) bool
 }
 
 // localPackageStateHost reads this machine.
 func localPackageStateHost() packageStateHost {
 	return packageStateHost{
-		home:   userHomeDir(),
-		getenv: os.Getenv,
+		home:      userHomeDir(),
+		getenv:    os.Getenv,
+		listening: listening,
 		executable: func(name string) (string, string) {
 			found, err := exec.LookPath(name)
 			if err != nil {
@@ -254,9 +257,23 @@ func cargoPackageState(_ string, host packageStateHost) []string {
 }
 
 // uncachedPackageCounts names the managers whose count is asked for every
-// time: ollama's list is that of its running server, which is gone when the
-// server is, and go's is a directory listing already.
-var uncachedPackageCounts = map[string]bool{mgrOllama: true, mgrGo: true}
+// time: go's is a directory listing already.
+var uncachedPackageCounts = map[string]bool{mgrGo: true}
+
+// packageCountState fingerprints the record manager keeps of what it has
+// installed. fingerprinted is false when no such record was found; asked is
+// true when the count must then be asked for every time rather than be
+// kept for unfingerprintedTTL.
+func packageCountState(ctx context.Context, manager, bin string, host packageStateHost) (state string, fingerprinted, asked bool) {
+	if manager == mgrOllama {
+		// The list is the server's: without its manifests to go by,
+		// nothing says that the answer is still the same a moment later.
+		state, fingerprinted = ollamaModelState(ctx, host)
+		return state, fingerprinted, !fingerprinted
+	}
+	paths := existingPaths(packageStatePatterns(manager, bin, host)...)
+	return fileState(paths...), len(paths) > 0, false
+}
 
 // listedPackageCount asks manager for its listing and counts it. A failed
 // listing is an error.
@@ -287,25 +304,31 @@ func packageCountOn(ctx context.Context, manager string, host packageStateHost) 
 	if !known {
 		return 0
 	}
-	if uncachedPackageCounts[manager] {
+	uncached := func() int {
 		count, err := ask(ctx)
 		if err != nil {
 			return 0
 		}
 		return count
 	}
+	if uncachedPackageCounts[manager] {
+		return uncached()
+	}
 
 	bin := pm.binary()
-	state := existingPaths(packageStatePatterns(manager, bin, host)...)
+	state, fingerprinted, asked := packageCountState(ctx, manager, bin, host)
+	if asked {
+		return uncached()
+	}
 	question := toolQuestion{
 		Kind:       answerKindPackageCount,
 		Name:       manager,
 		Bin:        bin,
-		State:      fileState(state...),
+		State:      state,
 		TTL:        packageCountTTL,
 		FailureTTL: unfingerprintedTTL,
 	}
-	if len(state) == 0 {
+	if !fingerprinted {
 		// Nothing says whether packages were installed since.
 		question.TTL = unfingerprintedTTL
 	}
