@@ -239,7 +239,7 @@ func TestFormatBreakdown(t *testing.T) {
 		{
 			"single language",
 			[]LanguageBreakdown{{Name: "Go", Size: 1024, Percent: 100}},
-			"Go: 1.0 KB (100%)",
+			"Go: 1.0 KiB (100%)",
 		},
 		{
 			"multiple languages",
@@ -247,7 +247,7 @@ func TestFormatBreakdown(t *testing.T) {
 				{Name: "Go", Size: 1536, Percent: 75},
 				{Name: "Python", Size: 512, Percent: 25},
 			},
-			"Go: 1.5 KB (75%) | Python: 512 bytes (25%)",
+			"Go: 1.5 KiB (75%) | Python: 512 bytes (25%)",
 		},
 		{
 			"megabyte sized",
@@ -255,7 +255,7 @@ func TestFormatBreakdown(t *testing.T) {
 				{Name: "Java", Size: 2 * 1024 * 1024, Percent: 90},
 				{Name: "XML", Size: 200 * 1024, Percent: 10},
 			},
-			"Java: 2.0 MB (90%) | XML: 200.0 KB (10%)",
+			"Java: 2.0 MiB (90%) | XML: 200.0 KiB (10%)",
 		},
 	}
 
@@ -277,10 +277,10 @@ func TestFormatBytes(t *testing.T) {
 		{0, "0 bytes"},
 		{512, "512 bytes"},
 		{1023, "1023 bytes"},
-		{1024, "1.0 KB"},
-		{1536, "1.5 KB"},
-		{1048576, "1.0 MB"},
-		{2621440, "2.5 MB"},
+		{1024, "1.0 KiB"},
+		{1536, "1.5 KiB"},
+		{1048576, "1.0 MiB"},
+		{2621440, "2.5 MiB"},
 	}
 
 	for _, tc := range cases {

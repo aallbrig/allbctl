@@ -40,26 +40,26 @@ func Test_FormatDiskInfo(t *testing.T) {
 	}
 
 	disks := []DiskInfo{
-		{Device: "/dev/sda1", Mountpoint: "/", Filesystem: "ext4", Total: 500e9, Used: 125e9, Free: 375e9, UsedPercent: 25},
-		{Device: "/dev/sdb1", Mountpoint: "/data", Total: 2e12, Used: 1.5e12, Free: 0.5e12, UsedPercent: 75.04},
+		{Device: "/dev/sda1", Mountpoint: "/", Filesystem: "ext4", Total: 500 << 30, Used: 125 << 30, Free: 375 << 30, UsedPercent: 25},
+		{Device: "/dev/sdb1", Mountpoint: "/data", Total: 2000 << 30, Used: 1500 << 30, Free: 500 << 30, UsedPercent: 75.04},
 	}
 	want := "  Mount:     /\n" +
 		"  Device:    /dev/sda1\n" +
 		"  Type:      ext4\n" +
-		"  Size:      500.0 GB total\n" +
-		"  Used:      125.0 GB (25.0%)\n" +
-		"  Free:      375.0 GB\n" +
+		"  Size:      500.0 GiB total\n" +
+		"  Used:      125.0 GiB (25.0%)\n" +
+		"  Free:      375.0 GiB\n" +
 		"\n" +
 		"  Mount:     /data\n" +
 		"  Device:    /dev/sdb1\n" +
-		"  Size:      2000.0 GB total\n" +
-		"  Used:      1500.0 GB (75.0%)\n" +
-		"  Free:      500.0 GB\n"
+		"  Size:      2000.0 GiB total\n" +
+		"  Used:      1500.0 GiB (75.0%)\n" +
+		"  Free:      500.0 GiB\n"
 	if got := formatDiskInfo(disks); got != want {
 		t.Errorf("formatDiskInfo() =\n%s\nwant\n%s", got, want)
 	}
 
-	if got, want := formatDisksHeader(disks), "Disks:     2 total (2500.0 GB)\n"; got != want {
+	if got, want := formatDisksHeader(disks), "Disks:     2 total (2500.0 GiB)\n"; got != want {
 		t.Errorf("formatDisksHeader() = %q, want %q", got, want)
 	}
 }
@@ -71,8 +71,10 @@ func Test_FormatDiskSummary(t *testing.T) {
 		want  string
 	}{
 		{0, 0, ""},
-		{1, 256e9, "1 disk (256.0 GB)"},
-		{3, 1.5e12, "3 disks (1500.0 GB total)"},
+		{1, 256 << 30, "1 disk (256.0 GiB)"},
+		{3, 1500 << 30, "3 disks (1500.0 GiB total)"},
+		// A "1 TB" drive as sold holds 1e12 bytes, which is 931.3 GiB.
+		{1, 1e12, "1 disk (931.3 GiB)"},
 	}
 	for _, tt := range tests {
 		if got := formatDiskSummary(tt.count, tt.total); got != tt.want {

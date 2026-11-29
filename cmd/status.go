@@ -102,9 +102,9 @@ func hardwareLabel(platform, hostname string) string {
 	return label
 }
 
-// formatMemoryTotal renders the total installed memory.
+// formatMemoryTotal renders the total installed memory in binary gigabytes.
 func formatMemoryTotal(totalBytes uint64) string {
-	return fmt.Sprintf("%.1f GiB", float64(totalBytes)/1e9)
+	return fmt.Sprintf("%.1f GiB", bytesToGiB(totalBytes))
 }
 
 // formatStatusHeader renders the user@host banner and the allbctl version line.

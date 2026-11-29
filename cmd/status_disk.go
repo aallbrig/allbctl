@@ -11,7 +11,7 @@ import (
 
 // minRealDiskBytes is the size below which a filesystem is assumed to be
 // virtual and left out of the disk listing.
-const minRealDiskBytes = 50 * 1024 * 1024
+const minRealDiskBytes = 50 * bytesPerMiB
 
 // DiskInfo holds detailed disk information
 type DiskInfo struct {
@@ -86,9 +86,16 @@ func getDetailedDiskInfo(ctx context.Context) []DiskInfo {
 	return disks
 }
 
-// bytesToGB converts a byte count to decimal gigabytes.
-func bytesToGB(bytes uint64) float64 {
-	return float64(bytes) / 1e9
+// bytesPerGiB is the binary gigabyte every memory and disk size is shown
+// in, so that a size and its "GiB" label always agree.
+const bytesPerGiB = 1 << 30
+
+// bytesPerMiB is the binary megabyte GPU memory is shown in.
+const bytesPerMiB = 1 << 20
+
+// bytesToGiB converts a byte count to binary gigabytes (GiB).
+func bytesToGiB(bytes uint64) float64 {
+	return float64(bytes) / bytesPerGiB
 }
 
 // formatDiskInfo renders detailed disk information, one block per disk.
@@ -109,9 +116,9 @@ func formatDiskInfo(disks []DiskInfo) string {
 		if d.Filesystem != "" {
 			fmt.Fprintf(&b, "  Type:      %s\n", d.Filesystem)
 		}
-		fmt.Fprintf(&b, "  Size:      %.1f GB total\n", bytesToGB(d.Total))
-		fmt.Fprintf(&b, "  Used:      %.1f GB (%.1f%%)\n", bytesToGB(d.Used), d.UsedPercent)
-		fmt.Fprintf(&b, "  Free:      %.1f GB\n", bytesToGB(d.Free))
+		fmt.Fprintf(&b, "  Size:      %.1f GiB total\n", bytesToGiB(d.Total))
+		fmt.Fprintf(&b, "  Used:      %.1f GiB (%.1f%%)\n", bytesToGiB(d.Used), d.UsedPercent)
+		fmt.Fprintf(&b, "  Free:      %.1f GiB\n", bytesToGiB(d.Free))
 	}
 	return b.String()
 }
@@ -122,7 +129,7 @@ func formatDisksHeader(disks []DiskInfo) string {
 	for _, d := range disks {
 		total += d.Total
 	}
-	return fmt.Sprintf("Disks:     %d total (%.1f GB)\n", len(disks), bytesToGB(total))
+	return fmt.Sprintf("Disks:     %d total (%.1f GiB)\n", len(disks), bytesToGiB(total))
 }
 
 // formatDiskSummary renders the one-line disk summary, or "" when there are
@@ -132,9 +139,9 @@ func formatDiskSummary(diskCount int, totalBytes uint64) string {
 	case 0:
 		return ""
 	case 1:
-		return fmt.Sprintf("%d disk (%.1f GB)", diskCount, bytesToGB(totalBytes))
+		return fmt.Sprintf("%d disk (%.1f GiB)", diskCount, bytesToGiB(totalBytes))
 	}
-	return fmt.Sprintf("%d disks (%.1f GB total)", diskCount, bytesToGB(totalBytes))
+	return fmt.Sprintf("%d disks (%.1f GiB total)", diskCount, bytesToGiB(totalBytes))
 }
 
 // getDiskInfo returns a summary string for inline display (backward compatible)

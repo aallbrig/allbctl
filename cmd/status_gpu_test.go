@@ -85,7 +85,7 @@ func Test_ParseSystemProfilerGPUs(t *testing.T) {
 
 func Test_ParseWmicGPUs(t *testing.T) {
 	want := []GPUInfo{
-		{Name: "NVIDIA GeForce GTX 1650", Vendor: "NVIDIA", Memory: "4095 MB", Driver: "31.0.15.3623"},
+		{Name: "NVIDIA GeForce GTX 1650", Vendor: "NVIDIA", Memory: "4095 MiB", Driver: "31.0.15.3623"},
 		{Name: "Microsoft Basic Display Adapter", Vendor: "Microsoft"},
 	}
 
@@ -116,7 +116,7 @@ func Test_ParseWmicGPUs(t *testing.T) {
 	t.Run("a comma in the last column stays in that column", func(t *testing.T) {
 		output := "Node,AdapterRAM,DriverVersion,Name\r\n" +
 			"WORKSTATION,1048576,1.0,Example Adapter, Rev. B\r\n"
-		want := []GPUInfo{{Name: "Example Adapter, Rev. B", Vendor: statusUnknown, Memory: "1 MB", Driver: "1.0"}}
+		want := []GPUInfo{{Name: "Example Adapter, Rev. B", Vendor: statusUnknown, Memory: "1 MiB", Driver: "1.0"}}
 		if got := parseWmicGPUs(output); !reflect.DeepEqual(got, want) {
 			t.Errorf("parseWmicGPUs() = %+v, want %+v", got, want)
 		}
@@ -139,7 +139,7 @@ func Test_ParseWmicGPUs(t *testing.T) {
 func Test_ParsePowerShellGPUs(t *testing.T) {
 	t.Run("one adapter is printed as an object", func(t *testing.T) {
 		output := `{"Name":"NVIDIA GeForce GTX 1650","AdapterRAM":4293918720,"DriverVersion":"31.0.15.3623"}`
-		want := []GPUInfo{{Name: "NVIDIA GeForce GTX 1650", Vendor: "NVIDIA", Memory: "4095 MB", Driver: "31.0.15.3623"}}
+		want := []GPUInfo{{Name: "NVIDIA GeForce GTX 1650", Vendor: "NVIDIA", Memory: "4095 MiB", Driver: "31.0.15.3623"}}
 		if got := parsePowerShellGPUs(output); !reflect.DeepEqual(got, want) {
 			t.Errorf("parsePowerShellGPUs() = %+v, want %+v", got, want)
 		}
@@ -153,8 +153,8 @@ func Test_ParsePowerShellGPUs(t *testing.T) {
 			`    {"Name":"  ","AdapterRAM":1024,"DriverVersion":"ignored"}` + "\r\n" +
 			"]\r\n"
 		want := []GPUInfo{
-			{Name: "Intel(R) UHD Graphics 630", Vendor: "Intel", Memory: "1024 MB", Driver: "31.0.101.2125"},
-			{Name: "NVIDIA GeForce RTX 3080", Vendor: "NVIDIA", Memory: "4095 MB", Driver: "32.0.15.6094"},
+			{Name: "Intel(R) UHD Graphics 630", Vendor: "Intel", Memory: "1024 MiB", Driver: "31.0.101.2125"},
+			{Name: "NVIDIA GeForce RTX 3080", Vendor: "NVIDIA", Memory: "4095 MiB", Driver: "32.0.15.6094"},
 			{Name: "Microsoft Basic Display Adapter", Vendor: "Microsoft"},
 		}
 		if got := parsePowerShellGPUs(output); !reflect.DeepEqual(got, want) {

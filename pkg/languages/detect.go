@@ -181,13 +181,13 @@ func FormatBreakdown(breakdown []LanguageBreakdown) string {
 	return strings.Join(parts, " | ")
 }
 
-// formatBytes returns a human-readable byte size string.
+// formatBytes returns a human-readable byte size string in binary units.
 func formatBytes(bytes int64) string {
 	switch {
 	case bytes >= 1<<20:
-		return fmt.Sprintf("%.1f MB", float64(bytes)/float64(1<<20))
+		return fmt.Sprintf("%.1f MiB", float64(bytes)/float64(1<<20))
 	case bytes >= 1<<10:
-		return fmt.Sprintf("%.1f KB", float64(bytes)/float64(1<<10))
+		return fmt.Sprintf("%.1f KiB", float64(bytes)/float64(1<<10))
 	default:
 		return fmt.Sprintf("%d bytes", bytes)
 	}

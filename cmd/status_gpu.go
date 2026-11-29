@@ -224,7 +224,7 @@ func newWindowsGPU(name string, ramBytes int64, driver string) (GPUInfo, bool) {
 
 	gpu := GPUInfo{Name: name, Vendor: detectVendor(name), Driver: strings.TrimSpace(driver)}
 	if ramBytes > 0 {
-		gpu.Memory = fmt.Sprintf("%.0f MB", float64(ramBytes)/1024/1024)
+		gpu.Memory = fmt.Sprintf("%.0f MiB", float64(ramBytes)/bytesPerMiB)
 	}
 	return gpu, true
 }
