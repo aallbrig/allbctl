@@ -60,7 +60,7 @@ func TestTweaker_ConfigurationStatus(t *testing.T) {
 	if want := []string{"ok.validate", "broken.validate"}; !slices.Equal(calls, want) {
 		t.Errorf("calls = %v, want %v (status must only validate)", calls, want)
 	}
-	if len(errs) != 1 || !errors.Is(errs[0], errSpy) {
+	if len(errs) != 1 || errs[0].Step != "broken" || !errors.Is(errs[0].Err, errSpy) {
 		t.Errorf("errs = %v, want exactly the validation failure", errs)
 	}
 	want := "ok\n-----\nvalidated ok\nbroken\n-----\nvalidated broken\n"
@@ -87,7 +87,7 @@ func TestTweaker_ApplyConfiguration(t *testing.T) {
 	if !slices.Equal(calls, wantCalls) {
 		t.Errorf("calls = %v, want %v", calls, wantCalls)
 	}
-	if len(errs) != 1 || !errors.Is(errs[0], errSpy) {
+	if len(errs) != 1 || errs[0].Step != "stuck" || !errors.Is(errs[0].Err, errSpy) {
 		t.Errorf("errs = %v, want exactly the install failure", errs)
 	}
 	for _, fragment := range []string{
@@ -112,11 +112,29 @@ func TestTweaker_ResetConfigurationRunsInReverse(t *testing.T) {
 	if want := []string{"second.uninstall", "first.uninstall"}; !slices.Equal(calls, want) {
 		t.Errorf("calls = %v, want %v", calls, want)
 	}
-	if len(errs) != 1 || !errors.Is(errs[0], errSpy) {
+	if len(errs) != 1 || errs[0].Step != "first" || !errors.Is(errs[0].Err, errSpy) {
 		t.Errorf("errs = %v, want exactly the uninstall failure", errs)
 	}
 	if got, want := out.String(), "uninstalled second\nuninstalled first\n"; got != want {
 		t.Errorf("output = %q, want %q", got, want)
+	}
+}
+
+func TestTweaker_NamesTheFailedMembersOfAGroup(t *testing.T) {
+	sut := NewMachineTweaker([]model.IMachineConfiguration{
+		model.MachineConfigurationGroup{
+			GroupName: "Directories",
+			Configs: []model.IMachineConfiguration{
+				spyConfiguration{name: "kept", uninstallErr: errSpy},
+				spyConfiguration{name: "removed"},
+			},
+		},
+	})
+
+	failures, _ := sut.ResetConfiguration(t.Context())
+
+	if len(failures) != 1 || failures[0].Step != "kept" || !errors.Is(failures[0].Err, errSpy) {
+		t.Errorf("failures = %v, want the group broken down to its failed member \"kept\"", failures)
 	}
 }
 

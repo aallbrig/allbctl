@@ -23,11 +23,11 @@ func NewMachineTweaker(configs []model.IMachineConfiguration) *MachineTweaker {
 }
 
 // ApplyConfiguration installs every configuration that does not
-// already validate, in order. It returns the install errors and the
-// combined output.
-func (t MachineTweaker) ApplyConfiguration(ctx context.Context) ([]error, *bytes.Buffer) {
+// already validate, in order. It returns the steps that failed to install
+// (groups broken down to their members) and the combined output.
+func (t MachineTweaker) ApplyConfiguration(ctx context.Context) ([]model.StepFailure, *bytes.Buffer) {
 	out := bytes.NewBufferString("")
-	var errs []error
+	failures := make([]model.StepFailure, 0, len(t.MachineConfiguration))
 
 	for _, configuration := range t.MachineConfiguration {
 		fmt.Fprintf(out, "Applying configuration: %s\n", configuration.Name())
@@ -39,48 +39,45 @@ func (t MachineTweaker) ApplyConfiguration(ctx context.Context) ([]error, *bytes
 
 		installOut, err := configuration.Install(ctx)
 		out.WriteString(installOut.String() + "\n")
-		if err != nil {
-			errs = append(errs, err)
-		}
+		failures = append(failures, model.Failures(configuration.Name(), err)...)
 	}
 
-	return errs, out
+	return failures, out
 }
 
 // ConfigurationStatus validates every configuration without changing
-// anything. It returns the validation errors and a report with one section
-// per configuration.
-func (t MachineTweaker) ConfigurationStatus(ctx context.Context) ([]error, *bytes.Buffer) {
+// anything. It returns the steps that are not in place and a report with one
+// section per configuration.
+func (t MachineTweaker) ConfigurationStatus(ctx context.Context) ([]model.StepFailure, *bytes.Buffer) {
 	out := bytes.NewBufferString("")
-	var errs []error
+	failures := make([]model.StepFailure, 0, len(t.MachineConfiguration))
 
 	for _, configuration := range t.MachineConfiguration {
 		fmt.Fprintf(out, "%s\n-----\n", configuration.Name())
 		validateOut, err := configuration.Validate(ctx)
 		out.WriteString(validateOut.String() + "\n")
 
-		if err != nil {
-			errs = append(errs, err)
-		}
+		failures = append(failures, model.Failures(configuration.Name(), err)...)
 	}
 
-	return errs, out
+	return failures, out
 }
 
 // ResetConfiguration uninstalls every configuration in reverse
-// order. It returns the uninstall errors and the combined output.
-func (t MachineTweaker) ResetConfiguration(ctx context.Context) ([]error, *bytes.Buffer) {
+// order. It returns the steps that failed to uninstall and the combined
+// output. A step refusing to delete user data (for example
+// osagnostic.ErrDirectoryNotEmpty) is reported here too; callers decide
+// whether that is a failure.
+func (t MachineTweaker) ResetConfiguration(ctx context.Context) ([]model.StepFailure, *bytes.Buffer) {
 	out := bytes.NewBufferString("")
-	var errs []error
+	failures := make([]model.StepFailure, 0, len(t.MachineConfiguration))
 
 	for _, configuration := range slices.Backward(t.MachineConfiguration) {
 		uninstallOut, err := configuration.Uninstall(ctx)
 		out.WriteString(uninstallOut.String() + "\n")
 
-		if err != nil {
-			errs = append(errs, err)
-		}
+		failures = append(failures, model.Failures(configuration.Name(), err)...)
 	}
 
-	return errs, out
+	return failures, out
 }
