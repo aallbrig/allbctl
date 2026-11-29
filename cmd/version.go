@@ -6,13 +6,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// Build metadata, overridden at link time with -ldflags "-X ...".
 var (
+	// Version is the released version of allbctl, or "dev" for local builds.
 	Version = "dev"
-	Commit  = "unknown"
+	// Commit is the git commit allbctl was built from.
+	Commit = "unknown"
 )
 
 var versionCmd = &cobra.Command{
-	Use:   "version",
+	Use:   argVersion,
 	Short: "Print the version number of allbctl",
 	Long:  `Print the version number and commit hash of allbctl`,
 	RunE: func(cmd *cobra.Command, _ []string) error {

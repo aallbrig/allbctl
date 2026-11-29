@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
+	"slices"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -16,6 +19,15 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/aallbrig/allbctl/pkg/telemetry"
+)
+
+const (
+	subcommandUpdate  = "update"
+	subcommandUpgrade = "upgrade"
+
+	// updateInterruptGrace is how long an interrupted package manager gets
+	// to release its locks and exit before it is killed.
+	updateInterruptGrace = 10 * time.Second
 )
 
 var (
@@ -33,7 +45,7 @@ type packageManagerUpdate struct {
 
 // UpdateCmd represents the update command
 var UpdateCmd = &cobra.Command{
-	Use:   "update",
+	Use:   subcommandUpdate,
 	Short: "Update and upgrade all detected package managers",
 	Long: `Update and upgrade packages from all detected package managers on the system.
 
@@ -54,72 +66,73 @@ Examples:
   allbctl update                    # Update everything detected
   allbctl update --dry-run          # Preview what would happen
   allbctl update --managers apt,npm # Only update apt and npm`,
-	Aliases: []string{"up", "upgrade"},
-	Run: func(cmd *cobra.Command, args []string) {
-		ctx := cmd.Context()
-		if ctx == nil {
-			ctx = context.Background()
-		}
+	Aliases: []string{"up", subcommandUpgrade},
+	Run: func(cmd *cobra.Command, _ []string) {
+		// Ctrl-C cancels the context, which interrupts the package manager
+		// that is running and skips the ones still queued.
+		ctx, stop := signal.NotifyContext(commandContext(cmd), os.Interrupt)
+		defer stop()
 		runUpdate(ctx)
 	},
 }
 
 func init() {
 	UpdateCmd.Flags().BoolVar(&updateDryRun, "dry-run", false, "Preview update commands without executing them")
-	UpdateCmd.Flags().StringSliceVar(&updateManagers, "managers", nil, "Comma-separated list of package managers to update (default: all detected)")
+	UpdateCmd.Flags().StringSliceVar(&updateManagers, "managers", nil,
+		"Comma-separated list of package managers to update (default: all detected)")
 }
 
 // getUpdatableManagers returns the registry of all supported package manager update definitions
 func getUpdatableManagers() []packageManagerUpdate {
 	return []packageManagerUpdate{
-		{Name: "apt", NeedsSudo: true, Commands: [][]string{
-			{"apt-get", "update"},
-			{"apt-get", "upgrade", "-y"},
+		{Name: mgrApt, NeedsSudo: true, Commands: [][]string{
+			{"apt-get", subcommandUpdate},
+			{"apt-get", subcommandUpgrade, "-y"},
 		}, Description: "Update apt package lists and upgrade all packages"},
 
-		{Name: "flatpak", NeedsSudo: false, Commands: [][]string{
-			{"flatpak", "update", "-y"},
+		{Name: mgrFlatpak, NeedsSudo: false, Commands: [][]string{
+			{mgrFlatpak, subcommandUpdate, "-y"},
 		}, Description: "Update all Flatpak applications"},
 
-		{Name: "snap", NeedsSudo: true, Commands: [][]string{
-			{"snap", "refresh"},
+		{Name: mgrSnap, NeedsSudo: true, Commands: [][]string{
+			{mgrSnap, "refresh"},
 		}, Description: "Refresh all snap packages"},
 
-		{Name: "dnf", NeedsSudo: true, Commands: [][]string{
-			{"dnf", "upgrade", "-y"},
+		{Name: mgrDnf, NeedsSudo: true, Commands: [][]string{
+			{mgrDnf, subcommandUpgrade, "-y"},
 		}, Description: "Upgrade all dnf packages"},
 
-		{Name: "yum", NeedsSudo: true, Commands: [][]string{
-			{"yum", "update", "-y"},
+		{Name: mgrYum, NeedsSudo: true, Commands: [][]string{
+			{mgrYum, subcommandUpdate, "-y"},
 		}, Description: "Update all yum packages"},
 
-		{Name: "pacman", NeedsSudo: true, Commands: [][]string{
-			{"pacman", "-Syu", "--noconfirm"},
+		{Name: mgrPacman, NeedsSudo: true, Commands: [][]string{
+			{mgrPacman, "-Syu", "--noconfirm"},
 		}, Description: "Synchronize and upgrade all pacman packages"},
 
-		{Name: "brew", NeedsSudo: false, Commands: [][]string{
-			{"brew", "update"},
-			{"brew", "upgrade"},
+		{Name: mgrBrew, NeedsSudo: false, Commands: [][]string{
+			{mgrBrew, subcommandUpdate},
+			{mgrBrew, subcommandUpgrade},
 		}, Description: "Update Homebrew and upgrade all formulae and casks"},
 
-		{Name: "choco", NeedsSudo: false, Commands: [][]string{
-			{"choco", "upgrade", "all", "-y"},
+		{Name: mgrChoco, NeedsSudo: false, Commands: [][]string{
+			{mgrChoco, subcommandUpgrade, "all", "-y"},
 		}, Description: "Upgrade all Chocolatey packages"},
 
-		{Name: "winget", NeedsSudo: false, Commands: [][]string{
-			{"winget", "upgrade", "--all", "--accept-source-agreements", "--accept-package-agreements"},
+		{Name: mgrWinget, NeedsSudo: false, Commands: [][]string{
+			{mgrWinget, subcommandUpgrade, "--all", "--accept-source-agreements", "--accept-package-agreements"},
 		}, Description: "Upgrade all winget packages"},
 
-		{Name: "npm", NeedsSudo: false, Commands: [][]string{
-			{"npm", "update", "-g"},
+		{Name: mgrNpm, NeedsSudo: false, Commands: [][]string{
+			{mgrNpm, subcommandUpdate, "-g"},
 		}, Description: "Update all globally installed npm packages"},
 
-		{Name: "pipx", NeedsSudo: false, Commands: [][]string{
-			{"pipx", "upgrade-all"},
+		{Name: mgrPipx, NeedsSudo: false, Commands: [][]string{
+			{mgrPipx, "upgrade-all"},
 		}, Description: "Upgrade all pipx-installed applications"},
 
-		{Name: "gem", NeedsSudo: false, Commands: [][]string{
-			{"gem", "update"},
+		{Name: mgrGem, NeedsSudo: false, Commands: [][]string{
+			{mgrGem, subcommandUpdate},
 		}, Description: "Update all installed Ruby gems"},
 	}
 }
@@ -128,53 +141,67 @@ func getUpdatableManagers() []packageManagerUpdate {
 // and present in the updatable registry, optionally filtered by the --managers flag
 func filterUpdatableManagers() []packageManagerUpdate {
 	detected := getDetectedPackageManagers()
-	detectedSet := make(map[string]bool, len(detected))
-	for _, m := range detected {
-		detectedSet[m] = true
-	}
+	requested := normalizeManagerNames(updateManagers)
 
-	// Build set of requested managers if --managers flag is set
-	var requestedSet map[string]bool
-	if len(updateManagers) > 0 {
-		requestedSet = make(map[string]bool, len(updateManagers))
-		for _, m := range updateManagers {
-			requestedSet[strings.TrimSpace(strings.ToLower(m))] = true
+	selected, skipped := selectUpdatableManagers(getUpdatableManagers(), detected, requested)
+	for _, notice := range skipped {
+		fmt.Println(notice)
+	}
+	return selected
+}
+
+// normalizeManagerNames trims and lower-cases --managers values, dropping
+// duplicates while keeping the order they were given in.
+func normalizeManagerNames(names []string) []string {
+	var normalized []string
+	for _, name := range names {
+		name = strings.TrimSpace(strings.ToLower(name))
+		if !slices.Contains(normalized, name) {
+			normalized = append(normalized, name)
 		}
 	}
+	return normalized
+}
 
-	var result []packageManagerUpdate
-	for _, mgr := range getUpdatableManagers() {
-		if !detectedSet[mgr.Name] {
+// selectUpdatableManagers picks the registry entries that are detected and,
+// when requested is non-empty, were asked for. It also returns one
+// "Skipping ..." notice for every requested manager that cannot be updated.
+func selectUpdatableManagers(
+	registry []packageManagerUpdate, detected, requested []string,
+) (selected []packageManagerUpdate, skipped []string) {
+	for _, mgr := range registry {
+		if !slices.Contains(detected, mgr.Name) {
 			continue
 		}
-		if requestedSet != nil && !requestedSet[mgr.Name] {
+		if len(requested) > 0 && !slices.Contains(requested, mgr.Name) {
 			continue
 		}
-		result = append(result, mgr)
+		selected = append(selected, mgr)
 	}
 
-	// Warn about requested managers that weren't found
-	if requestedSet != nil {
-		matched := make(map[string]bool)
-		for _, mgr := range result {
-			matched[mgr.Name] = true
-		}
-		for m := range requestedSet {
-			if !matched[m] {
-				if !detectedSet[m] {
-					fmt.Printf("Skipping %s: not detected on this system\n", m)
-				} else {
-					fmt.Printf("Skipping %s: not a supported updatable manager\n", m)
-				}
-			}
+	for _, name := range requested {
+		switch {
+		case slices.ContainsFunc(selected, func(mgr packageManagerUpdate) bool { return mgr.Name == name }):
+		case !slices.Contains(detected, name):
+			skipped = append(skipped, fmt.Sprintf("Skipping %s: not detected on this system", name))
+		default:
+			skipped = append(skipped, fmt.Sprintf("Skipping %s: not a supported updatable manager", name))
 		}
 	}
+	return selected, skipped
+}
 
-	return result
+// formatUpdateCommand renders a command as the user would type it.
+func formatUpdateCommand(args []string, needsSudo bool) string {
+	command := strings.Join(args, " ")
+	if needsSudo {
+		return "sudo " + command
+	}
+	return command
 }
 
 // runUpdateCommand executes a single update command, optionally with sudo
-func runUpdateCommand(args []string, needsSudo bool) error {
+func runUpdateCommand(ctx context.Context, args []string, needsSudo bool) error {
 	if needsSudo {
 		if !exists("sudo") {
 			return errors.New("sudo is required but not found on PATH")
@@ -182,10 +209,25 @@ func runUpdateCommand(args []string, needsSudo bool) error {
 		args = append([]string{"sudo"}, args...)
 	}
 
-	cmd := exec.Command(args[0], args[1:]...) //nolint:gosec // args are from a hardcoded registry, not user input
+	// Deliberately not pkg/proc: an upgrade is interactive (sudo password
+	// and confirmation prompts need the terminal on stdin) and runs for
+	// minutes, so proc's empty stdin and deadline would break it. The
+	// context still bounds it: cancelling (Ctrl-C) interrupts the command.
+	//nolint:gosec // G204: argv comes from the hardcoded registry in getUpdatableManagers, never from user input
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
+	// Ask the package manager to stop cleanly so it can release its locks;
+	// it is only killed if it ignores that for updateInterruptGrace.
+	cmd.Cancel = func() error {
+		if err := cmd.Process.Signal(os.Interrupt); err != nil {
+			// os.Interrupt cannot be sent on Windows.
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = updateInterruptGrace
 	return cmd.Run()
 }
 
@@ -197,87 +239,20 @@ func runUpdate(ctx context.Context) {
 		return
 	}
 
-	// Print summary
-	fmt.Println("Package managers to update:")
-	managerNames := make([]string, 0, len(managers))
-	for _, mgr := range managers {
-		managerNames = append(managerNames, mgr.Name)
-		updateCount, _ := checkPackageUpdates(mgr.Name) //nolint:errcheck
-		if updateCount > 0 {
-			fmt.Printf("  %-12s %s (%d updates available)\n", mgr.Name+":", mgr.Description, updateCount)
-		} else {
-			fmt.Printf("  %-12s %s\n", mgr.Name+":", mgr.Description)
-		}
-	}
-	fmt.Println()
+	printUpdatePlan(ctx, managers)
 
 	telemetry.Logger.InfoContext(ctx, "update.start",
-		"managers", managerNames,
+		"managers", updateManagerNames(managers),
 		"dry_run", updateDryRun,
 	)
 
 	// Dry run: show commands and stop
 	if updateDryRun {
-		fmt.Println("Dry run — commands that would be executed:")
-		fmt.Println()
-		for _, mgr := range managers {
-			fmt.Printf("  # %s\n", mgr.Description)
-			for _, cmdArgs := range mgr.Commands {
-				if mgr.NeedsSudo {
-					fmt.Printf("  sudo %s\n", strings.Join(cmdArgs, " "))
-				} else {
-					fmt.Printf("  %s\n", strings.Join(cmdArgs, " "))
-				}
-			}
-			fmt.Println()
-		}
+		printUpdateDryRun(managers)
 		return
 	}
 
-	// Execute updates
-	var succeeded, failed []string
-
-	for _, mgr := range managers {
-		fmt.Printf("==> Updating %s...\n", mgr.Name)
-
-		mgrCtx, mgrSpan := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx,
-			"update.manager",
-			trace.WithAttributes(
-				attribute.String("manager", mgr.Name),
-				attribute.Bool("needs_sudo", mgr.NeedsSudo),
-			),
-		)
-
-		mgrFailed := false
-
-		for _, cmdArgs := range mgr.Commands {
-			if mgr.NeedsSudo {
-				fmt.Printf("  Running: sudo %s\n", strings.Join(cmdArgs, " "))
-			} else {
-				fmt.Printf("  Running: %s\n", strings.Join(cmdArgs, " "))
-			}
-
-			if err := runUpdateCommand(cmdArgs, mgr.NeedsSudo); err != nil {
-				fmt.Printf("  Error: %v\n", err)
-				mgrFailed = true
-				mgrSpan.RecordError(err)
-				mgrSpan.SetStatus(codes.Error, err.Error())
-				break
-			}
-		}
-
-		if mgrFailed {
-			failed = append(failed, mgr.Name)
-			telemetry.Logger.InfoContext(mgrCtx, "update.manager.failed", "manager", mgr.Name)
-		} else {
-			succeeded = append(succeeded, mgr.Name)
-			mgrSpan.SetStatus(codes.Ok, "")
-			telemetry.Logger.InfoContext(mgrCtx, "update.manager.succeeded", "manager", mgr.Name)
-		}
-
-		mgrSpan.End()
-		fmt.Println()
-	}
+	succeeded, failed := runManagerUpdates(ctx, managers)
 
 	telemetry.Logger.InfoContext(ctx, "update.finish",
 		"succeeded", succeeded,
@@ -294,4 +269,92 @@ func runUpdate(ctx context.Context) {
 	if len(failed) > 0 {
 		fmt.Printf("Failed: %s\n", strings.Join(failed, ", "))
 	}
+}
+
+func updateManagerNames(managers []packageManagerUpdate) []string {
+	names := make([]string, 0, len(managers))
+	for _, mgr := range managers {
+		names = append(names, mgr.Name)
+	}
+	return names
+}
+
+// printUpdatePlan lists the managers about to be updated with the number of
+// pending updates, where that is known.
+func printUpdatePlan(ctx context.Context, managers []packageManagerUpdate) {
+	fmt.Println("Package managers to update:")
+	for _, mgr := range managers {
+		fmt.Println(formatUpdatePlanLine(mgr, availableUpdateCount(ctx, mgr.Name)))
+	}
+	fmt.Println()
+}
+
+func formatUpdatePlanLine(mgr packageManagerUpdate, updateCount int) string {
+	line := fmt.Sprintf("  %-12s %s", mgr.Name+":", mgr.Description)
+	if updateCount > 0 {
+		line += fmt.Sprintf(" (%d updates available)", updateCount)
+	}
+	return line
+}
+
+func printUpdateDryRun(managers []packageManagerUpdate) {
+	fmt.Println("Dry run — commands that would be executed:")
+	fmt.Println()
+	for _, mgr := range managers {
+		fmt.Printf("  # %s\n", mgr.Description)
+		for _, cmdArgs := range mgr.Commands {
+			fmt.Printf("  %s\n", formatUpdateCommand(cmdArgs, mgr.NeedsSudo))
+		}
+		fmt.Println()
+	}
+}
+
+// runManagerUpdates updates each manager in turn and returns the names of
+// those that succeeded and failed. Managers still queued when ctx is
+// cancelled are not started.
+func runManagerUpdates(ctx context.Context, managers []packageManagerUpdate) (succeeded, failed []string) {
+	for _, mgr := range managers {
+		if ctx.Err() != nil {
+			fmt.Println("Interrupted — remaining package managers were not updated.")
+			break
+		}
+
+		fmt.Printf("==> Updating %s...\n", mgr.Name)
+		if err := runManagerUpdate(ctx, mgr); err != nil {
+			fmt.Printf("  Error: %v\n", err)
+			failed = append(failed, mgr.Name)
+		} else {
+			succeeded = append(succeeded, mgr.Name)
+		}
+		fmt.Println()
+	}
+	return succeeded, failed
+}
+
+// runManagerUpdate runs one manager's commands in order, stopping at the
+// first failure, and records the outcome on a span.
+func runManagerUpdate(ctx context.Context, mgr packageManagerUpdate) error {
+	ctx, span := otel.Tracer(tracerName).Start(ctx,
+		"update.manager",
+		trace.WithAttributes(
+			attribute.String("manager", mgr.Name),
+			attribute.Bool("needs_sudo", mgr.NeedsSudo),
+		),
+	)
+	defer span.End()
+
+	for _, cmdArgs := range mgr.Commands {
+		fmt.Printf("  Running: %s\n", formatUpdateCommand(cmdArgs, mgr.NeedsSudo))
+
+		if err := runUpdateCommand(ctx, cmdArgs, mgr.NeedsSudo); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			telemetry.Logger.InfoContext(ctx, "update.manager.failed", "manager", mgr.Name)
+			return err
+		}
+	}
+
+	span.SetStatus(codes.Ok, "")
+	telemetry.Logger.InfoContext(ctx, "update.manager.succeeded", "manager", mgr.Name)
+	return nil
 }
