@@ -1,0 +1,29 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusDatabases",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "databases": [
+      {
+        "name": "sqlite3",
+        "installed": false,
+        "running": false,
+        "version": null,
+        "update": null,
+        "client": {
+          "binary": "sqlite3",
+          "path": null
+        },
+        "server": null,
+        "fileCount": 0,
+        "files": [],
+        "environment": []
+      }
+    ]
+  }
+}

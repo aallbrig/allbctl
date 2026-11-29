@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusDatabases.schema.json",
+  "title": "StatusDatabases",
+  "description": "Output of `allbctl status db --output json`: the database systems allbctl knows how to detect.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "StatusDatabases",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "Database systems, ordered by name. When a database is named on the command line only that database is listed.",
+      "required": [
+        "databases"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "databases": {
+          "type": "array",
+          "description": "One entry per known database system, whether or not it is installed.",
+          "items": {
+            "type": "object",
+            "description": "One database system.",
+            "required": [
+              "name",
+              "installed",
+              "running",
+              "version",
+              "update",
+              "client",
+              "server",
+              "fileCount",
+              "files",
+              "environment"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "allbctl's name for the database system, such as postgres or sqlite3.",
+                "minLength": 1
+              },
+              "installed": {
+                "type": "boolean",
+                "description": "Whether the database's client program was found on this machine."
+              },
+              "running": {
+                "type": "boolean",
+                "description": "Whether a server process of this database is running. Always false for a database without a server."
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Version number reported by the client program, or null when it is not installed or the version could not be read."
+              },
+              "update": {
+                "$ref": "envelope.schema.json#/$defs/availableUpdate",
+                "description": "A newer release, when one is known."
+              },
+              "client": {
+                "type": "object",
+                "description": "The database's client program.",
+                "required": [
+                  "binary",
+                  "path"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "binary": {
+                    "type": "string",
+                    "description": "Name of the client executable.",
+                    "minLength": 1
+                  },
+                  "path": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Absolute path of the client executable, or null when it is not installed."
+                  }
+                }
+              },
+              "server": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The database's server program, or null for a database that has no server (such as sqlite3).",
+                "required": [
+                  "binary",
+                  "path",
+                  "version"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "binary": {
+                    "type": "string",
+                    "description": "Name of the server executable.",
+                    "minLength": 1
+                  },
+                  "path": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Absolute path of the server executable, or null when it is not installed."
+                  },
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Version number reported by the server program, or null when it is not installed or the version could not be read."
+                  }
+                }
+              },
+              "fileCount": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Number of database files found under ~/src for a file-based database."
+              },
+              "files": {
+                "type": "array",
+                "description": "Absolute paths of the database files found. Only filled with --detail.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "environment": {
+                "type": "array",
+                "description": "Environment variables that configure this database, ordered by name. Only filled with --detail.",
+                "items": {
+                  "type": "object",
+                  "description": "One environment variable.",
+                  "required": [
+                    "name",
+                    "value",
+                    "redacted"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Name of the environment variable.",
+                      "minLength": 1
+                    },
+                    "value": {
+                      "type": "string",
+                      "description": "Value of the variable. A credential is replaced by a mask, and a password embedded in a URL is masked."
+                    },
+                    "redacted": {
+                      "type": "boolean",
+                      "description": "Whether value was masked, in whole or in part."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

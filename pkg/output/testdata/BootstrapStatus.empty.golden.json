@@ -1,0 +1,15 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "BootstrapStatus",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "configured": true,
+    "operatingSystem": "linux",
+    "sections": []
+  }
+}

@@ -123,7 +123,7 @@ func TestHelpListsEveryTopLevelCommand(t *testing.T) {
 	if res.exitCode != 0 {
 		t.Fatalf("exit code = %d, want 0\n%s", res.exitCode, res.combined())
 	}
-	for _, name := range []string{"bootstrap", "status", "update", "version", "completion"} {
+	for _, name := range []string{"bootstrap", "schema", "status", "update", "version", "completion"} {
 		if !strings.Contains(res.stdout, name) {
 			t.Errorf("--help does not mention %q", name)
 		}

@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
@@ -21,10 +22,15 @@ var RuntimesCmd = &cobra.Command{
 
 This is the same output shown in the 'Runtimes:' section of 'allbctl status'.`,
 	Args: noArgs,
-	Run: func(cmd *cobra.Command, _ []string) {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx, span := otel.Tracer(tracerName).Start(commandContext(cmd), "status.runtimes")
 		defer span.End()
+		if jsonRequested() {
+			data := gatherRuntimesData(ctx)
+			return emitJSON(cmd, outputschema.KindStatusRuntimes, &data)
+		}
 		PrintRuntimes(ctx)
+		return nil
 	},
 }
 

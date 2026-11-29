@@ -17,6 +17,7 @@ import (
 	"github.com/aallbrig/allbctl/pkg/cache"
 	"github.com/aallbrig/allbctl/pkg/fsscan"
 	"github.com/aallbrig/allbctl/pkg/languages"
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
@@ -131,6 +132,11 @@ Examples:
 		showLanguages = languagesFlag && (verboseFlag || langExplicit)
 
 		switch {
+		case jsonRequested():
+			data := gatherProjectsData(ctx, projectsQuery{Mode: projectsDisplayMode(), Limit: limitFlag})
+			if err := emitJSON(cmd, outputschema.KindStatusProjects, &data); err != nil {
+				return err
+			}
 		case allFlag || dirtyFlag || cleanFlag || verboseFlag || (langExplicit && languagesFlag):
 			printProjectsSummary(ctx)
 		default:

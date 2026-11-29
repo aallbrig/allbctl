@@ -1,0 +1,50 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusCloudNative",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "clis": [
+      {
+        "name": "aws",
+        "installed": true,
+        "configured": true,
+        "version": "2.33.1",
+        "kustomizeVersion": null,
+        "profileCount": 2,
+        "connected": true
+      },
+      {
+        "name": "gcloud",
+        "installed": true,
+        "configured": false,
+        "version": null,
+        "kustomizeVersion": null,
+        "profileCount": 0,
+        "connected": false
+      },
+      {
+        "name": "az",
+        "installed": false,
+        "configured": false,
+        "version": null,
+        "kustomizeVersion": null,
+        "profileCount": 0,
+        "connected": false
+      },
+      {
+        "name": "kubectl",
+        "installed": true,
+        "configured": true,
+        "version": "1.31.0",
+        "kustomizeVersion": "5.4.2",
+        "profileCount": 1,
+        "connected": false
+      }
+    ]
+  }
+}

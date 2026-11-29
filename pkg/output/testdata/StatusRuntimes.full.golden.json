@@ -1,0 +1,62 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusRuntimes",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "runtimes": [
+      {
+        "name": "Python",
+        "installed": true,
+        "version": "3.12.3",
+        "update": {
+          "version": "3.13.1",
+          "lts": false
+        },
+        "category": "language"
+      },
+      {
+        "name": "Node.js",
+        "installed": true,
+        "version": "20.11.0",
+        "update": {
+          "version": "22.12.0",
+          "lts": true
+        },
+        "category": "language"
+      },
+      {
+        "name": "Go",
+        "installed": true,
+        "version": "1.25.5",
+        "update": null,
+        "category": "language"
+      },
+      {
+        "name": "Ruby",
+        "installed": false,
+        "version": null,
+        "update": null,
+        "category": "language"
+      },
+      {
+        "name": "pyenv",
+        "installed": true,
+        "version": "2.4.0",
+        "update": null,
+        "category": "version-manager"
+      },
+      {
+        "name": "Steam",
+        "installed": true,
+        "version": null,
+        "update": null,
+        "category": "gaming"
+      }
+    ]
+  }
+}

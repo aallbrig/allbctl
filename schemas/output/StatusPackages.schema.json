@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusPackages.schema.json",
+  "title": "StatusPackages",
+  "description": "Output of `allbctl status list-packages --output json`: package counts per package manager.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "StatusPackages",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "Package managers that apply to this operating system, in a fixed order. When a manager is named on the command line only that manager is listed.",
+      "required": [
+        "managers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "managers": {
+          "type": "array",
+          "description": "One entry per package manager, whether or not it is installed.",
+          "items": {
+            "type": "object",
+            "description": "One package manager.",
+            "required": [
+              "name",
+              "installed",
+              "unit",
+              "packageCount",
+              "updatesAvailable",
+              "queryCommand",
+              "listing"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the package manager, such as apt, brew or npm.",
+                "minLength": 1
+              },
+              "installed": {
+                "type": "boolean",
+                "description": "Whether the package manager was found on this machine."
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "packages",
+                  "models",
+                  "VMs"
+                ],
+                "description": "What the manager's entries are: packages, models (ollama) or VMs (vagrant, vboxmanage)."
+              },
+              "packageCount": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Number of explicitly or globally installed entries; dependencies are not counted. 0 when the manager is not installed or its listing failed."
+              },
+              "updatesAvailable": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Number of entries with a pending update, or 0 when that is unknown."
+              },
+              "queryCommand": {
+                "type": "string",
+                "description": "The command allbctl runs to list the manager's entries."
+              },
+              "listing": {
+                "type": "array",
+                "description": "Raw lines of the manager's own listing. Only filled with --detail or when a manager is named; the line format is the manager's and is not covered by the stability policy.",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

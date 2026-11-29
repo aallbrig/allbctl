@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/aallbrig/allbctl/pkg/fsscan"
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/redact"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
@@ -58,6 +59,18 @@ Examples:
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.db")
 		defer span.End()
+
+		if jsonRequested() {
+			only := ""
+			if len(args) > 0 {
+				only = args[0]
+			}
+			data, err := gatherDatabasesData(ctx, only, dbDetailFlag)
+			if err != nil {
+				return err
+			}
+			return emitJSON(cmd, outputschema.KindStatusDatabases, &data)
+		}
 
 		if len(args) > 0 {
 			dbName := args[0]
@@ -316,12 +329,12 @@ func findDatabaseFiles(extensions []string) []string {
 // a failure, because the caller asked about it specifically.
 func showDatabaseInfo(ctx context.Context, dbName string, detailed bool) error {
 	if _, known := databaseConfigs[dbName]; !known {
-		return usageErrorf("unknown database %q (known: %s)", dbName, strings.Join(knownDatabaseNames(), ", "))
+		return unknownDatabaseError(dbName)
 	}
 
 	info := detectDatabase(ctx, dbName)
 	if info == nil {
-		return fmt.Errorf("database %q not detected on this system", dbName)
+		return databaseNotDetectedError(dbName)
 	}
 
 	fmt.Print(formatDatabaseInfo(info, detailed, userHomeDir()))

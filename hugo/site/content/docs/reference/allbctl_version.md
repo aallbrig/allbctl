@@ -18,7 +18,8 @@ allbctl version [flags]
 ### Options
 
 ```
-  -h, --help   help for version
+  -h, --help               help for version
+  -o, --output text|json   Output format: text|json. json prints one JSON document (see 'allbctl schema') (default text)
 ```
 
 ### Options inherited from parent commands

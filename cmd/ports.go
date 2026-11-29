@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
@@ -26,11 +27,16 @@ var PortsCmd = &cobra.Command{
 	Short: "Display listening ports",
 	Long:  `Display count of listening TCP/UDP ports and details about what's listening.`,
 	Args:  noArgs,
-	Run: func(cmd *cobra.Command, _ []string) {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.ports")
 		defer span.End()
+		if jsonRequested() {
+			data := portsData(gatherListeningPorts(ctx))
+			return emitJSON(cmd, outputschema.KindStatusPorts, &data)
+		}
 		PrintPortsInfo(ctx)
+		return nil
 	},
 }
 
@@ -40,6 +46,24 @@ type PortInfo struct {
 	UDPPorts int
 	// Ports holds one display line per listener, e.g. "tcp:22 (sshd)".
 	Ports []string
+	// Listeners holds the same listeners field by field, for the JSON output.
+	Listeners []portListener
+}
+
+// portListener is one listening socket as the platform's tool printed it.
+// A field the tool does not report is empty.
+type portListener struct {
+	// Proto is the protocol column, e.g. "tcp", "tcp6" or "UDP".
+	Proto string
+	// Local is the local address with its port, e.g. "0.0.0.0:22",
+	// "[::]:22" or "*:68".
+	Local string
+	// Owner names the owning process, in the tool's own notation:
+	// `users:(("sshd",pid=812,fd=3))` for ss, "812/sshd" for netstat, the
+	// bare command name for lsof.
+	Owner string
+	// PID is the owning process ID where the tool has a column for it.
+	PID string
 }
 
 // PrintPortsInfo prints the listening-port counts followed by one line per

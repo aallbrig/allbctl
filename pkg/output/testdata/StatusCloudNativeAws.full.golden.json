@@ -1,0 +1,56 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusCloudNativeAws",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "installed": true,
+    "version": "2.33.1",
+    "profiles": [
+      {
+        "name": "default",
+        "default": true,
+        "connected": true,
+        "defaultRegion": "us-east-1",
+        "error": null,
+        "regions": [
+          {
+            "name": "us-east-1",
+            "default": true,
+            "resourceCount": 5,
+            "resources": [
+              {
+                "type": "ec2::instance",
+                "count": 2
+              },
+              {
+                "type": "s3::bucket",
+                "count": 3
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "sandbox-********",
+        "default": false,
+        "connected": true,
+        "defaultRegion": null,
+        "error": "failed to get shared config profile, sandbox-********",
+        "regions": []
+      },
+      {
+        "name": "expired",
+        "default": false,
+        "connected": false,
+        "defaultRegion": null,
+        "error": null,
+        "regions": []
+      }
+    ]
+  }
+}

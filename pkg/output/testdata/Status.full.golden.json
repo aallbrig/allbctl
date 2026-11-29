@@ -1,0 +1,499 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "Status",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "system": {
+      "user": "dev",
+      "hostname": "dev-laptop",
+      "platform": "ubuntu",
+      "platformVersion": "24.04",
+      "shell": "/bin/bash",
+      "terminal": "xterm-256color",
+      "hardware": "dev-laptop ubuntu"
+    },
+    "cpu": {
+      "model": "Example CPU 9000",
+      "architecture": "amd64",
+      "clockGHz": 3.2,
+      "physicalCores": 8,
+      "logicalCores": 16,
+      "threadsPerCore": 2,
+      "sockets": 1,
+      "coresPerSocket": 8,
+      "performanceCores": 4,
+      "efficiencyCores": 4
+    },
+    "gpus": [
+      {
+        "name": "Example GPU 4000",
+        "vendor": "NVIDIA",
+        "memoryBytes": 8589934592,
+        "driver": "550.54",
+        "computeCapability": "8.9",
+        "graphicsClockMHz": 210,
+        "memoryClockMHz": 405
+      },
+      {
+        "name": "Integrated Graphics",
+        "vendor": null,
+        "memoryBytes": null,
+        "driver": null,
+        "computeCapability": null,
+        "graphicsClockMHz": null,
+        "memoryClockMHz": null
+      }
+    ],
+    "memory": {
+      "totalBytes": 34359738368
+    },
+    "disks": [
+      {
+        "device": "/dev/nvme0n1p2",
+        "mountpoint": "/",
+        "filesystem": "ext4",
+        "totalBytes": 500107862016,
+        "usedBytes": 125026965504,
+        "freeBytes": 375080896512,
+        "usedPercent": 25.5
+      }
+    ],
+    "runtimes": {
+      "runtimes": [
+        {
+          "name": "Python",
+          "installed": true,
+          "version": "3.12.3",
+          "update": {
+            "version": "3.13.1",
+            "lts": false
+          },
+          "category": "language"
+        },
+        {
+          "name": "Node.js",
+          "installed": true,
+          "version": "20.11.0",
+          "update": {
+            "version": "22.12.0",
+            "lts": true
+          },
+          "category": "language"
+        },
+        {
+          "name": "Go",
+          "installed": true,
+          "version": "1.25.5",
+          "update": null,
+          "category": "language"
+        },
+        {
+          "name": "Ruby",
+          "installed": false,
+          "version": null,
+          "update": null,
+          "category": "language"
+        },
+        {
+          "name": "pyenv",
+          "installed": true,
+          "version": "2.4.0",
+          "update": null,
+          "category": "version-manager"
+        },
+        {
+          "name": "Steam",
+          "installed": true,
+          "version": null,
+          "update": null,
+          "category": "gaming"
+        }
+      ]
+    },
+    "databases": {
+      "databases": [
+        {
+          "name": "postgres",
+          "installed": true,
+          "running": true,
+          "version": "16.6",
+          "update": {
+            "version": "17.2",
+            "lts": false
+          },
+          "client": {
+            "binary": "psql",
+            "path": "/usr/bin/psql"
+          },
+          "server": {
+            "binary": "postgres",
+            "path": "/usr/lib/postgresql/16/bin/postgres",
+            "version": "16.6"
+          },
+          "fileCount": 0,
+          "files": [],
+          "environment": [
+            {
+              "name": "PGHOST",
+              "value": "db.example.test",
+              "redacted": false
+            },
+            {
+              "name": "PGPASSWORD",
+              "value": "********",
+              "redacted": true
+            }
+          ]
+        },
+        {
+          "name": "sqlite3",
+          "installed": true,
+          "running": false,
+          "version": "3.45.1",
+          "update": null,
+          "client": {
+            "binary": "sqlite3",
+            "path": "/usr/bin/sqlite3"
+          },
+          "server": null,
+          "fileCount": 1,
+          "files": [
+            "/home/dev/src/example-app/dev.sqlite3"
+          ],
+          "environment": []
+        },
+        {
+          "name": "redis",
+          "installed": false,
+          "running": false,
+          "version": null,
+          "update": null,
+          "client": {
+            "binary": "redis-cli",
+            "path": null
+          },
+          "server": {
+            "binary": "redis-server",
+            "path": null,
+            "version": null
+          },
+          "fileCount": 0,
+          "files": [],
+          "environment": []
+        }
+      ]
+    },
+    "network": {
+      "internetReachable": true,
+      "publicIp": "203.0.113.7",
+      "defaultGateway": "192.0.2.1",
+      "primaryInterface": "wlan0",
+      "vpn": {
+        "active": true,
+        "interface": "wg0",
+        "gateway": "198.51.100.1"
+      },
+      "wifi": {
+        "ssid": "example-wifi",
+        "frequencyGHz": 5.18,
+        "standard": "802.11ac/ax",
+        "signalDbm": -52,
+        "quality": "good",
+        "speedMbps": 866.7
+      },
+      "dns": {
+        "system": [
+          "192.0.2.53"
+        ],
+        "vpn": [
+          "198.51.100.53"
+        ]
+      },
+      "interfaces": [
+        {
+          "name": "lo",
+          "ipv4": "127.0.0.1",
+          "up": true,
+          "loopback": true,
+          "vpn": false,
+          "primary": false
+        },
+        {
+          "name": "wlan0",
+          "ipv4": "192.0.2.10",
+          "up": true,
+          "loopback": false,
+          "vpn": false,
+          "primary": true
+        },
+        {
+          "name": "wg0",
+          "ipv4": "198.51.100.2",
+          "up": true,
+          "loopback": false,
+          "vpn": true,
+          "primary": false
+        },
+        {
+          "name": "eth0",
+          "ipv4": null,
+          "up": false,
+          "loopback": false,
+          "vpn": false,
+          "primary": false
+        }
+      ]
+    },
+    "ports": {
+      "tcpCount": 2,
+      "udpCount": 2,
+      "totalCount": 4,
+      "listeners": [
+        {
+          "protocol": "tcp",
+          "address": "0.0.0.0",
+          "port": 22,
+          "process": "sshd",
+          "pid": 812
+        },
+        {
+          "protocol": "tcp",
+          "address": "[::1]",
+          "port": 5432,
+          "process": null,
+          "pid": null
+        },
+        {
+          "protocol": "udp",
+          "address": "*",
+          "port": 5353,
+          "process": "avahi-daemon",
+          "pid": 640
+        },
+        {
+          "protocol": "udp",
+          "address": "*",
+          "port": null,
+          "process": null,
+          "pid": null
+        }
+      ]
+    },
+    "browsers": [
+      {
+        "name": "Firefox",
+        "version": "133.0"
+      },
+      {
+        "name": "Chromium",
+        "version": null
+      }
+    ],
+    "aiAgents": [
+      {
+        "name": "claude",
+        "installed": true,
+        "version": "2.0.1",
+        "update": {
+          "version": "2.1.0",
+          "lts": false
+        }
+      },
+      {
+        "name": "aider",
+        "installed": false,
+        "version": null,
+        "update": null
+      }
+    ],
+    "packageManagers": [
+      {
+        "name": "apt",
+        "installed": true,
+        "version": "2.7.14",
+        "update": null,
+        "category": "system"
+      },
+      {
+        "name": "pyenv",
+        "installed": false,
+        "version": null,
+        "update": null,
+        "category": "language"
+      },
+      {
+        "name": "npm",
+        "installed": true,
+        "version": "10.2.4",
+        "update": {
+          "version": "11.0.0",
+          "lts": false
+        },
+        "category": "runtime"
+      },
+      {
+        "name": "vagrant",
+        "installed": false,
+        "version": null,
+        "update": null,
+        "category": "infrastructure"
+      }
+    ],
+    "packages": {
+      "managers": [
+        {
+          "name": "apt",
+          "installed": true,
+          "unit": "packages",
+          "packageCount": 212,
+          "updatesAvailable": 3,
+          "queryCommand": "apt-mark showmanual",
+          "listing": [
+            "curl",
+            "git"
+          ]
+        },
+        {
+          "name": "npm",
+          "installed": true,
+          "unit": "packages",
+          "packageCount": 4,
+          "updatesAvailable": 0,
+          "queryCommand": "npm list -g --depth=0",
+          "listing": []
+        },
+        {
+          "name": "ollama",
+          "installed": true,
+          "unit": "models",
+          "packageCount": 2,
+          "updatesAvailable": 0,
+          "queryCommand": "ollama list",
+          "listing": []
+        },
+        {
+          "name": "vagrant",
+          "installed": false,
+          "unit": "VMs",
+          "packageCount": 0,
+          "updatesAvailable": 0,
+          "queryCommand": "vagrant box list",
+          "listing": []
+        }
+      ]
+    },
+    "cloudNative": {
+      "clis": [
+        {
+          "name": "aws",
+          "installed": true,
+          "configured": true,
+          "version": "2.33.1",
+          "kustomizeVersion": null,
+          "profileCount": 2,
+          "connected": true
+        },
+        {
+          "name": "gcloud",
+          "installed": true,
+          "configured": false,
+          "version": null,
+          "kustomizeVersion": null,
+          "profileCount": 0,
+          "connected": false
+        },
+        {
+          "name": "az",
+          "installed": false,
+          "configured": false,
+          "version": null,
+          "kustomizeVersion": null,
+          "profileCount": 0,
+          "connected": false
+        },
+        {
+          "name": "kubectl",
+          "installed": true,
+          "configured": true,
+          "version": "1.31.0",
+          "kustomizeVersion": "5.4.2",
+          "profileCount": 1,
+          "connected": false
+        }
+      ]
+    },
+    "projects": {
+      "directory": "~/src",
+      "directoryExists": true,
+      "filter": "all",
+      "totalCount": 2,
+      "dirtyCount": 1,
+      "repositories": [
+        {
+          "path": "/home/dev/src/example-app",
+          "remote": "example-org/example-app",
+          "modifiedAt": "2026-01-01T10:00:00Z",
+          "dirty": true,
+          "dirtyReasons": [
+            "uncommitted-changes",
+            "unpushed-commits",
+            "ci-failed"
+          ],
+          "uncommittedFiles": 2,
+          "untrackedFiles": 1,
+          "unpushedCommits": 3,
+          "ciStatus": "failure",
+          "ciChecks": [
+            {
+              "name": "build",
+              "conclusion": "success"
+            },
+            {
+              "name": "test",
+              "conclusion": "failure"
+            },
+            {
+              "name": "deploy",
+              "conclusion": null
+            }
+          ],
+          "languages": [
+            {
+              "name": "Go",
+              "sizeBytes": 90000,
+              "percent": 90
+            },
+            {
+              "name": "Shell",
+              "sizeBytes": 10000,
+              "percent": 10
+            }
+          ],
+          "statusLines": [
+            "modified:   main.go",
+            "notes.txt"
+          ]
+        },
+        {
+          "path": "/home/dev/src/scratch",
+          "remote": null,
+          "modifiedAt": "2025-12-24T08:30:00Z",
+          "dirty": false,
+          "dirtyReasons": [],
+          "uncommittedFiles": 0,
+          "untrackedFiles": 0,
+          "unpushedCommits": 0,
+          "ciStatus": "none",
+          "ciChecks": [],
+          "languages": [],
+          "statusLines": []
+        }
+      ]
+    }
+  }
+}

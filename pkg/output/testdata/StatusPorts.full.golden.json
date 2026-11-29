@@ -1,0 +1,45 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusPorts",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "tcpCount": 2,
+    "udpCount": 2,
+    "totalCount": 4,
+    "listeners": [
+      {
+        "protocol": "tcp",
+        "address": "0.0.0.0",
+        "port": 22,
+        "process": "sshd",
+        "pid": 812
+      },
+      {
+        "protocol": "tcp",
+        "address": "[::1]",
+        "port": 5432,
+        "process": null,
+        "pid": null
+      },
+      {
+        "protocol": "udp",
+        "address": "*",
+        "port": 5353,
+        "process": "avahi-daemon",
+        "pid": 640
+      },
+      {
+        "protocol": "udp",
+        "address": "*",
+        "port": null,
+        "process": null,
+        "pid": null
+      }
+    ]
+  }
+}

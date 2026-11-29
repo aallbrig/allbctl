@@ -316,14 +316,20 @@ func detectManagers(ctx context.Context, categories []managerCategory) []package
 	return groups
 }
 
-// gatherPackageManagers detects the available package managers by category.
-func gatherPackageManagers(ctx context.Context) []packageManagerGroup {
-	return detectManagers(ctx, []managerCategory{
+// packageManagerCategories lists the lines of the "Package Managers"
+// section for this operating system, in display order.
+func packageManagerCategories() []managerCategory {
+	return []managerCategory{
 		{Label: "System", Specs: systemManagerSpecs[runtime.GOOS], GetVersion: getPackageManagerVersion},
 		{Label: "Language", Specs: versionManagerSpecs, GetVersion: getVersionManagerVersion},
 		{Label: "Runtime", Specs: runtimeManagerSpecs, GetVersion: getPackageManagerVersion},
 		{Label: "Infrastructure", Specs: infrastructureManagerSpecs, GetVersion: getPackageManagerVersion},
-	})
+	}
+}
+
+// gatherPackageManagers detects the available package managers by category.
+func gatherPackageManagers(ctx context.Context) []packageManagerGroup {
+	return detectManagers(ctx, packageManagerCategories())
 }
 
 // formatPackageManagers renders one aligned line per non-empty group.

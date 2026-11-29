@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
@@ -25,11 +26,16 @@ var SecurityCmd = &cobra.Command{
 	Short: "Display security and authentication status",
 	Long:  `Display information about SSH keys, GPG keys, and kernel keyring.`,
 	Args:  noArgs,
-	Run: func(cmd *cobra.Command, _ []string) {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.security")
 		defer span.End()
+		if jsonRequested() {
+			data := gatherSecurityData(ctx)
+			return emitJSON(cmd, outputschema.KindStatusSecurity, &data)
+		}
 		PrintSecurityInfo(ctx)
+		return nil
 	},
 }
 
@@ -42,7 +48,18 @@ type SecurityInfo struct {
 	GPGKeys []string
 	// KeyringInfo summarizes the Linux user keyring; empty when it has no keys.
 	KeyringInfo string
+
+	// The same keys, field by field, for the JSON output.
+	SSHAgentKeys  []sshAgentKey
+	GPGPublicKeys []gpgPublicKey
+	KeyringKeys   int
 }
+
+// The tools `status security` asks.
+const (
+	sshAddBinary = "ssh-add"
+	gpgBinary    = "gpg"
+)
 
 // PrintSecurityInfo prints the keys loaded in the SSH agent, the GPG
 // public keys and, on Linux, the user keyring summary.
@@ -111,20 +128,23 @@ func gatherSecurityInfo(ctx context.Context) *SecurityInfo {
 		GPGKeys: []string{},
 	}
 
-	if out, ok := toolOutput(ctx, "ssh-add", "-l"); ok {
+	if out, ok := toolOutput(ctx, sshAddBinary, "-l"); ok {
 		info.SSHKeys = parseSSHAddList(out)
+		info.SSHAgentKeys = parseSSHAgentKeys(out)
 	}
 	// gpg creates its home directory and starts a background daemon the
 	// first time it runs. A read-only status command must not do that, so
 	// gpg is only asked when the user already has a GnuPG home.
 	if gnupgHome.exists() {
-		if out, ok := toolOutput(ctx, "gpg", "--list-keys", "--keyid-format", "SHORT"); ok {
+		if out, ok := toolOutput(ctx, gpgBinary, "--list-keys", "--keyid-format", "SHORT"); ok {
 			info.GPGKeys = parseGPGKeyList(out)
+			info.GPGPublicKeys = parseGPGPublicKeys(out)
 		}
 	}
 	if runtime.GOOS == goosLinux {
 		if out, ok := toolOutput(ctx, "keyctl", "show", "@u"); ok {
 			info.KeyringInfo = parseKeyctlShow(out)
+			info.KeyringKeys = countKeyringKeys(out)
 		}
 	}
 
@@ -144,7 +164,32 @@ func toolOutput(ctx context.Context, name string, args ...string) (string, bool)
 // parseSSHAddList turns `ssh-add -l` output into display lines. Each input
 // line is "bits fingerprint comment (type)"; the fingerprint is shortened.
 func parseSSHAddList(output string) []string {
-	keys := []string{}
+	parsed := parseSSHAgentKeys(output)
+	keys := make([]string, 0, len(parsed))
+	for _, key := range parsed {
+		keys = append(keys, key.String())
+	}
+	return keys
+}
+
+// sshAgentKey is one identity listed by `ssh-add -l`.
+type sshAgentKey struct {
+	Bits string
+	// Fingerprint is shortened to sshFingerprintDisplayLen characters; the
+	// full fingerprint is never kept.
+	Fingerprint string
+	// Comment is the rest of the line: the key's comment and, in
+	// parentheses, its type.
+	Comment string
+}
+
+func (k sshAgentKey) String() string {
+	return fmt.Sprintf("%s %s %s", k.Bits, k.Fingerprint, k.Comment)
+}
+
+// parseSSHAgentKeys reads the identities in `ssh-add -l` output.
+func parseSSHAgentKeys(output string) []sshAgentKey {
+	var keys []sshAgentKey
 	for _, line := range outputLines(output) {
 		if line == "" || strings.Contains(line, "has no identities") {
 			continue
@@ -157,16 +202,38 @@ func parseSSHAddList(output string) []string {
 		if len(fingerprint) > sshFingerprintDisplayLen {
 			fingerprint = fingerprint[:sshFingerprintDisplayLen] + "..."
 		}
-		keys = append(keys, fmt.Sprintf("%s %s %s", fields[0], fingerprint, strings.Join(fields[2:], " ")))
+		keys = append(keys, sshAgentKey{Bits: fields[0], Fingerprint: fingerprint, Comment: strings.Join(fields[2:], " ")})
 	}
 	return keys
+}
+
+// gpgPublicKey is one key listed by `gpg --list-keys`.
+type gpgPublicKey struct {
+	// Key is "algo/keyid", as gpg prints it.
+	Key    string
+	UserID string
+}
+
+func (k gpgPublicKey) String() string {
+	return fmt.Sprintf("%s - %s", k.Key, k.UserID)
 }
 
 // parseGPGKeyList turns `gpg --list-keys --keyid-format SHORT` output into
 // one "algo/keyid - uid" line per key, pairing each "pub" line with the
 // first "uid" line that follows it.
 func parseGPGKeyList(output string) []string {
-	keys := []string{}
+	parsed := parseGPGPublicKeys(output)
+	keys := make([]string, 0, len(parsed))
+	for _, key := range parsed {
+		keys = append(keys, key.String())
+	}
+	return keys
+}
+
+// parseGPGPublicKeys reads the keys in `gpg --list-keys --keyid-format
+// SHORT` output.
+func parseGPGPublicKeys(output string) []gpgPublicKey {
+	var keys []gpgPublicKey
 	currentKey := ""
 	for line := range strings.SplitSeq(output, "\n") {
 		line = strings.TrimSpace(line)
@@ -184,7 +251,7 @@ func parseGPGKeyList(output string) []string {
 			continue
 		}
 		if _, uid, found := strings.Cut(line, "]"); found {
-			keys = append(keys, fmt.Sprintf("%s - %s", currentKey, strings.TrimSpace(uid)))
+			keys = append(keys, gpgPublicKey{Key: currentKey, UserID: strings.TrimSpace(uid)})
 			currentKey = ""
 		}
 	}
@@ -195,14 +262,20 @@ func parseGPGKeyList(output string) []string {
 // when the keyring holds no keys. Key rows contain "type: description";
 // the "Keyring" header row does not count.
 func parseKeyctlShow(output string) string {
+	keyCount := countKeyringKeys(output)
+	if keyCount == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d keys in user keyring", keyCount)
+}
+
+// countKeyringKeys counts the key rows of `keyctl show @u` output.
+func countKeyringKeys(output string) int {
 	keyCount := 0
 	for _, line := range outputLines(output) {
 		if strings.Contains(line, ":") && !strings.Contains(line, "Keyring") {
 			keyCount++
 		}
 	}
-	if keyCount == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%d keys in user keyring", keyCount)
+	return keyCount
 }

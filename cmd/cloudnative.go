@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
@@ -50,16 +51,21 @@ Examples:
   allbctl status cloud-native aws      # Show detailed AWS resource info
   allbctl status cn aws --region us-east-1  # AWS resources in specific region`,
 	Args: noArgs,
-	Run: func(cmd *cobra.Command, _ []string) {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.cloud-native")
 		defer span.End()
+		if jsonRequested() {
+			data := gatherCloudNativeData(ctx)
+			return emitJSON(cmd, outputschema.KindStatusCloudNative, &data)
+		}
 		summary := cloudNativeSummary(ctx)
 		if summary == "" {
 			// Asked for explicitly, so say so rather than print nothing.
 			summary = cloudCLIsNotInstalledNotice() + "\n"
 		}
 		fmt.Print(summary)
+		return nil
 	},
 }
 
@@ -87,7 +93,15 @@ Examples:
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.cloud-native.aws")
 		defer span.End()
-		return printAWSDetails(ctx, awsQuery{Profile: profileFlag, Region: regionFlag})
+		query := awsQuery{Profile: profileFlag, Region: regionFlag}
+		if jsonRequested() {
+			data, err := gatherAWSData(ctx, query)
+			if err != nil {
+				return err
+			}
+			return emitJSON(cmd, outputschema.KindStatusCloudNativeAWS, &data)
+		}
+		return printAWSDetails(ctx, query)
 	},
 }
 
@@ -95,22 +109,35 @@ Examples:
 var CloudNativeGCPCmd = &cobra.Command{
 	Use:   "gcp",
 	Short: "Display detailed GCP resource information",
-	Long:  `Display detailed GCP resource information (implementation pending).`,
-	Args:  noArgs,
-	Run: func(_ *cobra.Command, _ []string) {
-		fmt.Println("GCP detailed view: implementation todo")
-	},
+	Long: `Display detailed GCP resource information (implementation pending).
+
+There is nothing to report yet, so --output json is rejected as a usage error.`,
+	Args: noArgs,
+	RunE: pendingDetailView("GCP"),
+}
+
+// pendingDetailView is the body of a cloud subcommand that is not
+// implemented yet. It has no data, so it cannot honour --output json: that
+// is a usage error rather than a document that says nothing.
+func pendingDetailView(provider string) func(cmd *cobra.Command, _ []string) error {
+	return func(cmd *cobra.Command, _ []string) error {
+		if jsonRequested() {
+			return errNoJSONOutput(cmd)
+		}
+		fmt.Println(provider + " detailed view: implementation todo")
+		return nil
+	}
 }
 
 // CloudNativeAzureCmd represents the Azure-specific command
 var CloudNativeAzureCmd = &cobra.Command{
 	Use:   "azure",
 	Short: "Display detailed Azure resource information",
-	Long:  `Display detailed Azure resource information (implementation pending).`,
-	Args:  noArgs,
-	Run: func(_ *cobra.Command, _ []string) {
-		fmt.Println("Azure detailed view: implementation todo")
-	},
+	Long: `Display detailed Azure resource information (implementation pending).
+
+There is nothing to report yet, so --output json is rejected as a usage error.`,
+	Args: noArgs,
+	RunE: pendingDetailView("Azure"),
 }
 
 // CloudNativeK8sCmd represents the Kubernetes-specific command
@@ -118,11 +145,11 @@ var CloudNativeK8sCmd = &cobra.Command{
 	Use:     "kubernetes",
 	Aliases: []string{"k8s"},
 	Short:   "Display detailed Kubernetes resource information",
-	Long:    `Display detailed Kubernetes resource information (implementation pending).`,
-	Args:    noArgs,
-	Run: func(_ *cobra.Command, _ []string) {
-		fmt.Println("Kubernetes detailed view: implementation todo")
-	},
+	Long: `Display detailed Kubernetes resource information (implementation pending).
+
+There is nothing to report yet, so --output json is rejected as a usage error.`,
+	Args: noArgs,
+	RunE: pendingDetailView("Kubernetes"),
 }
 
 func init() {
@@ -147,6 +174,9 @@ type CloudCLIInfo struct {
 	// identify an account, so only their count is ever displayed.
 	Profiles  []string
 	Connected bool
+	// Configured is false for a CLI that is installed but was never set
+	// up, and was therefore not run.
+	Configured bool
 }
 
 // cloudCLI says how to interrogate one cloud provider's CLI.
@@ -315,6 +345,7 @@ func detectCloudCLI(ctx context.Context, cli cloudCLI) *CloudCLIInfo {
 		ProfileCount: len(profiles),
 		Profiles:     profiles,
 		Connected:    cli.connected(ctx, profiles),
+		Configured:   true,
 	}
 	if cli.name == cliKubectl {
 		info.KustomizeVersion = getKustomizeVersion(ctx)

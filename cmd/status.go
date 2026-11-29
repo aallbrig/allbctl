@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
@@ -26,14 +27,28 @@ var StatusCmd = &cobra.Command{
 	Short: "Display system information (like neofetch)",
 	// `allbctl status <typo>` must fail rather than run the full status.
 	Args: noArgs,
-	Run: func(cmd *cobra.Command, _ []string) {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.printSystemInfo",
 			trace.WithAttributes(attribute.String("command", "status")),
 		)
 		defer span.End()
+		if jsonRequested() {
+			data := gatherStatusData(ctx)
+			if err := context.Cause(ctx); err != nil {
+				// Interrupted: half a report is worse than none.
+				return fmt.Errorf("%w: %w", errInterrupted, err)
+			}
+			return emitJSON(cmd, outputschema.KindStatus, &data)
+		}
 		printSystemInfo(ctx)
+		return nil
 	},
+}
+
+func init() {
+	// Inherited by every status subcommand.
+	addOutputFlag(StatusCmd.PersistentFlags())
 }
 
 // systemSummary holds the one-line facts shown at the top of `allbctl status`.
@@ -45,6 +60,12 @@ type systemSummary struct {
 	Terminal string
 	Memory   string
 	Hardware string
+
+	// The parts OS and Memory are rendered from, for the JSON output.
+	// Empty or zero when unknown.
+	Platform        string
+	PlatformVersion string
+	MemoryBytes     uint64
 }
 
 // gatherSystemSummary collects the one-line system facts.
@@ -66,6 +87,7 @@ func gatherSystemSummary(ctx context.Context) systemSummary {
 	hostInfo, err := host.InfoWithContext(ctx)
 	if err == nil {
 		summary.OS = fmt.Sprintf("%s %s", hostInfo.Platform, hostInfo.PlatformVersion)
+		summary.Platform, summary.PlatformVersion = hostInfo.Platform, hostInfo.PlatformVersion
 	}
 	if hostInfo != nil {
 		// gopsutil can return partial information alongside an error.
@@ -74,6 +96,7 @@ func gatherSystemSummary(ctx context.Context) systemSummary {
 
 	if memInfo, err := mem.VirtualMemoryWithContext(ctx); err == nil {
 		summary.Memory = formatMemoryTotal(memInfo.Total)
+		summary.MemoryBytes = memInfo.Total
 	}
 
 	return summary

@@ -1,0 +1,24 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusSecurity",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "sshAgent": {
+      "installed": false,
+      "keys": []
+    },
+    "gpg": {
+      "installed": false,
+      "keys": []
+    },
+    "keyring": {
+      "supported": false,
+      "keyCount": 0
+    }
+  }
+}

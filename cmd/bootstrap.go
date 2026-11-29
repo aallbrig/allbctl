@@ -14,6 +14,7 @@ import (
 	computerSetup "github.com/aallbrig/allbctl/pkg/computersetup"
 	"github.com/aallbrig/allbctl/pkg/model"
 	"github.com/aallbrig/allbctl/pkg/osagnostic"
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/status"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
@@ -60,6 +61,16 @@ This is a check: it exits 0 only when the machine is fully configured, and
 			"os", osName,
 			"config_count", len(configs),
 		)
+		if jsonRequested() {
+			sections := inspectBootstrap(ctx, configs)
+			data := bootstrapStatusData(osName, sections)
+			if err := emitJSON(cmd, outputschema.KindBootstrapStatus, &data); err != nil {
+				return err
+			}
+			// Still a check: the document says what is missing, and so do
+			// the exit code and stderr.
+			return stepFailuresError(bootstrapNotConfigured, bootstrapFailures(sections))
+		}
 		return runBootstrapStatus(ctx, configs)
 	},
 }
@@ -158,7 +169,7 @@ func runBootstrapStatus(ctx context.Context, configs []model.IMachineConfigurati
 		}
 	}
 
-	return stepFailuresError("machine is not fully configured; not in place", failures)
+	return stepFailuresError(bootstrapNotConfigured, failures)
 }
 
 // runBootstrapInstall applies every configuration that is not in place yet
@@ -233,6 +244,7 @@ func stepFailuresError(summary string, failures []model.StepFailure) error {
 }
 
 func init() {
+	addOutputFlag(bootstrapStatusCmd.Flags())
 	BootstrapCmd.AddCommand(bootstrapStatusCmd)
 	BootstrapCmd.AddCommand(bootstrapInstallCmd)
 	BootstrapCmd.AddCommand(bootstrapResetCmd)

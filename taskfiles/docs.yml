@@ -1,4 +1,4 @@
-# Generated CLI reference documentation.
+# Generated documentation: the CLI reference and the published output schemas.
 version: '3'
 
 tasks:
@@ -7,8 +7,14 @@ tasks:
     cmds:
       - go run . gen-docs
 
+  gen-schemas:
+    desc: Publish the JSON output schemas (schemas/output) with the docs site, plus their bundle
+    cmds:
+      - bash scripts/dev/gen-schemas.sh
+
   docs-check:
-    desc: Verify generated CLI reference docs are in sync with cobra commands
+    desc: Verify the generated CLI reference and the published output schemas are in sync
     cmds:
       - task: gen-docs
-      - git diff --exit-code -- hugo/site/content/docs/reference/
+      - task: gen-schemas
+      - bash scripts/dev/check-generated.sh hugo/site/content/docs/reference/ hugo/site/static/schemas/

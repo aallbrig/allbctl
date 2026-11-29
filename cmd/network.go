@@ -16,6 +16,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/output"
+	"github.com/aallbrig/allbctl/pkg/outputschema"
 	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
@@ -37,11 +39,16 @@ var NetworkCmd = &cobra.Command{
 
 This is the same output shown in the 'Network:' section of 'allbctl status'.`,
 	Args: noArgs,
-	Run: func(cmd *cobra.Command, _ []string) {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.network")
 		defer span.End()
+		if jsonRequested() {
+			data := gatherNetworkData(ctx)
+			return emitJSON(cmd, outputschema.KindStatusNetwork, &data)
+		}
 		PrintNetworkInfo(ctx)
+		return nil
 	},
 }
 
@@ -77,6 +84,14 @@ type WiFiInfo struct {
 	Signal    string
 	Quality   string
 	Speed     string
+}
+
+// gatherNetworkData gathers the network details for a document, recording
+// the same telemetry as the text output.
+func gatherNetworkData(ctx context.Context) output.NetworkData {
+	details := gatherNetworkDetails(ctx)
+	recordNetworkTelemetry(ctx, details)
+	return networkData(details)
 }
 
 // PrintNetworkInfo outputs comprehensive network information

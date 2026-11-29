@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusPorts.schema.json",
+  "title": "StatusPorts",
+  "description": "Output of `allbctl status ports --output json`: listening TCP and UDP sockets.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "StatusPorts",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "Listening sockets found by the operating system's socket-listing tool.",
+      "required": [
+        "tcpCount",
+        "udpCount",
+        "totalCount",
+        "listeners"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tcpCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of listening TCP sockets."
+        },
+        "udpCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of UDP sockets."
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "tcpCount plus udpCount."
+        },
+        "listeners": {
+          "type": "array",
+          "description": "One entry per listening socket, in the order the operating system lists them.",
+          "items": {
+            "type": "object",
+            "description": "One listening socket.",
+            "required": [
+              "protocol",
+              "address",
+              "port",
+              "process",
+              "pid"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "protocol": {
+                "type": "string",
+                "enum": [
+                  "tcp",
+                  "udp"
+                ],
+                "description": "Transport protocol."
+              },
+              "address": {
+                "type": "string",
+                "description": "Local address the socket is bound to, without the port; * or 0.0.0.0 means every address. Empty when unknown."
+              },
+              "port": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 65535,
+                "description": "Local port number, or null when the socket is not bound to a single port."
+              },
+              "process": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Name of the process that owns the socket, or null when it is unknown or not visible to the current user."
+              },
+              "pid": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Process ID of the owner, or null when it is unknown or not visible to the current user."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/StatusSecurity.schema.json",
+  "title": "StatusSecurity",
+  "description": "Output of `allbctl status security --output json`: public identifiers of the SSH and GPG keys available to the user. Never contains private key material.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "StatusSecurity",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "Key inventory.",
+      "required": [
+        "sshAgent",
+        "gpg",
+        "keyring"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sshAgent": {
+          "type": "object",
+          "description": "Identities loaded in the SSH agent.",
+          "required": [
+            "installed",
+            "keys"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "installed": {
+              "type": "boolean",
+              "description": "Whether ssh-add was found on this machine."
+            },
+            "keys": {
+              "type": "array",
+              "description": "Identities loaded in the agent.",
+              "items": {
+                "type": "object",
+                "description": "One SSH identity.",
+                "required": [
+                  "bits",
+                  "fingerprint",
+                  "comment",
+                  "type"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "bits": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Key size in bits, or null when it could not be read."
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "description": "Fingerprint of the public key, shortened to its first characters followed by an ellipsis, exactly as in the text output."
+                  },
+                  "comment": {
+                    "type": "string",
+                    "description": "Comment of the key; often a file path or user@host."
+                  },
+                  "type": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Key type such as ED25519 or RSA, or null when not reported."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "gpg": {
+          "type": "object",
+          "description": "GPG public keys.",
+          "required": [
+            "installed",
+            "keys"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "installed": {
+              "type": "boolean",
+              "description": "Whether gpg was found on this machine."
+            },
+            "keys": {
+              "type": "array",
+              "description": "Public keys in the GnuPG keyring. Empty when the user has no GnuPG home directory.",
+              "items": {
+                "type": "object",
+                "description": "One GPG public key.",
+                "required": [
+                  "algorithm",
+                  "keyId",
+                  "userId"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "algorithm": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Key algorithm and size such as rsa4096, or null when not reported."
+                  },
+                  "keyId": {
+                    "type": "string",
+                    "description": "Short key ID.",
+                    "minLength": 1
+                  },
+                  "userId": {
+                    "type": "string",
+                    "description": "Primary user ID of the key."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keyring": {
+          "type": "object",
+          "description": "The Linux kernel user keyring.",
+          "required": [
+            "supported",
+            "keyCount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "supported": {
+              "type": "boolean",
+              "description": "Whether the kernel keyring exists on this operating system (Linux only)."
+            },
+            "keyCount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of keys in the user keyring; 0 when unsupported or unreadable."
+            }
+          }
+        }
+      }
+    }
+  }
+}

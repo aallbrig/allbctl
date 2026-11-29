@@ -21,7 +21,8 @@ allbctl bootstrap status [flags]
 ### Options
 
 ```
-  -h, --help   help for status
+  -h, --help               help for status
+  -o, --output text|json   Output format: text|json. json prints one JSON document (see 'allbctl schema') (default text)
 ```
 
 ### Options inherited from parent commands

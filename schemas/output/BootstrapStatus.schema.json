@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/BootstrapStatus.schema.json",
+  "title": "BootstrapStatus",
+  "description": "Output of `allbctl bootstrap status --output json`: whether the workstation bootstrap configuration is in place. The command still exits 1 when configured is false.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "BootstrapStatus",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "State of the bootstrap configuration.",
+      "required": [
+        "configured",
+        "operatingSystem",
+        "sections"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "configured": {
+          "type": "boolean",
+          "description": "Whether every configuration is in place."
+        },
+        "operatingSystem": {
+          "type": "string",
+          "description": "The operating system whose bootstrap configuration was checked, as allbctl names it."
+        },
+        "sections": {
+          "type": "array",
+          "description": "One entry per top-level configuration, in the order they are applied.",
+          "items": {
+            "type": "object",
+            "description": "One configuration, which may group several steps.",
+            "required": [
+              "name",
+              "configured",
+              "report",
+              "notInPlace"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the configuration.",
+                "minLength": 1
+              },
+              "configured": {
+                "type": "boolean",
+                "description": "Whether everything in this section is in place."
+              },
+              "report": {
+                "type": "array",
+                "description": "The section's human-readable report, one line per entry, without colour codes. The wording is not covered by the stability policy.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "notInPlace": {
+                "type": "array",
+                "description": "The steps of this section that are not in place; empty when configured is true.",
+                "items": {
+                  "type": "object",
+                  "description": "One step that is not in place.",
+                  "required": [
+                    "step",
+                    "reason"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "description": "Name of the step.",
+                      "minLength": 1
+                    },
+                    "reason": {
+                      "type": "string",
+                      "description": "Why the step is considered not in place."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

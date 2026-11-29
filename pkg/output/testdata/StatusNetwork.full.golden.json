@@ -1,0 +1,71 @@
+{
+  "apiVersion": "allbctl/v1",
+  "kind": "StatusNetwork",
+  "generatedAt": "2026-01-02T03:04:05Z",
+  "allbctlVersion": "1.2.3",
+  "host": {
+    "os": "linux",
+    "arch": "amd64"
+  },
+  "data": {
+    "internetReachable": true,
+    "publicIp": "203.0.113.7",
+    "defaultGateway": "192.0.2.1",
+    "primaryInterface": "wlan0",
+    "vpn": {
+      "active": true,
+      "interface": "wg0",
+      "gateway": "198.51.100.1"
+    },
+    "wifi": {
+      "ssid": "example-wifi",
+      "frequencyGHz": 5.18,
+      "standard": "802.11ac/ax",
+      "signalDbm": -52,
+      "quality": "good",
+      "speedMbps": 866.7
+    },
+    "dns": {
+      "system": [
+        "192.0.2.53"
+      ],
+      "vpn": [
+        "198.51.100.53"
+      ]
+    },
+    "interfaces": [
+      {
+        "name": "lo",
+        "ipv4": "127.0.0.1",
+        "up": true,
+        "loopback": true,
+        "vpn": false,
+        "primary": false
+      },
+      {
+        "name": "wlan0",
+        "ipv4": "192.0.2.10",
+        "up": true,
+        "loopback": false,
+        "vpn": false,
+        "primary": true
+      },
+      {
+        "name": "wg0",
+        "ipv4": "198.51.100.2",
+        "up": true,
+        "loopback": false,
+        "vpn": true,
+        "primary": false
+      },
+      {
+        "name": "eth0",
+        "ipv4": null,
+        "up": false,
+        "loopback": false,
+        "vpn": false,
+        "primary": false
+      }
+    ]
+  }
+}

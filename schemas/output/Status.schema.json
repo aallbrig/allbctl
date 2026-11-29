@@ -1,0 +1,492 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aallbrig.github.io/allbctl/schemas/v1/Status.schema.json",
+  "title": "Status",
+  "description": "Output of `allbctl status --output json`: the full system report. The runtimes, databases, network, ports, packages, cloudNative and projects sections are the same objects the corresponding `allbctl status <subcommand> --output json` documents carry in data.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "generatedAt",
+    "allbctlVersion",
+    "host",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "$ref": "envelope.schema.json#/$defs/apiVersion",
+      "description": "Version of the output contract."
+    },
+    "kind": {
+      "type": "string",
+      "const": "Status",
+      "description": "Names the command that produced the document and the shape of data."
+    },
+    "generatedAt": {
+      "$ref": "envelope.schema.json#/$defs/generatedAt",
+      "description": "When the document was produced."
+    },
+    "allbctlVersion": {
+      "$ref": "envelope.schema.json#/$defs/allbctlVersion",
+      "description": "Version of the allbctl binary that produced the document."
+    },
+    "host": {
+      "$ref": "envelope.schema.json#/$defs/host",
+      "description": "The machine the document describes."
+    },
+    "data": {
+      "$ref": "#/$defs/data",
+      "description": "The command's result."
+    }
+  },
+  "$defs": {
+    "data": {
+      "type": "object",
+      "description": "Full system report.",
+      "required": [
+        "system",
+        "cpu",
+        "gpus",
+        "memory",
+        "disks",
+        "runtimes",
+        "databases",
+        "network",
+        "ports",
+        "browsers",
+        "aiAgents",
+        "packageManagers",
+        "packages",
+        "cloudNative",
+        "projects"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "system": {
+          "type": "object",
+          "description": "Identity of the machine and session.",
+          "required": [
+            "user",
+            "hostname",
+            "platform",
+            "platformVersion",
+            "shell",
+            "terminal",
+            "hardware"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "user": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Name of the current user, or null when unknown."
+            },
+            "hostname": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Host name of the machine, or null when unknown."
+            },
+            "platform": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Operating system distribution or product, such as ubuntu, darwin or Microsoft Windows 11 Pro; null when unknown."
+            },
+            "platformVersion": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Version of the operating system, or null when unknown."
+            },
+            "shell": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The user's shell, from SHELL or COMSPEC, or null when unknown."
+            },
+            "terminal": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Terminal emulator the command runs in, or null when unknown."
+            },
+            "hardware": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Short description of the hardware, or null when unknown."
+            }
+          }
+        },
+        "cpu": {
+          "type": "object",
+          "description": "The processor.",
+          "required": [
+            "model",
+            "architecture",
+            "clockGHz",
+            "physicalCores",
+            "logicalCores",
+            "threadsPerCore",
+            "sockets",
+            "coresPerSocket",
+            "performanceCores",
+            "efficiencyCores"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Model name of the CPU, or null when unknown."
+            },
+            "architecture": {
+              "type": "string",
+              "description": "CPU architecture as a Go GOARCH value."
+            },
+            "clockGHz": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "Clock frequency in GHz, or null when unknown."
+            },
+            "physicalCores": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of physical cores; 0 when unknown."
+            },
+            "logicalCores": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of logical cores (hardware threads)."
+            },
+            "threadsPerCore": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Hardware threads per physical core."
+            },
+            "sockets": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of CPU sockets."
+            },
+            "coresPerSocket": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Physical cores per socket."
+            },
+            "performanceCores": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Number of performance cores on a hybrid CPU; null when the CPU has a single kind of core."
+            },
+            "efficiencyCores": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Number of efficiency cores on a hybrid CPU; null when the CPU has a single kind of core."
+            }
+          }
+        },
+        "gpus": {
+          "type": "array",
+          "description": "Graphics adapters.",
+          "items": {
+            "type": "object",
+            "description": "One graphics adapter.",
+            "required": [
+              "name",
+              "vendor",
+              "memoryBytes",
+              "driver",
+              "computeCapability",
+              "graphicsClockMHz",
+              "memoryClockMHz"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the adapter."
+              },
+              "vendor": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Vendor of the adapter, or null when unknown."
+              },
+              "memoryBytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Video memory in bytes, or null when unknown."
+              },
+              "driver": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Driver version, or null when unknown."
+              },
+              "computeCapability": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "CUDA compute capability of an NVIDIA adapter, or null."
+              },
+              "graphicsClockMHz": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Current graphics clock in MHz, or null when unknown."
+              },
+              "memoryClockMHz": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Current memory clock in MHz, or null when unknown."
+              }
+            }
+          }
+        },
+        "memory": {
+          "type": "object",
+          "description": "Main memory.",
+          "required": [
+            "totalBytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "totalBytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Installed memory in bytes, or null when unknown."
+            }
+          }
+        },
+        "disks": {
+          "type": "array",
+          "description": "Disks holding user data, one entry per physical store.",
+          "items": {
+            "type": "object",
+            "description": "One disk.",
+            "required": [
+              "device",
+              "mountpoint",
+              "filesystem",
+              "totalBytes",
+              "usedBytes",
+              "freeBytes",
+              "usedPercent"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "device": {
+                "type": "string",
+                "description": "Device or volume the filesystem is on."
+              },
+              "mountpoint": {
+                "type": "string",
+                "description": "Where the filesystem is mounted (a drive letter on Windows)."
+              },
+              "filesystem": {
+                "type": "string",
+                "description": "Filesystem type; empty when unknown."
+              },
+              "totalBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Size of the filesystem in bytes."
+              },
+              "usedBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Bytes in use."
+              },
+              "freeBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Bytes free."
+              },
+              "usedPercent": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "Share of the filesystem in use, in percent."
+              }
+            }
+          }
+        },
+        "runtimes": {
+          "$ref": "StatusRuntimes.schema.json#/$defs/data",
+          "description": "Language runtimes and version managers."
+        },
+        "databases": {
+          "$ref": "StatusDatabases.schema.json#/$defs/data",
+          "description": "Database systems."
+        },
+        "network": {
+          "$ref": "StatusNetwork.schema.json#/$defs/data",
+          "description": "Network state."
+        },
+        "ports": {
+          "$ref": "StatusPorts.schema.json#/$defs/data",
+          "description": "Listening sockets."
+        },
+        "browsers": {
+          "type": "array",
+          "description": "Web browsers that were found.",
+          "items": {
+            "type": "object",
+            "description": "One web browser.",
+            "required": [
+              "name",
+              "version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the browser.",
+                "minLength": 1
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Version of the browser, or null when it could not be read."
+              }
+            }
+          }
+        },
+        "aiAgents": {
+          "type": "array",
+          "description": "One entry per AI coding assistant allbctl looks for, whether or not it is installed.",
+          "items": {
+            "type": "object",
+            "description": "One AI coding assistant.",
+            "required": [
+              "name",
+              "installed",
+              "version",
+              "update"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the assistant's executable.",
+                "minLength": 1
+              },
+              "installed": {
+                "type": "boolean",
+                "description": "Whether the tool was found on this machine."
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Installed version number, or null when the tool is not installed or does not report a version."
+              },
+              "update": {
+                "$ref": "envelope.schema.json#/$defs/availableUpdate",
+                "description": "A newer release, when one is known."
+              }
+            }
+          }
+        },
+        "packageManagers": {
+          "type": "array",
+          "description": "One entry per package or version manager that applies to this operating system, whether or not it is installed.",
+          "items": {
+            "type": "object",
+            "description": "One package or version manager.",
+            "required": [
+              "name",
+              "installed",
+              "version",
+              "update",
+              "category"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name of the manager.",
+                "minLength": 1
+              },
+              "installed": {
+                "type": "boolean",
+                "description": "Whether the tool was found on this machine."
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Installed version number, or null when the tool is not installed or does not report a version."
+              },
+              "update": {
+                "$ref": "envelope.schema.json#/$defs/availableUpdate",
+                "description": "A newer release, when one is known."
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "system",
+                  "language",
+                  "runtime",
+                  "infrastructure"
+                ],
+                "description": "What the manager manages."
+              }
+            }
+          }
+        },
+        "packages": {
+          "$ref": "StatusPackages.schema.json#/$defs/data",
+          "description": "Package counts per package manager."
+        },
+        "cloudNative": {
+          "$ref": "StatusCloudNative.schema.json#/$defs/data",
+          "description": "Cloud provider CLIs."
+        },
+        "projects": {
+          "$ref": "StatusProjects.schema.json#/$defs/data",
+          "description": "Git repositories under ~/src."
+        }
+      }
+    }
+  }
+}
