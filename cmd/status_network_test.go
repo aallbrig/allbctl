@@ -90,6 +90,92 @@ func Test_GatewayParsers(t *testing.T) {
 	}
 }
 
+func Test_ParseNetRouteGateway(t *testing.T) {
+	tests := []struct {
+		name   string
+		output string
+		want   string
+		wantOK bool
+	}{
+		{
+			// PowerShell prints a bare object for a single route.
+			name:   "one default route",
+			output: `{"DestinationPrefix":"0.0.0.0/0","NextHop":"192.0.2.1","RouteMetric":0,"InterfaceMetric":25}` + "\r\n",
+			want:   "192.0.2.1", wantOK: true,
+		},
+		{
+			name: "the route with the lowest total metric wins",
+			output: `[{"DestinationPrefix":"0.0.0.0/0","NextHop":"192.0.2.1","RouteMetric":0,"InterfaceMetric":50},` +
+				`{"DestinationPrefix":"0.0.0.0/0","NextHop":"198.51.100.1","RouteMetric":0,"InterfaceMetric":25},` +
+				`{"DestinationPrefix":"0.0.0.0/0","NextHop":"203.0.113.1","RouteMetric":256,"InterfaceMetric":5}]`,
+			want: "198.51.100.1", wantOK: true,
+		},
+		{
+			name: "IPv4 is preferred to a cheaper IPv6 route",
+			output: `[{"DestinationPrefix":"::/0","NextHop":"fe80::1","RouteMetric":0,"InterfaceMetric":5},` +
+				`{"DestinationPrefix":"0.0.0.0/0","NextHop":"192.0.2.1","RouteMetric":0,"InterfaceMetric":25}]`,
+			want: "192.0.2.1", wantOK: true,
+		},
+		{
+			name:   "IPv6 only",
+			output: `{"DestinationPrefix":"::/0","NextHop":"fe80::1","RouteMetric":256,"InterfaceMetric":25}`,
+			want:   "fe80::1", wantOK: true,
+		},
+		{
+			// A VPN tunnel's default route is on-link: it has no gateway.
+			name: "on-link routes have no gateway",
+			output: `[{"DestinationPrefix":"0.0.0.0/0","NextHop":"0.0.0.0","RouteMetric":0,"InterfaceMetric":1},` +
+				`{"DestinationPrefix":"::/0","NextHop":"::","RouteMetric":0,"InterfaceMetric":1},` +
+				`{"DestinationPrefix":"0.0.0.0/0","NextHop":"192.0.2.1","RouteMetric":0,"InterfaceMetric":25}]`,
+			want: "192.0.2.1", wantOK: true,
+		},
+		{
+			name:   "with a byte order mark",
+			output: "\xef\xbb\xbf" + `{"DestinationPrefix":"0.0.0.0/0","NextHop":"192.0.2.1","RouteMetric":0,"InterfaceMetric":25}`,
+			want:   "192.0.2.1", wantOK: true,
+		},
+		{name: "no default route prints nothing", output: "\r\n"},
+		{name: "only on-link routes", output: `{"DestinationPrefix":"0.0.0.0/0","NextHop":"0.0.0.0","RouteMetric":0,"InterfaceMetric":1}`},
+		{name: "not JSON", output: "Get-NetRoute : The term 'Get-NetRoute' is not recognized"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := parseNetRouteGateway(tt.output)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("parseNetRouteGateway() = %q, %v; want %q, %v", got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+// A German Windows labels the gateway "Standardgateway", which is why
+// ipconfig is only the fallback: its parser must not invent an answer.
+func Test_ParseIpconfigGateway_LocalizedLabelIsNotMatched(t *testing.T) {
+	output := "Ethernet-Adapter Ethernet:\r\n" +
+		"   IPv4-Adresse  . . . . . . . . . . : 192.0.2.10\r\n" +
+		"   Standardgateway . . . . . . . . . : 192.0.2.1\r\n"
+	if got, ok := parseIpconfigGateway(output); ok {
+		t.Errorf("parseIpconfigGateway(localized) = %q, want no match", got)
+	}
+}
+
+func Test_FirstGateway(t *testing.T) {
+	found := func(gateway string) func() (string, bool) {
+		return func() (string, bool) { return gateway, true }
+	}
+	missing := func() (string, bool) { return "", false }
+
+	if got := firstGateway(found("192.0.2.1"), found("198.51.100.1")); got != "192.0.2.1" {
+		t.Errorf("firstGateway() = %q, want the first source's answer", got)
+	}
+	if got := firstGateway(missing, found("198.51.100.1")); got != "198.51.100.1" {
+		t.Errorf("firstGateway() = %q, want the fallback's answer", got)
+	}
+	if got := firstGateway(missing, missing); got != statusUnknown {
+		t.Errorf("firstGateway() = %q, want %q", got, statusUnknown)
+	}
+}
+
 func Test_RouterIP_CurrentHost(t *testing.T) {
 	// Informational on the real host: a gateway may legitimately be absent
 	// (no network), in which case "Unknown" is reported.
