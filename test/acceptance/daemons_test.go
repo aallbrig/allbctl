@@ -45,6 +45,12 @@ const (
 		"uid         [ultimate] Dev Example <dev@example.test>\n"
 )
 
+// What the fake npm prints: two global packages, one of them outdated.
+const (
+	fakeNpmListOutput     = "/usr/local/lib\n├── left-pad@1.0.0\n└── semver@7.6.0\n"
+	fakeNpmOutdatedOutput = `{"left-pad":{"current":"1.0.0","wanted":"1.3.0","latest":"1.3.0"}}` + "\n"
+)
+
 // lingerEnv, when set, makes this test binary do nothing for a minute: a
 // stand-in for a daemon that was left running.
 const lingerEnv = "ALLBCTL_ACCEPTANCE_LINGER"
@@ -103,10 +109,13 @@ func fakeTool(logFile string, argv []string, stdout io.Writer) int {
 		return 3
 	}
 
-	answers := map[string]string{"gpg": fakeGPGOutput, "ssh-add": fakeSSHAddOutput}
+	answers := map[string]string{"gpg": fakeGPGOutput, "ssh-add": fakeSSHAddOutput, "npm": fakeNpmListOutput}
 	answer, known := answers[name]
 	if !known {
 		return 4
+	}
+	if name == "npm" && len(argv) > 1 && argv[1] == "outdated" {
+		answer = fakeNpmOutdatedOutput
 	}
 	if _, err := io.WriteString(stdout, answer); err != nil {
 		return 3

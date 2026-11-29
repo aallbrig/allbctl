@@ -48,6 +48,19 @@ func Output(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return out, wrap(ctx, name, err)
 }
 
+// OutputEnv is Output with extra "KEY=value" variables added to the
+// command's environment, overriding inherited ones of the same name.
+func OutputEnv(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
+	ctx, cancel := withDeadline(ctx)
+	defer cancel()
+
+	cmd := command(ctx, name, args...)
+	// With duplicate keys the last entry wins.
+	cmd.Env = append(cmd.Env, env...)
+	out, err := cmd.Output()
+	return out, wrap(ctx, name, err)
+}
+
 // CombinedOutput runs the command and returns standard output and standard
 // error interleaved. Standard input is empty.
 func CombinedOutput(ctx context.Context, name string, args ...string) ([]byte, error) {

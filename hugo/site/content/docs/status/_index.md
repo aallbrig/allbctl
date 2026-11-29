@@ -59,6 +59,16 @@ while the slower ones (package managers, cloud CLIs) are still being asked.
 - **Cloud Native**: Cloud CLI tools (AWS CLI, gcloud, Azure CLI, kubectl) with profile counts
 - **Projects**: Git repositories in ~/src directory, the five most recently touched
 
+The update hints (`current → newer`, `(N want updates)`) are cached in the
+user cache directory (`$XDG_CACHE_HOME/allbctl/updates`, or the operating
+system's default): the newest upstream release of a tool for 24 hours, a
+package manager's count of outdated packages for 6 hours or until
+`allbctl update` runs that manager. A check that failed is asked again after
+an hour. `allbctl status --refresh` ignores the cache and asks again. With
+`--debug`, stderr shows whether each answer came from the cache and how old it
+was (`update-cache.hit` / `update-cache.miss`) and how long every section took
+(`status.section`).
+
 ### Network Information
 - Primary interface, its address and the default gateway (the IPv4 gateway
   when the interface has both an IPv4 and an IPv6 one)

@@ -129,9 +129,20 @@ func summarizePackageManager(ctx context.Context, manager string, probes package
 
 // availableUpdateCount is the number of pending updates for manager, or 0
 // when that cannot be determined. The count is only a hint next to the
-// package total, so a failed check is logged and otherwise ignored.
+// package total, so it is served from the update cache while that holds a
+// fresh one, and a failed check is logged and otherwise ignored.
 func availableUpdateCount(ctx context.Context, manager string) int {
-	count, err := checkPackageUpdates(ctx, manager)
+	return loggedUpdateCount(ctx, manager, cachedPackageUpdates)
+}
+
+// freshUpdateCount is availableUpdateCount asked of the package manager
+// itself, whatever the cache holds: `allbctl update` is about to act on it.
+func freshUpdateCount(ctx context.Context, manager string) int {
+	return loggedUpdateCount(ctx, manager, checkPackageUpdates)
+}
+
+func loggedUpdateCount(ctx context.Context, manager string, check func(context.Context, string) (int, error)) int {
+	count, err := check(ctx, manager)
 	if err != nil {
 		telemetry.Logger.DebugContext(ctx, "packages.update-check.failed",
 			"manager", manager,

@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aallbrig/allbctl/pkg/telemetry"
@@ -32,17 +31,9 @@ const (
 	rubyReleasesURL    = "https://endoflife.date/api/ruby.json"
 	goReleasesURL      = "https://go.dev/dl/?mode=json"
 	githubLatestURLFmt = "https://api.github.com/repos/%s/releases/latest"
-
-	toolCopilot = "copilot"
 )
 
 var versionCheckClient = &http.Client{Timeout: versionCheckTimeout}
-
-// Version comparison and update checking cache
-var (
-	versionCacheMu sync.Mutex
-	versionCache   = make(map[string]*UpdateInfo)
-)
 
 // latestVersionFunc reports the newest release of a tool and whether that
 // release is a long-term-support one.
@@ -50,7 +41,8 @@ type latestVersionFunc func(ctx context.Context) (latest string, isLTS bool, err
 
 // latestVersionSources maps a lower-cased tool name to where its newest
 // release is published. Tools without an entry are looked up as a GitHub
-// "owner/repo".
+// "owner/repo" when their name is one; any other tool (GitHub Copilot CLI,
+// which updates itself, for one) has no release feed and is never looked up.
 var latestVersionSources = map[string]latestVersionFunc{
 	"node.js": latestNodeLTS,
 	"node":    latestNodeLTS,
@@ -60,58 +52,50 @@ var latestVersionSources = map[string]latestVersionFunc{
 	mgrNpm:    githubLatestRelease("npm/cli"),
 	mgrPip:    githubLatestRelease("pypa/pip"),
 	mgrOllama: githubLatestRelease("ollama/ollama"),
-	// GitHub Copilot CLI updates itself.
-	toolCopilot: noLatestVersion,
 }
 
-// checkVersionUpdate checks if a newer version is available for a tool
+// checkVersionUpdate checks if a newer version is available for a tool.
+// The newest upstream release comes from the update cache when it holds a
+// fresh one (see cachedLatestRelease).
 func checkVersionUpdate(ctx context.Context, name, current string) *UpdateInfo {
-	key := strings.ToLower(name)
-	cacheKey := key + ":" + current
-
-	versionCacheMu.Lock()
-	cached, ok := versionCache[cacheKey]
-	versionCacheMu.Unlock()
-	if ok {
-		return cached
-	}
-
-	update, err := lookupVersionUpdate(ctx, key, current)
+	update, err := lookupVersionUpdate(ctx, strings.ToLower(name), current)
 	if err != nil {
 		// Offline, rate-limited or an unexpected payload: show the current
 		// version without an update hint rather than fail the command.
 		telemetry.Logger.DebugContext(ctx, "version-check.failed", "tool", name, "error", err.Error())
 		return nil
 	}
-	if update != nil {
-		versionCacheMu.Lock()
-		versionCache[cacheKey] = update
-		versionCacheMu.Unlock()
-	}
 	return update
 }
 
-// lookupVersionUpdate resolves the update for a lower-cased tool name
-// without consulting the cache. A nil result means "up to date or unknown".
+// latestVersionSource returns where the newest release of a lower-cased
+// tool name is published, or nil when there is nowhere to look.
+func latestVersionSource(key string) latestVersionFunc {
+	if source, ok := latestVersionSources[key]; ok {
+		return source
+	}
+	if githubRepoRe.MatchString(key) {
+		return githubLatestRelease(key)
+	}
+	return nil
+}
+
+// lookupVersionUpdate resolves the update for a lower-cased tool name. A
+// nil result means "up to date or unknown".
 func lookupVersionUpdate(ctx context.Context, key, current string) (*UpdateInfo, error) {
 	if key == "java" {
 		return checkJavaUpdate(current), nil
 	}
 
-	source, ok := latestVersionSources[key]
-	if !ok {
-		if !githubRepoRe.MatchString(key) {
-			// Not a known tool and not an "owner/repo": nowhere to look.
-			return nil, nil
-		}
-		source = githubLatestRelease(key)
+	source := latestVersionSource(key)
+	if source == nil {
+		return nil, nil
 	}
-
-	latest, isLTS, err := source(ctx)
+	latest, err := cachedLatestRelease(ctx, key, source)
 	if err != nil {
 		return nil, err
 	}
-	return newerVersion(current, latest, isLTS), nil
+	return newerVersion(current, latest.Version, latest.LTS), nil
 }
 
 // newerVersion returns an UpdateInfo when latest is newer than current.
@@ -148,10 +132,6 @@ func fetchJSON(ctx context.Context, url string, target any) (err error) {
 		return fmt.Errorf("decoding %s: %w", url, err)
 	}
 	return nil
-}
-
-func noLatestVersion(context.Context) (string, bool, error) {
-	return "", false, nil
 }
 
 // nodeRelease is one entry of nodejs.org's release index. LTS is false for

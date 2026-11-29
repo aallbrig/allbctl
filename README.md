@@ -121,6 +121,16 @@ soon as it and the sections before it are ready. Lines with nothing to report
 (for example Runtimes, Databases or Browsers on a machine that has none) are
 left out.
 
+The update hints (`current → newer` next to a version, `(N want updates)` next
+to a package count) are cached in the user cache directory
+(`$XDG_CACHE_HOME/allbctl/updates`, or the operating system's default): the
+newest upstream release of a tool for 24 hours, a package manager's count of
+outdated packages for 6 hours or until `allbctl update` runs that manager. A
+check that failed is asked again after an hour. `--refresh` ignores the cache
+and asks again; `--debug` shows, per answer, whether it came from the cache
+and how old it was (`update-cache.hit` / `update-cache.miss`), and how long
+every section took (`status.section`).
+
 ```
 dev@dev-laptop
 allbctl v0.0.43 (commit abc1234)

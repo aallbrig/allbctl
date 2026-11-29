@@ -36,6 +36,11 @@ func runTests(m *testing.M) int {
 		fmt.Fprintf(os.Stderr, "pinning GNUPGHOME: %v\n", err)
 		return 1
 	}
+	// Nothing a test caches may land in the developer's own cache directory.
+	if err := os.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache")); err != nil {
+		fmt.Fprintf(os.Stderr, "pinning XDG_CACHE_HOME: %v\n", err)
+		return 1
+	}
 	if err := os.Unsetenv("SSH_AUTH_SOCK"); err != nil {
 		fmt.Fprintf(os.Stderr, "clearing SSH_AUTH_SOCK: %v\n", err)
 		return 1

@@ -281,7 +281,7 @@ func newUpdateRun(dryRun bool, requested []string) updateRun {
 		requested: requested,
 		registry:  getUpdatableManagers(),
 		detected:  getDetectedPackageManagers(),
-		pending:   availableUpdateCount,
+		pending:   freshUpdateCount,
 		execute:   runManagerUpdate,
 	}
 }
@@ -512,6 +512,10 @@ func runManagerUpdate(ctx context.Context, mgr packageManagerUpdate) error {
 		),
 	)
 	defer span.End()
+
+	// Whatever happens next, the cached count of outdated packages no
+	// longer describes this manager.
+	defer updateAnswers.forget(ctx, answerKindOutdatedCount, mgr.Name)
 
 	for _, cmdArgs := range mgr.Commands {
 		fmt.Printf("  Running: %s\n", formatUpdateCommand(cmdArgs, mgr.NeedsSudo))

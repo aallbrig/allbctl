@@ -37,7 +37,7 @@ var packageUpdateChecks = map[string]updateCheck{
 	mgrDnf:     commandUpdateCheck(slowUpdateCheckTimeout, countOutputLines, "dnf", "check-update", "-q"),
 	mgrYum:     commandUpdateCheck(slowUpdateCheckTimeout, countOutputLines, "yum", "check-update", "-q"),
 	mgrPacman:  commandUpdateCheck(slowUpdateCheckTimeout, countOutputLines, "checkupdates"),
-	mgrBrew:    commandUpdateCheck(slowUpdateCheckTimeout, countOutputLines, "brew", "outdated"),
+	mgrBrew:    brewUpdateCheck,
 	mgrChoco:   commandUpdateCheck(slowUpdateCheckTimeout, countOutputLines, "choco", "outdated", "-r"),
 	mgrWinget: commandUpdateCheck(slowUpdateCheckTimeout, countWingetUpgrades,
 		"winget", "upgrade", "--accept-source-agreements"),
@@ -54,14 +54,38 @@ func checkPackageUpdates(ctx context.Context, manager string) (int, error) {
 	return check(ctx)
 }
 
+// brewOutdatedEnv keeps `brew outdated` to reading what is already on disk:
+// no `brew update` first, no analytics ping, no hints.
+var brewOutdatedEnv = []string{
+	"HOMEBREW_NO_AUTO_UPDATE=1",
+	"HOMEBREW_NO_ANALYTICS=1",
+	"HOMEBREW_NO_ENV_HINTS=1",
+}
+
+// brewOutdatedArgs prints one outdated formula or cask per line, names only.
+var brewOutdatedArgs = []string{"outdated", "--quiet"}
+
+func brewUpdateCheck(ctx context.Context) (int, error) {
+	check := envCommandUpdateCheck(slowUpdateCheckTimeout, brewOutdatedEnv, countOutputLines, mgrBrew, brewOutdatedArgs...)
+	return check(ctx)
+}
+
 // commandUpdateCheck builds an updateCheck that runs a command and counts
 // the pending updates in its standard output.
 func commandUpdateCheck(timeout time.Duration, count func(output string) int, name string, args ...string) updateCheck {
+	return envCommandUpdateCheck(timeout, nil, count, name, args...)
+}
+
+// envCommandUpdateCheck is commandUpdateCheck with extra "KEY=value"
+// variables in the command's environment.
+func envCommandUpdateCheck(
+	timeout time.Duration, env []string, count func(output string) int, name string, args ...string,
+) updateCheck {
 	return func(ctx context.Context) (int, error) {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 
-		output, err := proc.Output(ctx, name, args...)
+		output, err := proc.OutputEnv(ctx, env, name, args...)
 		if err != nil && !exitedWithUpdatesAvailable(err) {
 			return 0, fmt.Errorf("checking %s updates: %w", name, err)
 		}
@@ -132,8 +156,17 @@ func countJSONObjectKeys(data []byte) (int, error) {
 	return len(object), nil
 }
 
+// pipOutdatedArgs asks pip which packages are outdated. pip looks every
+// installed package up on PyPI, so the look-ups get a short timeout and one
+// retry instead of pip's 15 seconds and five retries each, and pip does not
+// additionally check for a newer pip.
+var pipOutdatedArgs = []string{
+	"list", "--outdated", "--format=json",
+	"--disable-pip-version-check", "--timeout", "5", "--retries", "1",
+}
+
 func checkPipUpdates(ctx context.Context) (int, error) {
-	output, err := proc.Output(ctx, getCommandForManager(mgrPip), "list", "--outdated", "--format=json")
+	output, err := proc.Output(ctx, getCommandForManager(mgrPip), pipOutdatedArgs...)
 	if err != nil {
 		return 0, fmt.Errorf("checking pip updates: %w", err)
 	}
