@@ -64,13 +64,8 @@ func fileBase(path string) string {
 // DetectLanguages analyzes a git repository at the given path and returns
 // a sorted list of language breakdowns (most bytes first).
 // It uses `git ls-tree -r -l HEAD` to enumerate tracked files with their sizes.
-func DetectLanguages(repoPath string) ([]LanguageBreakdown, error) {
-	return DetectLanguagesContext(context.Background(), repoPath)
-}
-
-// DetectLanguagesContext is DetectLanguages bounded by ctx. Without a
-// deadline on ctx, git is given proc.DefaultTimeout.
-func DetectLanguagesContext(ctx context.Context, repoPath string) ([]LanguageBreakdown, error) {
+// Without a deadline on ctx, git is given proc.DefaultTimeout.
+func DetectLanguages(ctx context.Context, repoPath string) ([]LanguageBreakdown, error) {
 	output, err := proc.Output(ctx, "git", "-C", repoPath, "ls-tree", "-r", "-l", "HEAD")
 	if err != nil {
 		return nil, fmt.Errorf("git ls-tree failed: %w", err)
@@ -198,14 +193,9 @@ func formatBytes(bytes int64) string {
 	}
 }
 
-// GetHeadCommit returns the HEAD commit SHA for a git repository.
-func GetHeadCommit(repoPath string) (string, error) {
-	return GetHeadCommitContext(context.Background(), repoPath)
-}
-
-// GetHeadCommitContext is GetHeadCommit bounded by ctx. Without a deadline
-// on ctx, git is given proc.DefaultTimeout.
-func GetHeadCommitContext(ctx context.Context, repoPath string) (string, error) {
+// GetHeadCommit returns the HEAD commit SHA for a git repository. Without a
+// deadline on ctx, git is given proc.DefaultTimeout.
+func GetHeadCommit(ctx context.Context, repoPath string) (string, error) {
 	commit, err := proc.OutputString(ctx, "git", "-C", repoPath, "rev-parse", "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("git rev-parse HEAD failed: %w", err)

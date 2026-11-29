@@ -1,7 +1,6 @@
 package osagnostic
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -97,7 +96,7 @@ func TestShellConfigTools_Name(t *testing.T) {
 func TestShellConfigTools_NoConfigFiles(t *testing.T) {
 	tools := &ShellConfigTools{checker: checkerFor(t.TempDir())}
 
-	out, err := tools.Validate(context.Background())
+	out, err := tools.Validate(t.Context())
 	if err != nil {
 		t.Errorf("Validate() error = %v, want nil", err)
 	}
@@ -105,7 +104,7 @@ func TestShellConfigTools_NoConfigFiles(t *testing.T) {
 		t.Errorf("Validate() output = %q, want %q", got, want)
 	}
 
-	out, err = tools.Install(context.Background())
+	out, err = tools.Install(t.Context())
 	if err != nil {
 		t.Errorf("Install() error = %v, want nil", err)
 	}
@@ -121,7 +120,7 @@ func TestShellConfigTools_Validate_GroupsByFileAndCountsMissing(t *testing.T) {
 	writeShellConfig(t, home, ".bashrc", "command -v direnv\n")
 	tools := &ShellConfigTools{checker: checkerFor(home, "fzf")}
 
-	out, err := tools.Validate(context.Background())
+	out, err := tools.Validate(t.Context())
 
 	if err == nil || !strings.Contains(err.Error(), "2 tool(s) referenced in shell config are not available") {
 		t.Errorf("Validate() error = %v, want it to count 2 missing tools", err)
@@ -143,10 +142,10 @@ func TestShellConfigTools_Validate_AllAvailable(t *testing.T) {
 	writeShellConfig(t, home, ".profile", "which fzf\n")
 	tools := &ShellConfigTools{checker: checkerFor(home, "fzf")}
 
-	if _, err := tools.Validate(context.Background()); err != nil {
+	if _, err := tools.Validate(t.Context()); err != nil {
 		t.Errorf("Validate() error = %v, want nil", err)
 	}
-	if _, err := tools.Install(context.Background()); err != nil {
+	if _, err := tools.Install(t.Context()); err != nil {
 		t.Errorf("Install() error = %v, want nil", err)
 	}
 }
@@ -156,7 +155,7 @@ func TestShellConfigTools_Install_ListsMissingTools(t *testing.T) {
 	writeShellConfig(t, home, ".bash_profile", "which fzf\ncommand -v direnv\nwhich go\n")
 	tools := &ShellConfigTools{checker: checkerFor(home, "go")}
 
-	out, err := tools.Install(context.Background())
+	out, err := tools.Install(t.Context())
 
 	if err == nil {
 		t.Fatal("Install() should fail: missing tools cannot be installed automatically")
@@ -169,7 +168,7 @@ func TestShellConfigTools_Install_ListsMissingTools(t *testing.T) {
 func TestShellConfigTools_Uninstall(t *testing.T) {
 	tools := &ShellConfigTools{checker: checkerFor(t.TempDir())}
 
-	out, err := tools.Uninstall(context.Background())
+	out, err := tools.Uninstall(t.Context())
 	if err != nil {
 		t.Errorf("Uninstall() error = %v, want nil", err)
 	}

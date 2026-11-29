@@ -12,13 +12,6 @@ import (
 	"github.com/aallbrig/allbctl/pkg/proc"
 )
 
-// runtime.GOOS values allbctl branches on.
-const (
-	osLinux   = "linux"
-	osDarwin  = "darwin"
-	osWindows = "windows"
-)
-
 // Package manager names, as printed and as accepted by
 // `status list-packages <manager>` and `update --managers`.
 const (
@@ -90,43 +83,43 @@ type packageManager struct {
 // order they are detected and printed.
 var packageManagers = []packageManager{
 	// System package managers
-	{name: mgrDpkg, goos: osLinux, args: []string{"--get-selections"}, count: countDpkgSelections},
-	{name: mgrRpm, goos: osLinux, args: []string{"-qa"}},
+	{name: mgrDpkg, goos: goosLinux, args: []string{"--get-selections"}, count: countDpkgSelections},
+	{name: mgrRpm, goos: goosLinux, args: []string{"-qa"}},
 	// Only manually installed packages, not auto-installed dependencies.
-	{name: mgrApt, goos: osLinux, binaries: []string{"apt-mark"}, args: []string{"showmanual"}},
-	{name: mgrSnap, goos: osLinux, args: []string{argList, "--color=never"}, count: skipHeaderLines(1)},
+	{name: mgrApt, goos: goosLinux, binaries: []string{"apt-mark"}, args: []string{"showmanual"}},
+	{name: mgrSnap, goos: goosLinux, args: []string{argList, "--color=never"}, count: skipHeaderLines(1)},
 	{
-		name: mgrFlatpak, goos: osLinux,
+		name: mgrFlatpak, goos: goosLinux,
 		args:  []string{argList, "--app", "--columns=name,application"},
 		count: countFlatpakApps,
 	},
 	{
-		name: mgrDnf, goos: osLinux,
+		name: mgrDnf, goos: goosLinux,
 		args:    []string{"repoquery", "--userinstalled", "--qf", "%{name}"},
 		display: "dnf repoquery --userinstalled --qf '%{name}'",
 		count:   countNonEmptyLines,
 	},
-	{name: mgrYum, goos: osLinux, args: []string{"history", "userinstalled"}, count: countNonEmptyLines},
+	{name: mgrYum, goos: goosLinux, args: []string{"history", "userinstalled"}, count: countNonEmptyLines},
 	// Explicitly installed packages, not dependencies.
-	{name: mgrPacman, goos: osLinux, args: []string{"-Qe"}, count: countNonEmptyLines},
+	{name: mgrPacman, goos: goosLinux, args: []string{"-Qe"}, count: countNonEmptyLines},
 	{
 		// Top-level formulae and casks only.
-		name: mgrBrew, goos: osDarwin,
+		name: mgrBrew, goos: goosDarwin,
 		display: "brew leaves && brew list --cask",
 		list: func(ctx context.Context) string {
 			return runCmd(ctx, mgrBrew, "leaves") + "\n" + runCmd(ctx, mgrBrew, argList, "--cask")
 		},
 		count: countNonEmptyLines,
 	},
-	{name: mgrChoco, goos: osWindows, args: []string{argList}, count: countChocoPackages},
+	{name: mgrChoco, goos: goosWindows, args: []string{argList}, count: countChocoPackages},
 	{
 		// --accept-source-agreements keeps winget from prompting.
-		name: mgrWinget, goos: osWindows,
+		name: mgrWinget, goos: goosWindows,
 		args:    []string{argList, "--accept-source-agreements"},
 		display: "winget list",
 		count:   skipHeaderLines(2),
 	},
-	{name: mgrScoop, goos: osWindows, args: []string{argList}, count: skipHeaderLines(2)},
+	{name: mgrScoop, goos: goosWindows, args: []string{argList}, count: skipHeaderLines(2)},
 
 	// Programming runtime package managers (cross-platform), global installs only.
 	{name: mgrNpm, args: []string{argList, "-g", "--depth=0"}, count: countNpmTopLevel},

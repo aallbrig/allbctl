@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"io"
 	"os"
 	"runtime"
@@ -46,7 +45,7 @@ func captureStatusStdout(t *testing.T, fn func()) string {
 }
 
 func TestPrintSystemInfo_Output(t *testing.T) {
-	output := captureStatusStdout(t, func() { printSystemInfo(context.Background()) })
+	output := captureStatusStdout(t, func() { printSystemInfo(t.Context()) })
 
 	// Check for expected sections (neofetch-style output)
 	if !strings.Contains(output, "@") {
@@ -82,7 +81,7 @@ func Test_GetPackageManagerVersion(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			version := getPackageManagerVersion(context.Background(), tt.manager)
+			version := getPackageManagerVersion(t.Context(), tt.manager)
 			// Version might be empty if manager not installed, that's ok
 			t.Logf("Manager %s version: %s", tt.manager, version)
 		})
@@ -90,7 +89,7 @@ func Test_GetPackageManagerVersion(t *testing.T) {
 }
 
 func Test_DetectAIAgents(t *testing.T) {
-	agents := detectAIAgents(context.Background())
+	agents := detectAIAgents(t.Context())
 	// May be empty if no AI agents installed, that's ok
 	t.Logf("Detected AI agents: %v", agents)
 
@@ -117,7 +116,7 @@ func Test_GetAIAgentVersion(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			version := getAIAgentVersion(context.Background(), tt.agent)
+			version := getAIAgentVersion(t.Context(), tt.agent)
 			// Version might be empty if agent not installed
 			t.Logf("Agent %s version: %s", tt.agent, version)
 		})
@@ -138,7 +137,7 @@ func Test_GetVersionManagerVersion(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			version := getVersionManagerVersion(context.Background(), tt.manager)
+			version := getVersionManagerVersion(t.Context(), tt.manager)
 			// Version might be empty if manager not installed
 			t.Logf("Version manager %s version: %s", tt.manager, version)
 		})
@@ -146,7 +145,7 @@ func Test_GetVersionManagerVersion(t *testing.T) {
 }
 
 func Test_GetDetailedCPUInfo(t *testing.T) {
-	cpuDetails := getDetailedCPUInfo(context.Background())
+	cpuDetails := getDetailedCPUInfo(t.Context())
 
 	// Should always have some basic info
 	if cpuDetails.ModelName == "" || cpuDetails.ModelName == "Unknown" {
@@ -164,7 +163,7 @@ func Test_GetDetailedCPUInfo(t *testing.T) {
 }
 
 func Test_GetDetailedGPUInfo(t *testing.T) {
-	gpus := getDetailedGPUInfo(context.Background())
+	gpus := getDetailedGPUInfo(t.Context())
 
 	// May be empty on systems without GPU, that's ok
 	t.Logf("Detected %d GPU(s)", len(gpus))
@@ -180,7 +179,7 @@ func Test_GetDetailedGPUInfo(t *testing.T) {
 func Test_GetDetailedGPUInfo_MultipleGPUs(t *testing.T) {
 	// This test verifies that the function can detect multiple GPUs
 	// on systems with both integrated and discrete GPUs (e.g., Intel + NVIDIA)
-	gpus := getDetailedGPUInfo(context.Background())
+	gpus := getDetailedGPUInfo(t.Context())
 
 	t.Logf("Detected %d GPU(s)", len(gpus))
 
@@ -313,7 +312,7 @@ func Test_PrintGPUInfo(t *testing.T) {
 }
 
 func Test_DetectBrowsers(t *testing.T) {
-	browsers := detectBrowsers(context.Background())
+	browsers := detectBrowsers(t.Context())
 
 	// May be empty on systems without browsers, that's ok
 	t.Logf("Detected %d browser(s)", len(browsers))

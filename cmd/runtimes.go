@@ -29,7 +29,7 @@ This is the same output shown in the 'Runtimes:' section of 'allbctl status'.`,
 
 // PrintRuntimes outputs the runtimes in inline format (same as status command)
 func PrintRuntimes(ctx context.Context) {
-	runtimesInline := detectRuntimesInlineContext(ctx)
+	runtimesInline := detectRuntimesInline(ctx)
 	if runtimesInline != "" {
 		fmt.Println(runtimesInline)
 	} else {

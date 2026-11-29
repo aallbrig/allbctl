@@ -79,7 +79,7 @@ Use --register-ssh-keys flag to enable SSH key generation and GitHub registratio
 		)
 
 		tweaker := computerSetup.NewMachineTweaker(configs)
-		_, out := tweaker.ApplyConfiguration()
+		_, out := tweaker.ApplyConfiguration(ctx)
 		fmt.Print(out.String())
 
 		telemetry.Logger.InfoContext(ctx, "bootstrap.install.finish",
@@ -116,7 +116,7 @@ var bootstrapResetCmd = &cobra.Command{
 
 		telemetry.Logger.InfoContext(ctx, "bootstrap.reset.start", "os", os.Name)
 
-		_, statusOut := tweaker.ResetConfiguration()
+		_, statusOut := tweaker.ResetConfiguration(ctx)
 		out.WriteString(statusOut.String())
 
 		telemetry.Logger.InfoContext(ctx, "bootstrap.reset.finish", "os", os.Name)
@@ -135,7 +135,7 @@ func printBootstrapStatus(ctx context.Context) {
 	}
 
 	tweaker := computerSetup.NewMachineTweaker(configProvider.GetConfiguration())
-	_, out := tweaker.ConfigurationStatusContext(ctx)
+	_, out := tweaker.ConfigurationStatus(ctx)
 
 	telemetry.Logger.InfoContext(ctx, "bootstrap.status",
 		"os", os.Name,

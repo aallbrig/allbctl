@@ -54,7 +54,7 @@ func TestGroupName(t *testing.T) {
 
 func TestEmptyGroupIsAnError(t *testing.T) {
 	group := model.MachineConfigurationGroup{GroupName: "Tools"}
-	ctx := context.Background()
+	ctx := t.Context()
 
 	operations := map[string]func(context.Context) (*bytes.Buffer, error){
 		"Validate":  group.Validate,
@@ -78,7 +78,7 @@ func TestGroupValidate(t *testing.T) {
 			GroupName: "Tools",
 			Configs:   []model.IMachineConfiguration{fakeConfig{name: "a"}, fakeConfig{name: "b"}},
 		}
-		out, err := group.Validate(context.Background())
+		out, err := group.Validate(t.Context())
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -95,7 +95,7 @@ func TestGroupValidate(t *testing.T) {
 				fakeConfig{name: "b"},
 			},
 		}
-		out, err := group.Validate(context.Background())
+		out, err := group.Validate(t.Context())
 		if !errors.Is(err, errBoom) {
 			t.Fatalf("err = %v, want it to wrap errBoom", err)
 		}
@@ -118,7 +118,7 @@ func TestGroupInstallOnlyInstallsInvalidMembers(t *testing.T) {
 		},
 	}
 
-	out, err := group.Install(context.Background())
+	out, err := group.Install(t.Context())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestGroupInstallReportsInstallFailures(t *testing.T) {
 		},
 	}
 
-	_, err := group.Install(context.Background())
+	_, err := group.Install(t.Context())
 	if !errors.Is(err, errBoom) {
 		t.Fatalf("err = %v, want it to wrap the install error", err)
 	}
@@ -158,7 +158,7 @@ func TestGroupUninstallRunsInReverse(t *testing.T) {
 		},
 	}
 
-	out, err := group.Uninstall(context.Background())
+	out, err := group.Uninstall(t.Context())
 	if !errors.Is(err, errBoom) {
 		t.Fatalf("err = %v, want it to wrap the uninstall error", err)
 	}

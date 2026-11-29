@@ -189,5 +189,5 @@ func withUpdateHint(ctx context.Context, name, version string) string {
 	if version == "" {
 		return ""
 	}
-	return formatVersionWithUpdateContext(ctx, name, version)
+	return formatVersionWithUpdate(ctx, name, version)
 }

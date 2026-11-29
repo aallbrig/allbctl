@@ -56,23 +56,15 @@ The same `task` targets back every layer, so they cannot drift apart:
 | Generated CLI docs in sync | `task docs-check` |
 | Taskfiles ≤ 500 lines each | `task taskfile-loc` |
 
-### Lint strictness and the legacy ratchet
+### Lint strictness
 
 `.golangci.yml` enables a strict linter set, including cyclomatic complexity
 (`gocyclo`/`cyclop` ≤ 15), cognitive complexity (`gocognit` ≤ 20), function
-length and `gosec`. **All new code must pass it.**
+length and `gosec`. It applies to **every file**: there is no baseline and no
+per-file exemption list. If the config and the code disagree, change the code.
 
-Files that predate the strict config are listed, per linter, in the
-"Legacy debt ratchet" block at the bottom of `.golangci.yml`. That list may
-only shrink:
-
-1. Fix the findings in a file.
-2. Run `task lint-ratchet` to regenerate the block.
-3. Commit both. CI runs `task lint-ratchet:check` and fails if the list is
-   stale or would need to grow.
-
-Do not add `//nolint` without a specific linter name and a reason — the
-config rejects bare directives.
+`//nolint` is for verified false positives only and must name the linter and
+give a reason — the config rejects bare directives.
 
 ### Rules for code that touches the host
 

@@ -1,9 +1,9 @@
 # Strict golangci-lint (v2) configuration for allbctl.
 #
-# Policy: every linter below applies to all NEW code. Files that predate this
-# config are listed under "Legacy debt ratchet" at the bottom, per linter.
-# Entries may only ever be REMOVED from that list (after fixing the file) —
-# never added. When the list is empty the whole codebase is strict.
+# Policy: every linter below applies to every file. There is no baseline and
+# no per-file exemption list — if the config and the code disagree, the code
+# changes. A //nolint needs a named linter and a reason, and is the rare
+# exception for a verified false positive.
 version: "2"
 
 run:
@@ -143,60 +143,6 @@ linters:
         linters: [gosec]
         text: "G204|G304|G306|G703"
 
-      # ── Legacy debt ratchet (remove entries, never add) ──────────────────
-      # LEGACY-RATCHET-BEGIN
-      - linters: [contextcheck]
-        path: ^(cmd/cloudnative\.go|cmd/security\.go|cmd/status\.go|cmd/update\.go|pkg/telemetry/telemetry\.go)$
-      - linters: [cyclop]
-        path: ^(cmd/db\.go|cmd/listpackages\.go|cmd/network\.go|cmd/ports\.go|cmd/projects\.go|cmd/runtime_detector\.go|cmd/security\.go|cmd/status\.go|pkg/osagnostic/ShellConfigToolChecker\.go|pkg/telemetry/telemetry\.go)$
-      - linters: [depguard]
-        path: ^(pkg/model/MachineConfigurationGroup\.go)$
-      - linters: [dupl]
-        path: ^(cmd/containers\.go|cmd/ports\.go)$
-      - linters: [errcheck]
-        path: ^(cmd/commands_test\.go|cmd/integration_test\.go|cmd/network\.go|cmd/network_test\.go|cmd/projects_test\.go|cmd/status_perf_test\.go|cmd/status_test\.go|cmd/updates\.go|pkg/computersetup/dotfiles/DotfilesSetup\.go|pkg/computersetup/dotfiles/dotfiles_status\.go|pkg/osagnostic/ExpectedDirectory\.go|pkg/osagnostic/ExpectedEnvVar\.go|pkg/osagnostic/InstallableCommand\.go|pkg/osagnostic/SSHKeyGitHubRegistration\.go|pkg/osagnostic/ShellConfigToolChecker\.go|pkg/osagnostic/ShellConfigTools\.go|pkg/proc/proc_test\.go|pkg/status/check\.go|pkg/status/check_test\.go|pkg/status/envvar_checker_test\.go)$
-      - linters: [funlen]
-        path: ^(cmd/listpackages\.go|cmd/network\.go|cmd/ports\.go|cmd/runtime_detector\.go|cmd/status\.go|cmd/update\.go|pkg/telemetry/telemetry\.go)$
-      - linters: [gocognit]
-        path: ^(cmd/cloudnative\.go|cmd/db\.go|cmd/listpackages\.go|cmd/network\.go|cmd/ports\.go|cmd/projects\.go|cmd/runtime_detector\.go|cmd/security\.go|cmd/status\.go|cmd/update\.go|pkg/osagnostic/ShellConfigToolChecker\.go|pkg/telemetry/telemetry\.go)$
-      - linters: [goconst]
-        path: ^(cmd/cloudnative\.go|cmd/containers\.go|cmd/db\.go|cmd/listpackages\.go|cmd/network\.go|cmd/ports\.go|cmd/projects\.go|cmd/runtime_detector\.go|cmd/security\.go|cmd/status\.go|cmd/systemctl\.go|cmd/update\.go|cmd/updates\.go|cmd/version\.go|pkg/languages/extensions\.go)$
-      - linters: [gocritic]
-        path: ^(cmd/cloudnative\.go|cmd/network\.go|cmd/projects\.go|cmd/root\.go|cmd/status\.go|pkg/osagnostic/ExpectedDirectory\.go|pkg/osagnostic/SSHKeyGitHubRegistration\.go|pkg/status/check\.go)$
-      - linters: [gocyclo]
-        path: ^(cmd/db\.go|cmd/listpackages\.go|cmd/network\.go|cmd/ports\.go|cmd/projects\.go|cmd/runtime_detector\.go|cmd/security\.go|cmd/status\.go|pkg/osagnostic/ShellConfigToolChecker\.go|pkg/telemetry/telemetry\.go)$
-      - linters: [gosec]
-        path: ^(cmd/cloudnative\.go|cmd/commands_test\.go|cmd/db\.go|cmd/gendocs\.go|cmd/integration_test\.go|cmd/listpackages\.go|cmd/network\.go|cmd/network_test\.go|cmd/projects\.go|cmd/projects_test\.go|cmd/runtime_detector\.go|cmd/status\.go|cmd/status_perf_test\.go|cmd/status_test\.go|pkg/cache/filecache\.go|pkg/computersetup/dotfiles/DotfilesSetup\.go|pkg/externalapi/github\.go|pkg/languages/detect\.go|pkg/osagnostic/ExpectedDirectory_test\.go|pkg/osagnostic/InstallableCommand\.go|pkg/osagnostic/OperatingSystem\.go|pkg/osagnostic/SSHKeyGitHubRegistration\.go|pkg/osagnostic/ShellConfigToolChecker\.go|pkg/osagnostic/ShellConfigTools\.go|pkg/status/check\.go|pkg/status/check_test\.go)$
-      - linters: [govet]
-        path: ^(pkg/computersetup/dotfiles/dotfiles_status_test\.go)$
-      - linters: [lll]
-        path: ^(cmd/bootstrap\.go|cmd/listpackages\.go|cmd/listpackages_test\.go|cmd/projects\.go|cmd/projects_test\.go|cmd/runtime_detector\.go|cmd/status\.go|cmd/update\.go|pkg/telemetry/telemetry\.go)$
-      - linters: [maintidx]
-        path: ^(cmd/ports\.go|cmd/status\.go)$
-      - linters: [modernize]
-        path: ^(cmd/updates\.go)$
-      - linters: [nestif]
-        path: ^(cmd/db\.go|cmd/listpackages\.go|cmd/network\.go|cmd/ports\.go|cmd/projects\.go|cmd/runtime_detector\.go|cmd/security\.go|cmd/status\.go)$
-      - linters: [nilerr]
-        path: ^(cmd/projects\.go|cmd/updates\.go|pkg/osagnostic/ExpectedDirectory\.go|pkg/osagnostic/ExpectedEnvVar\.go)$
-      - linters: [noctx]
-        path: ^(cmd/cloudnative\.go|cmd/containers\.go|cmd/db\.go|cmd/git\.go|cmd/listpackages\.go|cmd/network\.go|cmd/ports\.go|cmd/projects\.go|cmd/runtime_detector\.go|cmd/status\.go|cmd/systemctl\.go|cmd/update\.go|cmd/updates\.go|pkg/computersetup/dotfiles/DotfilesSetup\.go|pkg/languages/detect\.go|pkg/osagnostic/InstallableCommand\.go|pkg/osagnostic/SSHKeyGitHubRegistration\.go)$
-      - linters: [nolintlint]
-        path: ^(cmd/listpackages\.go|cmd/network\.go|cmd/projects_test\.go|cmd/status_perf_test\.go|cmd/update\.go|cmd/updates\.go|pkg/status/check_test\.go|pkg/telemetry/telemetry\.go)$
-      - linters: [perfsprint]
-        path: ^(pkg/computersetup/dotfiles/DotfilesSetup\.go|pkg/osagnostic/ExpectedDirectory\.go|pkg/osagnostic/ExpectedEnvVar\.go|pkg/osagnostic/InstallableCommand\.go|pkg/osagnostic/SSHKeyGitHubRegistration\.go|pkg/osagnostic/ShellConfigTools\.go)$
-      - linters: [prealloc]
-        path: ^(cmd/db\.go|cmd/listpackages_test\.go|pkg/osagnostic/ShellConfigToolChecker\.go)$
-      - linters: [revive]
-        path: ^(cmd/bootstrap\.go|cmd/cloudnative\.go|cmd/containers\.go|cmd/db\.go|cmd/gendocs\.go|cmd/git\.go|cmd/listpackages_test\.go|cmd/network\.go|cmd/ports\.go|cmd/projects\.go|cmd/root\.go|cmd/runtime_detector\.go|cmd/runtimes\.go|cmd/security\.go|cmd/status\.go|cmd/systemctl\.go|cmd/update\.go|cmd/updates\.go|cmd/version\.go|pkg/cache/filecache\.go|pkg/computersetup/MachineIdentifier\.go|pkg/computersetup/MachineTweaker\.go|pkg/computersetup/dotfiles/DotfilesSetup\.go|pkg/computersetup/providers/LinuxConfigurationProvider\.go|pkg/computersetup/providers/MacbookConfigurationProvider\.go|pkg/computersetup/providers/WindowsConfigurationProvider\.go|pkg/externalapi/github\.go|pkg/externalcmd/git\.go|pkg/languages/detect\.go|pkg/model/IMachineConfiguration\.go|pkg/model/IMachineConfigurationProvider\.go|pkg/model/MachineConfigurationGroup\.go|pkg/osagnostic/ExpectedDirectory\.go|pkg/osagnostic/ExpectedEnvVar\.go|pkg/osagnostic/InstallableCommand\.go|pkg/osagnostic/OperatingSystem\.go|pkg/osagnostic/SSHKeyGitHubRegistration\.go|pkg/osagnostic/ShellConfigToolChecker\.go|pkg/osagnostic/ShellConfigTools\.go|pkg/status/check\.go|pkg/status/envvar_checker\.go)$
-      - linters: [testifylint]
-        path: ^(pkg/status/envvar_checker_test\.go)$
-      - linters: [unparam]
-        path: ^(pkg/computersetup/dotfiles/dotfiles_status_test\.go)$
-      - linters: [whitespace]
-        path: ^(pkg/computersetup/MachineTweaker\.go|pkg/model/MachineConfigurationGroup\.go)$
-      # LEGACY-RATCHET-END
-
 formatters:
   enable:
     - gofmt
@@ -209,6 +155,5 @@ formatters:
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
-  # Report every linter's finding on a line, not just the first; the legacy
-  # ratchet generator depends on seeing all of them.
+  # Report every linter's finding on a line, not just the first.
   uniq-by-line: false

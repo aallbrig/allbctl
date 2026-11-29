@@ -124,7 +124,7 @@ func TestSSHKey_Validate(t *testing.T) {
 				writeKey(t, registration, tc.key)
 			}
 
-			out, err := registration.Validate(context.Background())
+			out, err := registration.Validate(t.Context())
 
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Validate() error = %v, want %v", err, tc.wantErr)
@@ -151,7 +151,7 @@ func TestSSHKey_Validate_UnreadableKey(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	out, err := registration.Validate(context.Background())
+	out, err := registration.Validate(t.Context())
 	if err == nil {
 		t.Fatal("Validate() should fail when the key cannot be read")
 	}
@@ -176,7 +176,7 @@ func TestSSHKey_Install_GeneratesAndRegistersAMissingKey(t *testing.T) {
 		return base.combinedOutput(ctx, name, args...)
 	}
 
-	out, err := registration.Install(context.Background())
+	out, err := registration.Install(t.Context())
 	if err != nil {
 		t.Fatalf("Install() error = %v\n%s", err, out)
 	}
@@ -207,7 +207,7 @@ func TestSSHKey_Install_DoesNothingWhenAlreadyRegistered(t *testing.T) {
 	registration := registrationOn(t, fake)
 	writeKey(t, registration, "ssh-rsa "+testPublicBlob+"\n")
 
-	if _, err := registration.Install(context.Background()); err != nil {
+	if _, err := registration.Install(t.Context()); err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
 	if want := []string{ghListKeys}; !slices.Equal(fake.commands, want) {
@@ -220,7 +220,7 @@ func TestSSHKey_Install_FallsBackWhenHostnameIsUnknown(t *testing.T) {
 	registration := registrationOn(t, fake)
 	writeKey(t, registration, "ssh-rsa "+testPublicBlob+"\n")
 
-	if _, err := registration.Install(context.Background()); err != nil {
+	if _, err := registration.Install(t.Context()); err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
 	last := fake.commands[len(fake.commands)-1]
@@ -290,7 +290,7 @@ func TestSSHKey_Install_ReportsFailures(t *testing.T) {
 				writeKey(t, registration, tc.key)
 			}
 
-			out, err := registration.Install(context.Background())
+			out, err := registration.Install(t.Context())
 
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("Install() error = %v, want %v", err, tc.wantErr)
@@ -311,7 +311,7 @@ func TestSSHKey_Install_ReportsFailures(t *testing.T) {
 func TestSSHKey_Uninstall(t *testing.T) {
 	fake := &fakeHost{installed: []string{"gh"}}
 
-	out, err := registrationOn(t, fake).Uninstall(context.Background())
+	out, err := registrationOn(t, fake).Uninstall(t.Context())
 	if err != nil {
 		t.Errorf("Uninstall() error = %v, want nil", err)
 	}

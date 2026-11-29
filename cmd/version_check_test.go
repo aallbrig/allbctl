@@ -242,7 +242,7 @@ func TestLookupVersionUpdate_WithoutNetwork(t *testing.T) {
 }
 
 func TestFormatVersionWithUpdate_UnknownTool(t *testing.T) {
-	if got := formatVersionWithUpdate("unknown-tool", "1.0.0"); got != "1.0.0" {
+	if got := formatVersionWithUpdate(t.Context(), "unknown-tool", "1.0.0"); got != "1.0.0" {
 		t.Errorf("formatVersionWithUpdate(unknown-tool) = %q, want the current version unchanged", got)
 	}
 }

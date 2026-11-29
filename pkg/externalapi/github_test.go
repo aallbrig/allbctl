@@ -1,7 +1,6 @@
 package externalapi
 
 import (
-	"context"
 	"strings"
 	"testing"
 )
@@ -48,7 +47,7 @@ func TestGetGithubClientWiresBothServices(t *testing.T) {
 	var provider IGithubClientProvider = &GithubClientProvider{}
 
 	// Building a client is purely local; no request is made.
-	client, err := provider.GetGithubClient(context.Background(), "placeholder-value")
+	client, err := provider.GetGithubClient(t.Context(), "placeholder-value")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

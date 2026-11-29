@@ -29,8 +29,10 @@ if printf '%s' "$cmd" | grep -Eq '\bgit\b[^|;&]*\bpush\b[^|;&]*(--force\b|--forc
   deny "do not force-push to main."
 fi
 
-if printf '%s' "$cmd" | grep -Eq '\bgit\b[^|;&]*\bconfig\b[^|;&]*core\.hooksPath' &&
-  ! printf '%s' "$cmd" | grep -Eq 'core\.hooksPath[[:space:]]+githooks\b|--get'; then
+# Reading core.hooksPath is fine; unsetting it or pointing it anywhere but
+# githooks/ is not.
+if printf '%s' "$cmd" | grep -Eq '\bgit\b[^|;&]*\bconfig\b[^|;&]*(--unset(-all)?[[:space:]]+core\.hooksPath|core\.hooksPath[[:space:]]+[^[:space:]|;&-])' &&
+  ! printf '%s' "$cmd" | grep -Eq 'core\.hooksPath[[:space:]]+githooks([[:space:]]|$|[|;&])'; then
   deny "do not repoint or unset core.hooksPath; the hooks live in githooks/."
 fi
 

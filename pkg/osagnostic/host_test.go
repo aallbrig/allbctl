@@ -78,7 +78,7 @@ func TestDefaultHostIsUsedForZeroValue(t *testing.T) {
 func TestHostRunAppliesTheTimeout(t *testing.T) {
 	fake := &fakeHost{}
 
-	if _, err := fake.host().run(context.Background(), time.Minute, "tool", "arg"); err != nil {
+	if _, err := fake.host().run(t.Context(), time.Minute, "tool", "arg"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 

@@ -89,8 +89,17 @@ func (e ExpectedDirectory) Install(ctx context.Context) (*bytes.Buffer, error) {
 	return out, nil
 }
 
-// Uninstall removes the directory and everything in it. A missing path, or
-// a path that is not a directory, is left alone.
+// ErrDirectoryNotEmpty is returned (wrapped) by Uninstall when the directory
+// still has contents.
+var ErrDirectoryNotEmpty = errors.New("directory is not empty")
+
+// Uninstall removes the directory only if it is empty. A missing path, or a
+// path that is not a directory, is left alone.
+//
+// It deliberately never deletes contents: expected directories are places
+// like ~/src and ~/bin, and resetting a machine's bootstrap state must not
+// be able to destroy the user's work. A non-empty directory is reported with
+// ErrDirectoryNotEmpty and left exactly as it was.
 func (e ExpectedDirectory) Uninstall(_ context.Context) (*bytes.Buffer, error) {
 	out := bytes.NewBufferString("")
 
@@ -104,5 +113,15 @@ func (e ExpectedDirectory) Uninstall(_ context.Context) (*bytes.Buffer, error) {
 		return out, nil
 	}
 
-	return out, os.RemoveAll(e.Path)
+	entries, err := os.ReadDir(e.Path)
+	if err != nil {
+		return out, err
+	}
+	if len(entries) > 0 {
+		return out, fmt.Errorf("%s: %w (left untouched)", e.Path, ErrDirectoryNotEmpty)
+	}
+
+	// os.Remove, not RemoveAll: if something appears between the check and
+	// here, the removal fails instead of deleting it.
+	return out, os.Remove(e.Path)
 }

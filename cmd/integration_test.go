@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"runtime"
@@ -170,7 +169,7 @@ func contains(slice []string, item string) bool {
 
 // TestStatusCommandSections verifies status command output has documented sections
 func TestStatusCommandSections(t *testing.T) {
-	output := captureOutput(func() { printSystemInfo(context.Background()) })
+	output := captureOutput(func() { printSystemInfo(t.Context()) })
 
 	// Verify documented sections exist
 	expectedSections := []string{

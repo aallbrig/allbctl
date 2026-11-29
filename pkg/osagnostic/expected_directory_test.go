@@ -1,7 +1,6 @@
 package osagnostic
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -21,7 +20,7 @@ func TestExpectedDirectory_Validate_NonExistentDirectory(t *testing.T) {
 	nonExistentPath := filepath.Join(tmpDir, "does-not-exist")
 
 	ed := NewExpectedDirectory(nonExistentPath)
-	out, err := ed.Validate(context.Background())
+	out, err := ed.Validate(t.Context())
 
 	// A missing directory must fail validation: that error is what makes the
 	// bootstrap install step create it.
@@ -49,7 +48,7 @@ func TestExpectedDirectory_Validate_ExistingDirectory(t *testing.T) {
 	}
 
 	ed := NewExpectedDirectory(existingDir)
-	out, err := ed.Validate(context.Background())
+	out, err := ed.Validate(t.Context())
 
 	if err != nil {
 		t.Errorf("Validate() should not return error for existing directory, got: %v", err)
@@ -69,7 +68,7 @@ func TestExpectedDirectory_Validate_FileInsteadOfDirectory(t *testing.T) {
 	}
 
 	ed := NewExpectedDirectory(filePath)
-	out, err := ed.Validate(context.Background())
+	out, err := ed.Validate(t.Context())
 
 	if err == nil {
 		t.Error("Validate() should return error when path is a file, not a directory")
@@ -88,7 +87,7 @@ func TestExpectedDirectory_Install_CreatesMissingDirectory(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "parent", "src")
 	ed := NewExpectedDirectory(target)
 
-	out, err := ed.Install(context.Background())
+	out, err := ed.Install(t.Context())
 	if err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
@@ -101,7 +100,7 @@ func TestExpectedDirectory_Install_CreatesMissingDirectory(t *testing.T) {
 		t.Errorf("Install() output = %q, want a 'Created directory' line", out)
 	}
 
-	if _, err = ed.Validate(context.Background()); err != nil {
+	if _, err = ed.Validate(t.Context()); err != nil {
 		t.Errorf("Validate() after Install() = %v, want nil", err)
 	}
 }
@@ -113,7 +112,7 @@ func TestExpectedDirectory_Install_LeavesExistingDirectoryAlone(t *testing.T) {
 		t.Fatalf("write marker: %v", err)
 	}
 
-	out, err := NewExpectedDirectory(target).Install(context.Background())
+	out, err := NewExpectedDirectory(target).Install(t.Context())
 	if err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
@@ -131,7 +130,7 @@ func TestExpectedDirectory_Install_FailsOnConflictingFile(t *testing.T) {
 		t.Fatalf("write file: %v", err)
 	}
 
-	out, err := NewExpectedDirectory(filePath).Install(context.Background())
+	out, err := NewExpectedDirectory(filePath).Install(t.Context())
 	if err == nil {
 		t.Fatal("Install() should fail when a file occupies the path")
 	}
@@ -143,13 +142,13 @@ func TestExpectedDirectory_Install_FailsOnConflictingFile(t *testing.T) {
 	}
 }
 
-func TestExpectedDirectory_Uninstall_RemovesDirectory(t *testing.T) {
+func TestExpectedDirectory_Uninstall_RemovesEmptyDirectory(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "src")
-	if err := os.MkdirAll(filepath.Join(target, "nested"), 0o750); err != nil {
+	if err := os.MkdirAll(target, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	if _, err := NewExpectedDirectory(target).Uninstall(context.Background()); err != nil {
+	if _, err := NewExpectedDirectory(target).Uninstall(t.Context()); err != nil {
 		t.Fatalf("Uninstall() error = %v", err)
 	}
 	if _, statErr := os.Stat(target); !os.IsNotExist(statErr) {
@@ -160,7 +159,7 @@ func TestExpectedDirectory_Uninstall_RemovesDirectory(t *testing.T) {
 func TestExpectedDirectory_Uninstall_MissingDirectoryIsNotAnError(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "never-created")
 
-	if _, err := NewExpectedDirectory(target).Uninstall(context.Background()); err != nil {
+	if _, err := NewExpectedDirectory(target).Uninstall(t.Context()); err != nil {
 		t.Errorf("Uninstall() error = %v, want nil", err)
 	}
 }
@@ -171,10 +170,32 @@ func TestExpectedDirectory_Uninstall_LeavesConflictingFileAlone(t *testing.T) {
 		t.Fatalf("write file: %v", err)
 	}
 
-	if _, err := NewExpectedDirectory(filePath).Uninstall(context.Background()); err != nil {
+	if _, err := NewExpectedDirectory(filePath).Uninstall(t.Context()); err != nil {
 		t.Errorf("Uninstall() error = %v, want nil", err)
 	}
 	if _, statErr := os.Stat(filePath); statErr != nil {
 		t.Errorf("Uninstall() removed a file it does not own: %v", statErr)
+	}
+}
+
+// Regression test: resetting bootstrap state must never destroy the user's
+// work. Expected directories are places like ~/src.
+func TestExpectedDirectory_Uninstall_RefusesNonEmptyDirectory(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "src")
+	keep := filepath.Join(target, "project", "main.go")
+	if err := os.MkdirAll(filepath.Dir(keep), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keep, []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := NewExpectedDirectory(target).Uninstall(t.Context())
+
+	if !errors.Is(err, ErrDirectoryNotEmpty) {
+		t.Errorf("Uninstall() error = %v, want ErrDirectoryNotEmpty", err)
+	}
+	if _, statErr := os.Stat(keep); statErr != nil {
+		t.Fatalf("Uninstall() deleted the directory's contents: %v", statErr)
 	}
 }

@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
 
 	"github.com/shirou/gopsutil/v4/host"
@@ -18,13 +16,6 @@ import (
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
-// runtime.GOOS values the status command branches on.
-const (
-	goosLinux   = "linux"
-	goosDarwin  = "darwin"
-	goosWindows = "windows"
-)
-
 // statusUnknown is shown wherever a value could not be determined.
 const statusUnknown = "Unknown"
 
@@ -33,10 +24,7 @@ var StatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Display system information (like neofetch)",
 	Run: func(cmd *cobra.Command, _ []string) {
-		ctx := cmd.Context()
-		if ctx == nil {
-			ctx = context.Background()
-		}
+		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.printSystemInfo",
 			trace.WithAttributes(attribute.String("command", "status")),
 		)
@@ -132,7 +120,7 @@ func countRuntimes(runtimesInline string) int {
 // printSystemInfo collects and prints system information in a structured format
 func printSystemInfo(ctx context.Context) {
 	// Start package detection early (runs in background)
-	packagesFuture := StartPackageSummary()
+	packagesFuture := startPackageSummary(ctx)
 
 	summary := gatherSystemSummary(ctx)
 	fmt.Print(formatStatusHeader(summary.User, summary.Hostname, Version, Commit))
@@ -156,19 +144,19 @@ func printSystemInfo(ctx context.Context) {
 	fmt.Printf("Hardware:  %s\n", summary.Hardware)
 
 	// Runtimes (using shared function)
-	runtimesInline := detectRuntimesInlineContext(ctx)
+	runtimesInline := detectRuntimesInline(ctx)
 	if runtimesInline != "" {
 		fmt.Printf("Runtimes:  %s\n", runtimesInline)
 	}
 
 	// Databases summary
-	PrintDatabaseSummaryForStatus()
+	PrintDatabaseSummaryForStatus(ctx)
 	fmt.Println()
 
 	printNetworkInfo(ctx)
 	fmt.Println()
 
-	printPortsSummary()
+	printPortsSummary(ctx)
 	fmt.Println()
 
 	browsers := detectBrowsers(ctx)
@@ -225,40 +213,4 @@ func recordStatusTelemetry(ctx context.Context, summary systemSummary, diskCount
 		attribute.Int("runtime_count", runtimeCount),
 		attribute.Int("browser_count", len(browsers)),
 	)
-}
-
-// getRouterIP gets the default gateway IP (exported for network subcommand)
-//
-// It still runs its commands with exec.Command: gatherNetworkDetails in
-// network.go calls it without a context, and running them through pkg/proc
-// from here would make that caller fail contextcheck. Once network.go passes
-// a context, call routerIP(ctx) from status_network.go there and delete this
-// function.
-func getRouterIP() string {
-	switch runtime.GOOS {
-	case goosLinux:
-		cmd := exec.Command("sh", "-c", "ip route | grep default | awk '{print $3}' | head -n1")
-		if out, err := cmd.Output(); err == nil && len(out) > 0 {
-			return strings.TrimSpace(string(out))
-		}
-	case goosDarwin:
-		return gatewayFromCommand(exec.Command("route", "-n", "get", "default"), parseRouteGetGateway)
-	case goosWindows:
-		return gatewayFromCommand(exec.Command("ipconfig"), parseIpconfigGateway)
-	}
-
-	return statusUnknown
-}
-
-// gatewayFromCommand runs cmd and reads the default gateway from its output
-// with parse, returning "Unknown" when either fails.
-func gatewayFromCommand(cmd *exec.Cmd, parse func(output string) (string, bool)) string {
-	out, err := cmd.Output()
-	if err != nil {
-		return statusUnknown
-	}
-	if gateway, ok := parse(string(out)); ok {
-		return gateway
-	}
-	return statusUnknown
 }

@@ -60,7 +60,7 @@ func run(t *testing.T, extraEnv []string, args ...string) result {
 	t.Helper()
 
 	home := throwawayHome(t)
-	ctx, cancel := context.WithTimeout(context.Background(), commandBudget)
+	ctx, cancel := context.WithTimeout(t.Context(), commandBudget)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, binary(t), args...)

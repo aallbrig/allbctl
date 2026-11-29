@@ -76,8 +76,8 @@ func Test_RouterIP_CurrentHost(t *testing.T) {
 	gateway := routerIP(t.Context())
 	t.Logf("Default gateway detected as: %s", gateway)
 
-	if legacy := getRouterIP(); gateway != legacy {
-		t.Errorf("routerIP() = %q, but getRouterIP() = %q; the two must agree", gateway, legacy)
+	if gateway == "" {
+		t.Error("routerIP() returned an empty string; want an address or \"Unknown\"")
 	}
 }
 

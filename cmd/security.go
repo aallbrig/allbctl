@@ -15,69 +15,39 @@ import (
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
+// sshFingerprintDisplayLen is how much of an SSH key fingerprint is shown
+// before it is elided.
+const sshFingerprintDisplayLen = 20
+
+// SecurityCmd prints the SSH, GPG and kernel-keyring key inventory.
 var SecurityCmd = &cobra.Command{
 	Use:   "security",
 	Short: "Display security and authentication status",
 	Long:  `Display information about SSH keys, GPG keys, and kernel keyring.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		ctx := cmd.Context()
-		if ctx == nil {
-			ctx = context.Background()
-		}
+	Run: func(cmd *cobra.Command, _ []string) {
+		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.security")
 		defer span.End()
 		PrintSecurityInfo(ctx)
 	},
 }
 
+// SecurityInfo lists the public identifiers of the keys available to the
+// user. It never holds private key material.
 type SecurityInfo struct {
-	SSHKeys     []string
-	GPGKeys     []string
+	// SSHKeys has one "bits fingerprint comment" line per agent identity.
+	SSHKeys []string
+	// GPGKeys has one "algo/keyid - uid" line per public key.
+	GPGKeys []string
+	// KeyringInfo summarizes the Linux user keyring; empty when it has no keys.
 	KeyringInfo string
 }
 
+// PrintSecurityInfo prints the keys loaded in the SSH agent, the GPG
+// public keys and, on Linux, the user keyring summary.
 func PrintSecurityInfo(ctx context.Context) {
-	fmt.Println("Security/Authentication Status:")
-	fmt.Println()
-
-	info := gatherSecurityInfo()
-
-	// SSH Keys
-	fmt.Printf("  SSH Keys (loaded in agent):\n")
-	if len(info.SSHKeys) > 0 {
-		for _, key := range info.SSHKeys {
-			fmt.Printf("    - %s\n", key)
-		}
-	} else {
-		fmt.Printf("    No keys loaded\n")
-	}
-	fmt.Println()
-
-	// GPG Keys
-	fmt.Printf("  GPG Keys:\n")
-	if len(info.GPGKeys) > 0 {
-		for _, key := range info.GPGKeys {
-			fmt.Printf("    - %s\n", key)
-		}
-	} else {
-		fmt.Printf("    No GPG keys found\n")
-	}
-	fmt.Println()
-
-	// Kernel Keyring (Linux only)
-	if runtime.GOOS == "linux" {
-		fmt.Printf("  Kernel Keyring:\n")
-		if info.KeyringInfo != "" {
-			lines := strings.SplitSeq(info.KeyringInfo, "\n")
-			for line := range lines {
-				if strings.TrimSpace(line) != "" {
-					fmt.Printf("    %s\n", line)
-				}
-			}
-		} else {
-			fmt.Printf("    No keys in user keyring\n")
-		}
-	}
+	info := gatherSecurityInfo(ctx)
+	fmt.Print(formatSecurityInfo(info, runtime.GOOS == goosLinux))
 
 	telemetry.Logger.InfoContext(ctx, "status.security",
 		"ssh_key_count", len(info.SSHKeys),
@@ -91,85 +61,147 @@ func PrintSecurityInfo(ctx context.Context) {
 	)
 }
 
-func gatherSecurityInfo() *SecurityInfo {
+// formatSecurityInfo renders the `status security` output. The kernel
+// keyring section only exists on Linux, so it is opt-in.
+func formatSecurityInfo(info *SecurityInfo, showKeyring bool) string {
+	var b strings.Builder
+	b.WriteString("Security/Authentication Status:\n\n")
+
+	b.WriteString("  SSH Keys (loaded in agent):\n")
+	writeKeyList(&b, info.SSHKeys, "No keys loaded")
+	b.WriteString("\n")
+
+	b.WriteString("  GPG Keys:\n")
+	writeKeyList(&b, info.GPGKeys, "No GPG keys found")
+	b.WriteString("\n")
+
+	if !showKeyring {
+		return b.String()
+	}
+
+	b.WriteString("  Kernel Keyring:\n")
+	if info.KeyringInfo == "" {
+		b.WriteString("    No keys in user keyring\n")
+		return b.String()
+	}
+	for line := range strings.SplitSeq(info.KeyringInfo, "\n") {
+		if strings.TrimSpace(line) != "" {
+			fmt.Fprintf(&b, "    %s\n", line)
+		}
+	}
+	return b.String()
+}
+
+func writeKeyList(b *strings.Builder, keys []string, emptyMessage string) {
+	if len(keys) == 0 {
+		fmt.Fprintf(b, "    %s\n", emptyMessage)
+		return
+	}
+	for _, key := range keys {
+		fmt.Fprintf(b, "    - %s\n", key)
+	}
+}
+
+// gatherSecurityInfo queries ssh-add, gpg and (on Linux) keyctl. A tool
+// that is missing or fails contributes nothing.
+func gatherSecurityInfo(ctx context.Context) *SecurityInfo {
 	info := &SecurityInfo{
 		SSHKeys: []string{},
 		GPGKeys: []string{},
 	}
 
-	// Get SSH keys
-	if exists("ssh-add") {
-		out, err := proc.Output(context.Background(), "ssh-add", "-l")
-		if err == nil {
-			lines := strings.SplitSeq(strings.TrimSpace(string(out)), "\n")
-			for line := range lines {
-				if line != "" && !strings.Contains(line, "has no identities") {
-					// Parse ssh-add output: "2048 SHA256:... comment (RSA)"
-					parts := strings.Fields(line)
-					if len(parts) >= 3 {
-						// Show key size, fingerprint (shortened), and comment
-						fingerprint := parts[1]
-						if len(fingerprint) > 20 {
-							fingerprint = fingerprint[:20] + "..."
-						}
-						comment := ""
-						if len(parts) > 2 {
-							comment = strings.Join(parts[2:], " ")
-						}
-						info.SSHKeys = append(info.SSHKeys, fmt.Sprintf("%s %s %s", parts[0], fingerprint, comment))
-					}
-				}
-			}
+	if out, ok := toolOutput(ctx, "ssh-add", "-l"); ok {
+		info.SSHKeys = parseSSHAddList(out)
+	}
+	// gpg creates its home directory and starts a background daemon the
+	// first time it runs. A read-only status command must not do that, so
+	// gpg is only asked when the user already has a GnuPG home.
+	if gnupgHome.exists() {
+		if out, ok := toolOutput(ctx, "gpg", "--list-keys", "--keyid-format", "SHORT"); ok {
+			info.GPGKeys = parseGPGKeyList(out)
 		}
 	}
-
-	// Get GPG keys
-	if exists("gpg") {
-		out, err := proc.Output(context.Background(), "gpg", "--list-keys", "--keyid-format", "SHORT")
-		if err == nil {
-			lines := strings.Split(string(out), "\n")
-			var currentKey string
-			for _, line := range lines {
-				line = strings.TrimSpace(line)
-				// Look for pub lines: "pub   rsa4096/KEYID 2024-01-01 [SC]"
-				if strings.HasPrefix(line, "pub ") {
-					parts := strings.Fields(line)
-					if len(parts) >= 2 {
-						currentKey = parts[1] // e.g., "rsa4096/KEYID"
-					}
-				}
-				// Look for uid lines: "uid           [ultimate] Name <email>"
-				if strings.HasPrefix(line, "uid ") && currentKey != "" {
-					// Extract name/email
-					uidParts := strings.SplitN(line, "]", 2)
-					if len(uidParts) >= 2 {
-						uid := strings.TrimSpace(uidParts[1])
-						info.GPGKeys = append(info.GPGKeys, fmt.Sprintf("%s - %s", currentKey, uid))
-						currentKey = "" // Reset for next key
-					}
-				}
-			}
-		}
-	}
-
-	// Get kernel keyring (Linux only)
-	if runtime.GOOS == "linux" && exists("keyctl") {
-		out, err := proc.Output(context.Background(), "keyctl", "show", "@u")
-		if err == nil {
-			output := strings.TrimSpace(string(out))
-			// Count keys (lines that contain "keyring" or have key IDs)
-			lines := strings.Split(output, "\n")
-			keyCount := 0
-			for _, line := range lines {
-				if strings.Contains(line, ":") && !strings.Contains(line, "Keyring") {
-					keyCount++
-				}
-			}
-			if keyCount > 0 {
-				info.KeyringInfo = fmt.Sprintf("%d keys in user keyring", keyCount)
-			}
+	if runtime.GOOS == goosLinux {
+		if out, ok := toolOutput(ctx, "keyctl", "show", "@u"); ok {
+			info.KeyringInfo = parseKeyctlShow(out)
 		}
 	}
 
 	return info
+}
+
+// toolOutput runs an optional tool and reports whether it was installed
+// and exited successfully.
+func toolOutput(ctx context.Context, name string, args ...string) (string, bool) {
+	if !proc.Exists(name) {
+		return "", false
+	}
+	out, err := proc.OutputString(ctx, name, args...)
+	return out, err == nil
+}
+
+// parseSSHAddList turns `ssh-add -l` output into display lines. Each input
+// line is "bits fingerprint comment (type)"; the fingerprint is shortened.
+func parseSSHAddList(output string) []string {
+	keys := []string{}
+	for _, line := range outputLines(output) {
+		if line == "" || strings.Contains(line, "has no identities") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 3 {
+			continue
+		}
+		fingerprint := fields[1]
+		if len(fingerprint) > sshFingerprintDisplayLen {
+			fingerprint = fingerprint[:sshFingerprintDisplayLen] + "..."
+		}
+		keys = append(keys, fmt.Sprintf("%s %s %s", fields[0], fingerprint, strings.Join(fields[2:], " ")))
+	}
+	return keys
+}
+
+// parseGPGKeyList turns `gpg --list-keys --keyid-format SHORT` output into
+// one "algo/keyid - uid" line per key, pairing each "pub" line with the
+// first "uid" line that follows it.
+func parseGPGKeyList(output string) []string {
+	keys := []string{}
+	currentKey := ""
+	for line := range strings.SplitSeq(output, "\n") {
+		line = strings.TrimSpace(line)
+
+		// "pub   rsa4096/KEYID 2024-01-01 [SC]"
+		if strings.HasPrefix(line, "pub ") {
+			if fields := strings.Fields(line); len(fields) >= 2 {
+				currentKey = fields[1]
+			}
+			continue
+		}
+
+		// "uid           [ultimate] Name <email>"
+		if !strings.HasPrefix(line, "uid ") || currentKey == "" {
+			continue
+		}
+		if _, uid, found := strings.Cut(line, "]"); found {
+			keys = append(keys, fmt.Sprintf("%s - %s", currentKey, strings.TrimSpace(uid)))
+			currentKey = ""
+		}
+	}
+	return keys
+}
+
+// parseKeyctlShow summarizes `keyctl show @u` output as a key count, or ""
+// when the keyring holds no keys. Key rows contain "type: description";
+// the "Keyring" header row does not count.
+func parseKeyctlShow(output string) string {
+	keyCount := 0
+	for _, line := range outputLines(output) {
+		if strings.Contains(line, ":") && !strings.Contains(line, "Keyring") {
+			keyCount++
+		}
+	}
+	if keyCount == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d keys in user keyring", keyCount)
 }

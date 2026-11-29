@@ -80,7 +80,7 @@ func TestInstall_ClonesThenRunsTheInstallScript(t *testing.T) {
 		writeInstallScript(t, localPath)
 	}
 
-	out, err := d.Install(context.Background())
+	out, err := d.Install(t.Context())
 	if err != nil {
 		t.Fatalf("Install() error = %v\n%s", err, out)
 	}
@@ -119,7 +119,7 @@ func TestInstall_SkipsCloneWhenAlreadyCloned(t *testing.T) {
 	d.run = runner.run
 	writeInstallScript(t, d.LocalPath)
 
-	out, err := d.Install(context.Background())
+	out, err := d.Install(t.Context())
 	if err != nil {
 		t.Fatalf("Install() error = %v\n%s", err, out)
 	}
@@ -137,7 +137,7 @@ func TestInstall_StopsWhenCloneFails(t *testing.T) {
 	runner := &recordingRunner{fail: map[string]error{"git": want}}
 	d := uncloned(t, runner)
 
-	out, err := d.Install(context.Background())
+	out, err := d.Install(t.Context())
 
 	if !errors.Is(err, want) {
 		t.Fatalf("Install() error = %v, want the clone error", err)
@@ -159,7 +159,7 @@ func TestInstall_WarnsWhenTheInstallScriptIsMissing(t *testing.T) {
 		}
 	}
 
-	out, err := d.Install(context.Background())
+	out, err := d.Install(t.Context())
 
 	if err != nil {
 		t.Fatalf("Install() error = %v, want nil (a missing script is only a warning)", err)
@@ -179,7 +179,7 @@ func TestInstall_ReportsInstallScriptFailure(t *testing.T) {
 	d.run = runner.run
 	writeInstallScript(t, d.LocalPath)
 
-	out, err := d.Install(context.Background())
+	out, err := d.Install(t.Context())
 
 	if !errors.Is(err, want) {
 		t.Fatalf("Install() error = %v, want the script's error", err)
@@ -194,7 +194,7 @@ func TestInstall_WithoutAnInstallScriptOnlyClones(t *testing.T) {
 	d := uncloned(t, runner)
 	d.InstallScript = ""
 
-	if _, err := d.Install(context.Background()); err != nil {
+	if _, err := d.Install(t.Context()); err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
 	if len(runner.commands) != 1 || runner.commands[0][1] != "clone" {
@@ -210,7 +210,7 @@ func TestRunCommand_CapsTheCallersDeadline(t *testing.T) {
 		return nil, nil
 	}}
 
-	if _, err := d.runCommand(context.Background(), time.Minute, "tool"); err != nil {
+	if _, err := d.runCommand(t.Context(), time.Minute, "tool"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if remaining <= 0 || remaining > time.Minute {
@@ -223,7 +223,7 @@ func TestUninstall_OnlyExplains(t *testing.T) {
 	d := newDotfilesUnderHome(t)
 	d.run = runner.run
 
-	out, err := d.Uninstall(context.Background())
+	out, err := d.Uninstall(t.Context())
 
 	if err != nil {
 		t.Errorf("Uninstall() error = %v, want nil", err)

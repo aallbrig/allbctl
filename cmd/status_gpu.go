@@ -228,16 +228,6 @@ func parseWmicGPULine(line string) (GPUInfo, bool) {
 	return gpu, true
 }
 
-// containsAny reports whether s contains at least one of substrs.
-func containsAny(s string, substrs ...string) bool {
-	for _, substr := range substrs {
-		if strings.Contains(s, substr) {
-			return true
-		}
-	}
-	return false
-}
-
 // isAMDName reports whether a lower-cased GPU name belongs to AMD, including
 // ATI, which is now part of AMD.
 func isAMDName(nameLower string) bool {

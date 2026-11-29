@@ -162,11 +162,11 @@ func checkOSUpdates(ctx context.Context) (int, error) {
 	defer cancel()
 
 	switch runtime.GOOS {
-	case osLinux:
+	case goosLinux:
 		return checkLinuxUpdates(ctx)
-	case osWindows:
+	case goosWindows:
 		return checkWindowsUpdates(ctx)
-	case osDarwin:
+	case goosDarwin:
 		return checkMacOSUpdates(ctx)
 	default:
 		return 0, nil

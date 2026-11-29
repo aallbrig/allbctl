@@ -1,7 +1,6 @@
 package osagnostic
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -44,7 +43,7 @@ func TestInstallableCommand_SetPackages(t *testing.T) {
 
 func TestInstallableCommand_Validate(t *testing.T) {
 	t.Run("on PATH", func(t *testing.T) {
-		out, err := commandOn(&fakeHost{installed: []string{"tool"}}).Validate(context.Background())
+		out, err := commandOn(&fakeHost{installed: []string{"tool"}}).Validate(t.Context())
 		if err != nil {
 			t.Errorf("Validate() error = %v, want nil", err)
 		}
@@ -54,7 +53,7 @@ func TestInstallableCommand_Validate(t *testing.T) {
 	})
 
 	t.Run("not on PATH", func(t *testing.T) {
-		out, err := commandOn(&fakeHost{}).Validate(context.Background())
+		out, err := commandOn(&fakeHost{}).Validate(t.Context())
 		if err == nil {
 			t.Error("Validate() should fail for a command that is not on PATH")
 		}
@@ -65,7 +64,7 @@ func TestInstallableCommand_Validate(t *testing.T) {
 
 	t.Run("a struct literal falls back to the real PATH", func(t *testing.T) {
 		ic := InstallableCommand{CommandName: "allbctl-definitely-not-a-real-command"}
-		if _, err := ic.Validate(context.Background()); err == nil {
+		if _, err := ic.Validate(t.Context()); err == nil {
 			t.Error("Validate() should fail for a command that does not exist")
 		}
 	})
@@ -75,7 +74,7 @@ func TestInstallableCommand_Install_SkipsWhenAlreadyInstalled(t *testing.T) {
 	fake := &fakeHost{goos: goosLinux, installed: []string{"tool", "apt"}}
 	ic := commandOn(fake).SetLinuxPackage("apt", "tool-pkg")
 
-	out, err := ic.Install(context.Background())
+	out, err := ic.Install(t.Context())
 	if err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
@@ -155,7 +154,7 @@ func TestInstallableCommand_Install_ChoosesThePackageManager(t *testing.T) {
 			ic := commandOn(fake)
 			tc.configure(ic)
 
-			out, err := ic.Install(context.Background())
+			out, err := ic.Install(t.Context())
 			if err != nil {
 				t.Fatalf("Install() error = %v\n%s", err, out)
 			}
@@ -226,7 +225,7 @@ func TestInstallableCommand_Install_ReportsWhenNothingCanInstall(t *testing.T) {
 			ic := commandOn(fake)
 			tc.configure(ic)
 
-			out, err := ic.Install(context.Background())
+			out, err := ic.Install(t.Context())
 			if err == nil {
 				t.Fatal("Install() should fail when nothing can install the command")
 			}
@@ -249,7 +248,7 @@ func TestInstallableCommand_Install_ReportsInstallerFailure(t *testing.T) {
 	}
 	ic := commandOn(fake).SetLinuxPackage("apt", "tool-deb")
 
-	out, err := ic.Install(context.Background())
+	out, err := ic.Install(t.Context())
 	if !errors.Is(err, want) {
 		t.Fatalf("Install() error = %v, want the installer's error", err)
 	}
@@ -263,7 +262,7 @@ func TestInstallableCommand_Install_ReportsInstallerFailure(t *testing.T) {
 func TestInstallableCommand_Uninstall(t *testing.T) {
 	fake := &fakeHost{goos: goosLinux, installed: []string{"tool", "apt"}}
 
-	out, err := commandOn(fake).Uninstall(context.Background())
+	out, err := commandOn(fake).Uninstall(t.Context())
 	if err != nil {
 		t.Errorf("Uninstall() error = %v, want nil", err)
 	}

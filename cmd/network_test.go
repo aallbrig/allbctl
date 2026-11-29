@@ -1,9 +1,6 @@
 package cmd
 
 import (
-	"context"
-	"io"
-	"os"
 	"strings"
 	"testing"
 )
@@ -132,14 +129,14 @@ func TestDetectVPNInterface(t *testing.T) {
 // TestCheckInternetConnectivity verifies no panic and returns a bool.
 // In a real network environment this should return true.
 func TestCheckInternetConnectivity(t *testing.T) {
-	result := checkInternetConnectivity()
+	result := checkInternetConnectivity(t.Context())
 	t.Logf("checkInternetConnectivity() = %v", result)
 	// Result can be true or false depending on environment — we just verify no panic.
 }
 
 // TestGatherNetworkDetails verifies the function returns a fully-initialized struct.
 func TestGatherNetworkDetails(t *testing.T) {
-	details := gatherNetworkDetails()
+	details := gatherNetworkDetails(t.Context())
 	if details == nil {
 		t.Fatal("gatherNetworkDetails() returned nil")
 	}
@@ -152,7 +149,7 @@ func TestGatherNetworkDetails(t *testing.T) {
 
 // TestGetPublicIP verifies the function returns either empty string or a valid IPv4 address.
 func TestGetPublicIP(t *testing.T) {
-	ip := getPublicIP()
+	ip := getPublicIP(t.Context())
 	if ip != "" && strings.Count(ip, ".") != 3 {
 		t.Errorf("getPublicIP() = %q, want empty string or valid IPv4 (3 dots)", ip)
 	}
@@ -161,23 +158,7 @@ func TestGetPublicIP(t *testing.T) {
 
 // TestPrintNetworkInfo verifies PrintNetworkInfo produces output without panicking.
 func TestPrintNetworkInfo(t *testing.T) {
-	old := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("failed to create pipe: %v", err)
-	}
-	os.Stdout = w
-
-	PrintNetworkInfo(context.Background())
-
-	w.Close()
-	os.Stdout = old
-
-	var sb strings.Builder
-	if _, err := io.Copy(&sb, r); err != nil {
-		t.Fatalf("failed to read captured output: %v", err)
-	}
-	output := sb.String()
+	output := captureOutput(func() { PrintNetworkInfo(t.Context()) })
 
 	if !strings.Contains(output, "Connectivity:") {
 		t.Errorf("PrintNetworkInfo() missing 'Connectivity:' section\noutput:\n%s", output)

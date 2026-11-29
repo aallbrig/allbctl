@@ -3,56 +3,49 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"runtime"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/aallbrig/allbctl/pkg/proc"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
+// Lower-case protocol names, as printed for Linux and macOS listeners.
+const (
+	protoTCP = "tcp"
+	protoUDP = "udp"
+)
+
+// PortsCmd prints the listening TCP/UDP ports and what owns them.
 var PortsCmd = &cobra.Command{
 	Use:   "ports",
 	Short: "Display listening ports",
 	Long:  `Display count of listening TCP/UDP ports and details about what's listening.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		ctx := cmd.Context()
-		if ctx == nil {
-			ctx = context.Background()
-		}
+	Run: func(cmd *cobra.Command, _ []string) {
+		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.ports")
 		defer span.End()
 		PrintPortsInfo(ctx)
 	},
 }
 
+// PortInfo is the set of listening sockets found on the host.
 type PortInfo struct {
 	TCPPorts int
 	UDPPorts int
-	Ports    []string
+	// Ports holds one display line per listener, e.g. "tcp:22 (sshd)".
+	Ports []string
 }
 
+// PrintPortsInfo prints the listening-port counts followed by one line per
+// listener.
 func PrintPortsInfo(ctx context.Context) {
-	fmt.Println("Listening Ports:")
-	fmt.Println()
-
-	info := gatherPortsInfo()
-
-	fmt.Printf("  TCP Ports: %d\n", info.TCPPorts)
-	fmt.Printf("  UDP Ports: %d\n", info.UDPPorts)
-	fmt.Printf("  Total:     %d\n", info.TCPPorts+info.UDPPorts)
-
-	if len(info.Ports) > 0 {
-		fmt.Println()
-		fmt.Printf("  Details:\n")
-		for _, port := range info.Ports {
-			fmt.Printf("    %s\n", port)
-		}
-	}
+	info := gatherListeningPorts(ctx)
+	fmt.Print(formatPortsInfo(info))
 
 	telemetry.Logger.InfoContext(ctx, "status.ports",
 		"tcp_ports", info.TCPPorts,
@@ -67,178 +60,56 @@ func PrintPortsInfo(ctx context.Context) {
 	)
 }
 
-func gatherPortsInfo() *PortInfo {
-	info := &PortInfo{
-		Ports: []string{},
-	}
+// gatherListeningPorts asks the platform's socket-listing tool for the
+// listening TCP and UDP sockets.
+func gatherListeningPorts(ctx context.Context) *PortInfo {
+	info := &PortInfo{Ports: []string{}}
 
-	osType := runtime.GOOS
-
-	switch osType {
-	case "linux":
-		// Use ss (preferred) or netstat
-		if exists("ss") {
-			cmd := exec.Command("ss", "-tulpn")
-			out, err := cmd.Output()
-			if err == nil {
-				lines := strings.SplitSeq(string(out), "\n")
-				for line := range lines {
-					line = strings.TrimSpace(line)
-					if line == "" || strings.HasPrefix(line, "Netid") || strings.HasPrefix(line, "State") {
-						continue
-					}
-
-					parts := strings.Fields(line)
-					if len(parts) >= 5 {
-						proto := parts[0]
-						localAddr := parts[4]
-
-						// Count by protocol
-						if strings.HasPrefix(proto, "tcp") {
-							info.TCPPorts++
-						} else if strings.HasPrefix(proto, "udp") {
-							info.UDPPorts++
-						}
-
-						// Extract port
-						portParts := strings.Split(localAddr, ":")
-						if len(portParts) >= 2 {
-							port := portParts[len(portParts)-1]
-							process := ""
-							if len(parts) >= 7 {
-								process = parts[6]
-							}
-							if process != "" {
-								info.Ports = append(info.Ports, fmt.Sprintf("%s:%s (%s)", proto, port, process))
-							} else {
-								info.Ports = append(info.Ports, fmt.Sprintf("%s:%s", proto, port))
-							}
-						}
-					}
-				}
-			}
-		} else if exists("netstat") {
-			cmd := exec.Command("netstat", "-tulpn")
-			out, err := cmd.Output()
-			if err == nil {
-				lines := strings.SplitSeq(string(out), "\n")
-				for line := range lines {
-					line = strings.TrimSpace(line)
-					if line == "" || strings.HasPrefix(line, "Active") || strings.HasPrefix(line, "Proto") {
-						continue
-					}
-
-					parts := strings.Fields(line)
-					if len(parts) >= 4 {
-						proto := parts[0]
-						localAddr := parts[3]
-
-						// Count by protocol
-						if strings.HasPrefix(proto, "tcp") {
-							info.TCPPorts++
-						} else if strings.HasPrefix(proto, "udp") {
-							info.UDPPorts++
-						}
-
-						// Extract port
-						portParts := strings.Split(localAddr, ":")
-						if len(portParts) >= 2 {
-							port := portParts[len(portParts)-1]
-							process := ""
-							if len(parts) >= 7 {
-								process = parts[6]
-							}
-							if process != "" {
-								info.Ports = append(info.Ports, fmt.Sprintf("%s:%s (%s)", proto, port, process))
-							} else {
-								info.Ports = append(info.Ports, fmt.Sprintf("%s:%s", proto, port))
-							}
-						}
-					}
-				}
-			}
-		}
-	case "darwin":
-		// Use lsof on macOS
-		if exists("lsof") {
-			cmd := exec.Command("lsof", "-iTCP", "-sTCP:LISTEN", "-P", "-n")
-			out, err := cmd.Output()
-			if err == nil {
-				lines := strings.SplitSeq(string(out), "\n")
-				for line := range lines {
-					line = strings.TrimSpace(line)
-					if line == "" || strings.HasPrefix(line, "COMMAND") {
-						continue
-					}
-
-					parts := strings.Fields(line)
-					if len(parts) >= 9 {
-						info.TCPPorts++
-						command := parts[0]
-						portInfo := parts[8]
-						info.Ports = append(info.Ports, fmt.Sprintf("tcp:%s (%s)", portInfo, command))
-					}
-				}
-			}
-
-			// UDP ports
-			cmd = exec.Command("lsof", "-iUDP", "-P", "-n")
-			out, err = cmd.Output()
-			if err == nil {
-				lines := strings.SplitSeq(string(out), "\n")
-				for line := range lines {
-					line = strings.TrimSpace(line)
-					if line == "" || strings.HasPrefix(line, "COMMAND") {
-						continue
-					}
-
-					parts := strings.Fields(line)
-					if len(parts) >= 9 {
-						info.UDPPorts++
-						command := parts[0]
-						portInfo := parts[8]
-						info.Ports = append(info.Ports, fmt.Sprintf("udp:%s (%s)", portInfo, command))
-					}
-				}
-			}
-		}
-	case "windows":
-		// Use netstat on Windows
-		if exists("netstat") {
-			cmd := exec.Command("netstat", "-ano")
-			out, err := cmd.Output()
-			if err == nil {
-				lines := strings.SplitSeq(string(out), "\n")
-				for line := range lines {
-					line = strings.TrimSpace(line)
-					if line == "" || strings.HasPrefix(line, "Active") || strings.HasPrefix(line, "Proto") {
-						continue
-					}
-
-					parts := strings.Fields(line)
-					if len(parts) >= 4 {
-						proto := parts[0]
-						localAddr := parts[1]
-						state := ""
-						if len(parts) >= 4 {
-							state = parts[3]
-						}
-
-						if state == "LISTENING" || proto == "UDP" {
-							// Count by protocol
-							if strings.HasPrefix(proto, "TCP") {
-								info.TCPPorts++
-							} else if strings.HasPrefix(proto, "UDP") {
-								info.UDPPorts++
-							}
-
-							info.Ports = append(info.Ports, fmt.Sprintf("%s:%s", proto, localAddr))
-						}
-					}
-				}
-			}
-		}
+	switch runtime.GOOS {
+	case goosLinux:
+		gatherLinuxPorts(ctx, info)
+	case goosDarwin:
+		gatherDarwinPorts(ctx, info)
+	case goosWindows:
+		gatherWindowsPorts(ctx, info)
 	}
 
 	return info
+}
+
+// gatherLinuxPorts uses ss, falling back to netstat when ss is missing.
+func gatherLinuxPorts(ctx context.Context, info *PortInfo) {
+	tool, layout := "ss", ssLayout
+	if !proc.Exists(tool) {
+		tool, layout = "netstat", linuxNetstatLayout
+	}
+	if !proc.Exists(tool) {
+		return
+	}
+	if out, err := proc.OutputString(ctx, tool, "-tulpn"); err == nil {
+		info.addSocketTable(out, layout)
+	}
+}
+
+// gatherDarwinPorts uses lsof, once per protocol.
+func gatherDarwinPorts(ctx context.Context, info *PortInfo) {
+	if !proc.Exists("lsof") {
+		return
+	}
+	if out, err := proc.OutputString(ctx, "lsof", "-iTCP", "-sTCP:LISTEN", "-P", "-n"); err == nil {
+		info.addLsofListeners(out, protoTCP)
+	}
+	if out, err := proc.OutputString(ctx, "lsof", "-iUDP", "-P", "-n"); err == nil {
+		info.addLsofListeners(out, protoUDP)
+	}
+}
+
+// gatherWindowsPorts uses netstat.
+func gatherWindowsPorts(ctx context.Context, info *PortInfo) {
+	if !proc.Exists("netstat") {
+		return
+	}
+	if out, err := proc.OutputString(ctx, "netstat", "-ano"); err == nil {
+		info.addWindowsNetstat(out)
+	}
 }

@@ -1,7 +1,6 @@
 package osagnostic
 
 import (
-	"context"
 	"errors"
 	"os"
 	"strings"
@@ -38,7 +37,7 @@ func TestExpectedEnvVar_Validate(t *testing.T) {
 	t.Run("set", func(t *testing.T) {
 		t.Setenv(testEnvVarKey, "value")
 
-		out, err := envVar.Validate(context.Background())
+		out, err := envVar.Validate(t.Context())
 		if err != nil {
 			t.Errorf("Validate() error = %v, want nil", err)
 		}
@@ -50,7 +49,7 @@ func TestExpectedEnvVar_Validate(t *testing.T) {
 	t.Run("set but empty still counts", func(t *testing.T) {
 		t.Setenv(testEnvVarKey, "")
 
-		if _, err := envVar.Validate(context.Background()); err != nil {
+		if _, err := envVar.Validate(t.Context()); err != nil {
 			t.Errorf("Validate() error = %v, want nil", err)
 		}
 	})
@@ -58,7 +57,7 @@ func TestExpectedEnvVar_Validate(t *testing.T) {
 	t.Run("unset", func(t *testing.T) {
 		unsetEnv(t)
 
-		out, err := envVar.Validate(context.Background())
+		out, err := envVar.Validate(t.Context())
 		if !errors.Is(err, ErrEnvVarMissing) {
 			t.Errorf("Validate() error = %v, want ErrEnvVarMissing", err)
 		}
@@ -73,7 +72,7 @@ func TestExpectedEnvVar_Install(t *testing.T) {
 		t.Setenv(testEnvVarKey, "value")
 		envVar, installs, _ := callbacks(errors.New("must not be called"), nil)
 
-		if _, err := envVar.Install(context.Background()); err != nil {
+		if _, err := envVar.Install(t.Context()); err != nil {
 			t.Errorf("Install() error = %v, want nil", err)
 		}
 		if *installs != 0 {
@@ -86,7 +85,7 @@ func TestExpectedEnvVar_Install(t *testing.T) {
 		want := errors.New("install failed")
 		envVar, installs, _ := callbacks(want, nil)
 
-		if _, err := envVar.Install(context.Background()); !errors.Is(err, want) {
+		if _, err := envVar.Install(t.Context()); !errors.Is(err, want) {
 			t.Errorf("Install() error = %v, want the callback's error", err)
 		}
 		if *installs != 1 {
@@ -97,7 +96,7 @@ func TestExpectedEnvVar_Install(t *testing.T) {
 	t.Run("fails without a callback", func(t *testing.T) {
 		unsetEnv(t)
 
-		_, err := ExpectedEnvVar{Key: testEnvVarKey}.Install(context.Background())
+		_, err := ExpectedEnvVar{Key: testEnvVarKey}.Install(t.Context())
 		if err == nil || !strings.Contains(err.Error(), "no install lambda defined") {
 			t.Errorf("Install() error = %v, want a 'no install lambda' error", err)
 		}
@@ -110,7 +109,7 @@ func TestExpectedEnvVar_Uninstall(t *testing.T) {
 		want := errors.New("uninstall failed")
 		envVar, _, uninstalls := callbacks(nil, want)
 
-		if _, err := envVar.Uninstall(context.Background()); !errors.Is(err, want) {
+		if _, err := envVar.Uninstall(t.Context()); !errors.Is(err, want) {
 			t.Errorf("Uninstall() error = %v, want the callback's error", err)
 		}
 		if *uninstalls != 1 {
@@ -122,7 +121,7 @@ func TestExpectedEnvVar_Uninstall(t *testing.T) {
 		unsetEnv(t)
 		envVar, _, uninstalls := callbacks(nil, errors.New("must not be called"))
 
-		if _, err := envVar.Uninstall(context.Background()); err != nil {
+		if _, err := envVar.Uninstall(t.Context()); err != nil {
 			t.Errorf("Uninstall() error = %v, want nil", err)
 		}
 		if *uninstalls != 0 {
@@ -133,7 +132,7 @@ func TestExpectedEnvVar_Uninstall(t *testing.T) {
 	t.Run("fails without a callback", func(t *testing.T) {
 		t.Setenv(testEnvVarKey, "value")
 
-		_, err := ExpectedEnvVar{Key: testEnvVarKey}.Uninstall(context.Background())
+		_, err := ExpectedEnvVar{Key: testEnvVarKey}.Uninstall(t.Context())
 		if err == nil || !strings.Contains(err.Error(), "no uninstall lambda defined") {
 			t.Errorf("Uninstall() error = %v, want a 'no uninstall lambda' error", err)
 		}

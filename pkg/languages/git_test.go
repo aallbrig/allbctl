@@ -55,7 +55,7 @@ func newRepo(t *testing.T, files map[string]string) (path, head string) {
 func TestGetHeadCommit(t *testing.T) {
 	repo, head := newRepo(t, map[string]string{"main.go": "package main\n"})
 
-	got, err := GetHeadCommit(repo)
+	got, err := GetHeadCommit(t.Context(), repo)
 	if err != nil {
 		t.Fatalf("GetHeadCommit() error = %v", err)
 	}
@@ -74,7 +74,7 @@ func TestDetectLanguages(t *testing.T) {
 		"scripts/build/release.sh": "#!/bin/sh\n", // 10 bytes
 	})
 
-	got, err := DetectLanguages(repo)
+	got, err := DetectLanguages(t.Context(), repo)
 	if err != nil {
 		t.Fatalf("DetectLanguages() error = %v", err)
 	}
@@ -102,23 +102,23 @@ func TestGitFailuresAreReported(t *testing.T) {
 	// Stop git from discovering an enclosing repository above the temp dir.
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(notARepo))
 
-	if _, err := GetHeadCommit(notARepo); err == nil {
+	if _, err := GetHeadCommit(t.Context(), notARepo); err == nil {
 		t.Error("GetHeadCommit() should fail outside a repository")
 	}
-	if _, err := DetectLanguages(notARepo); err == nil {
+	if _, err := DetectLanguages(t.Context(), notARepo); err == nil {
 		t.Error("DetectLanguages() should fail outside a repository")
 	}
 }
 
 func TestContextCancellationStopsGit(t *testing.T) {
 	repo, _ := newRepo(t, map[string]string{"main.go": "package main\n"})
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if _, err := GetHeadCommitContext(ctx, repo); err == nil {
-		t.Error("GetHeadCommitContext() should fail with a cancelled context")
+	if _, err := GetHeadCommit(ctx, repo); err == nil {
+		t.Error("GetHeadCommit() should fail with a cancelled context")
 	}
-	if _, err := DetectLanguagesContext(ctx, repo); err == nil {
-		t.Error("DetectLanguagesContext() should fail with a cancelled context")
+	if _, err := DetectLanguages(ctx, repo); err == nil {
+		t.Error("DetectLanguages() should fail with a cancelled context")
 	}
 }

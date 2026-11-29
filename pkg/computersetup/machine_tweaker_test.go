@@ -55,7 +55,7 @@ func TestTweaker_ConfigurationStatus(t *testing.T) {
 		spyConfiguration{name: "broken", validateErr: errSpy, calls: &calls},
 	})
 
-	errs, out := sut.ConfigurationStatus()
+	errs, out := sut.ConfigurationStatus(t.Context())
 
 	if want := []string{"ok.validate", "broken.validate"}; !slices.Equal(calls, want) {
 		t.Errorf("calls = %v, want %v (status must only validate)", calls, want)
@@ -77,7 +77,7 @@ func TestTweaker_ApplyConfiguration(t *testing.T) {
 		spyConfiguration{name: "stuck", validateErr: errors.New("absent"), installErr: errSpy, calls: &calls},
 	})
 
-	errs, out := sut.ApplyConfiguration()
+	errs, out := sut.ApplyConfiguration(t.Context())
 
 	wantCalls := []string{
 		"present.validate",
@@ -107,7 +107,7 @@ func TestTweaker_ResetConfigurationRunsInReverse(t *testing.T) {
 		spyConfiguration{name: "second", calls: &calls},
 	})
 
-	errs, out := sut.ResetConfiguration()
+	errs, out := sut.ResetConfiguration(t.Context())
 
 	if want := []string{"second.uninstall", "first.uninstall"}; !slices.Equal(calls, want) {
 		t.Errorf("calls = %v, want %v", calls, want)
@@ -146,11 +146,11 @@ func (c contextProbe) Uninstall(ctx context.Context) (*bytes.Buffer, error) {
 func TestTweaker_PassesTheCallersContext(t *testing.T) {
 	var seen []any
 	sut := NewMachineTweaker([]model.IMachineConfiguration{contextProbe{seen: &seen}})
-	ctx := context.WithValue(context.Background(), ctxKey{}, "marker")
+	ctx := context.WithValue(t.Context(), ctxKey{}, "marker")
 
-	sut.ConfigurationStatusContext(ctx)
-	sut.ApplyConfigurationContext(ctx)
-	sut.ResetConfigurationContext(ctx)
+	sut.ConfigurationStatus(ctx)
+	sut.ApplyConfiguration(ctx)
+	sut.ResetConfiguration(ctx)
 
 	// status: validate; apply: validate + install; reset: uninstall
 	if len(seen) != 4 {

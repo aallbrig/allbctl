@@ -13,7 +13,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -83,7 +85,41 @@ func command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	// interpreted by a shell.
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: argv is not shell-interpreted
 	cmd.WaitDelay = waitDelay
+	cmd.Env = Environ(os.Environ())
 	return cmd
+}
+
+// repoBindingVars are the variables git exports to hooks (see
+// `git rev-parse --local-env-vars`). They bind every git command in the
+// process tree to one repository, overriding `-C <dir>` and the working
+// directory.
+var repoBindingVars = map[string]struct{}{
+	"GIT_DIR": {}, "GIT_WORK_TREE": {}, "GIT_INDEX_FILE": {}, "GIT_COMMON_DIR": {},
+	"GIT_OBJECT_DIRECTORY": {}, "GIT_ALTERNATE_OBJECT_DIRECTORIES": {},
+	"GIT_NAMESPACE": {}, "GIT_PREFIX": {}, "GIT_IMPLICIT_WORK_TREE": {},
+	"GIT_GRAFT_FILE": {}, "GIT_SHALLOW_FILE": {}, "GIT_NO_REPLACE_OBJECTS": {},
+	"GIT_REPLACE_REF_BASE": {}, "GIT_INTERNAL_SUPER_PREFIX": {},
+	"GIT_CONFIG": {}, "GIT_CONFIG_PARAMETERS": {}, "GIT_CONFIG_COUNT": {},
+}
+
+// Environ returns env without the variables that bind git to a specific
+// repository.
+//
+// When allbctl (or its test suite) is started from a git hook it inherits
+// GIT_DIR and friends. Left in place, every `git -C <other repo> ...` it
+// runs would silently operate on the hook's repository instead: status
+// would report the wrong repository, and `git init` would rewrite the
+// hook repository's own config.
+func Environ(env []string) []string {
+	clean := make([]string, 0, len(env))
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		if _, bound := repoBindingVars[key]; bound {
+			continue
+		}
+		clean = append(clean, entry)
+	}
+	return clean
 }
 
 func wrap(ctx context.Context, name string, err error) error {

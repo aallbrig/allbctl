@@ -17,9 +17,6 @@ func printNetworkInfo(ctx context.Context) {
 
 // routerIP looks up the default gateway with the operating system's tooling.
 // It returns "Unknown" when the gateway cannot be determined.
-//
-// It is the context-aware replacement for getRouterIP (cmd/status.go), which
-// stays until its caller in network.go has a context to pass.
 func routerIP(ctx context.Context) string {
 	var (
 		argv  []string
@@ -106,7 +103,7 @@ func formatPortsSummary(tcpPorts, udpPorts int) string {
 }
 
 // printPortsSummary prints a summary of listening ports
-func printPortsSummary() {
-	info := gatherPortsInfo()
+func printPortsSummary(ctx context.Context) {
+	info := gatherListeningPorts(ctx)
 	fmt.Print(formatPortsSummary(info.TCPPorts, info.UDPPorts))
 }

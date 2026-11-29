@@ -302,14 +302,9 @@ func versionPart(parts []string, i int) int {
 	return n
 }
 
-// formatVersionWithUpdate formats version string with update arrow if available
-func formatVersionWithUpdate(name, current string) string {
-	return formatVersionWithUpdateContext(context.Background(), name, current)
-}
-
-// formatVersionWithUpdateContext is formatVersionWithUpdate bound to the
-// caller's context, so a cancelled command stops waiting on the lookup.
-func formatVersionWithUpdateContext(ctx context.Context, name, current string) string {
+// formatVersionWithUpdate formats version string with update arrow if
+// available. A cancelled ctx stops waiting on the lookup.
+func formatVersionWithUpdate(ctx context.Context, name, current string) string {
 	return formatUpdateArrow(current, checkVersionUpdate(ctx, name, current))
 }
 

@@ -62,14 +62,9 @@ type PackageSummaryFuture struct {
 	managers   []string
 }
 
-// StartPackageSummary initiates package detection in the background
-// Returns a future that can be used to retrieve results later
-func StartPackageSummary() *PackageSummaryFuture {
-	return startPackageSummary(context.Background())
-}
-
-// startPackageSummary is StartPackageSummary bound to the caller's context,
-// so cancelling it abandons the outstanding package manager queries.
+// startPackageSummary initiates package detection in the background and
+// returns a future that can be used to retrieve results later. Cancelling
+// ctx abandons the outstanding package manager queries.
 func startPackageSummary(ctx context.Context) *PackageSummaryFuture {
 	managers := getDetectedPackageManagers()
 
@@ -150,17 +145,6 @@ func formatPackageCount(manager string, count, updateCount int) string {
 		line += fmt.Sprintf(" (%d want updates)", updateCount)
 	}
 	return line
-}
-
-// PrintPackageSummary prints package counts for all detected package managers (for status command)
-// This is the synchronous version for backward compatibility
-func PrintPackageSummary() {
-	future := StartPackageSummary()
-	if future == nil {
-		fmt.Println("  No package managers detected")
-		return
-	}
-	future.PrintResults()
 }
 
 func listInstalledPackages(ctx context.Context, args []string) {

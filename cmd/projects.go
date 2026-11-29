@@ -873,7 +873,7 @@ func getLangCache() *cache.FileCache {
 // getRepoLanguages detects languages for a repository, using a file-based
 // cache keyed by the HEAD commit SHA to avoid redundant analysis.
 func getRepoLanguages(ctx context.Context, repoPath string) []languages.LanguageBreakdown {
-	commit, err := languages.GetHeadCommitContext(ctx, repoPath)
+	commit, err := languages.GetHeadCommit(ctx, repoPath)
 	if err != nil {
 		return nil
 	}
@@ -889,7 +889,7 @@ func getRepoLanguages(ctx context.Context, repoPath string) []languages.Language
 	}
 
 	// Cache miss — detect languages
-	breakdown, err := languages.DetectLanguagesContext(ctx, repoPath)
+	breakdown, err := languages.DetectLanguages(ctx, repoPath)
 	if err != nil {
 		return nil
 	}

@@ -30,6 +30,9 @@ func TestMain(m *testing.M) {
 	case "sleep":
 		time.Sleep(time.Minute)
 		os.Exit(0)
+	case "env":
+		fmt.Print(os.Getenv("GIT_DIR") + "|" + os.Getenv("GIT_INDEX_FILE") + "|" + os.Getenv("ALLBCTL_KEEP"))
+		os.Exit(0)
 	case "stdin":
 		buf := make([]byte, 1)
 		if n, err := os.Stdin.Read(buf); n == 0 && errors.Is(err, io.EOF) {
@@ -51,7 +54,7 @@ func helper(t *testing.T, mode string) string {
 }
 
 func TestOutputReturnsStdoutOnly(t *testing.T) {
-	out, err := proc.Output(context.Background(), helper(t, "echo"))
+	out, err := proc.Output(t.Context(), helper(t, "echo"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -61,7 +64,7 @@ func TestOutputReturnsStdoutOnly(t *testing.T) {
 }
 
 func TestOutputStringTrims(t *testing.T) {
-	got, err := proc.OutputString(context.Background(), helper(t, "echo"))
+	got, err := proc.OutputString(t.Context(), helper(t, "echo"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -71,7 +74,7 @@ func TestOutputStringTrims(t *testing.T) {
 }
 
 func TestCombinedOutputIncludesStderr(t *testing.T) {
-	out, err := proc.CombinedOutput(context.Background(), helper(t, "echo"))
+	out, err := proc.CombinedOutput(t.Context(), helper(t, "echo"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -81,7 +84,7 @@ func TestCombinedOutputIncludesStderr(t *testing.T) {
 }
 
 func TestNonZeroExitIsAnExitError(t *testing.T) {
-	err := proc.Run(context.Background(), helper(t, "fail"))
+	err := proc.Run(t.Context(), helper(t, "fail"))
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) {
 		t.Fatalf("error = %v, want *exec.ExitError", err)
@@ -95,7 +98,7 @@ func TestNonZeroExitIsAnExitError(t *testing.T) {
 }
 
 func TestCommandIsKilledAtDeadline(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 
 	start := time.Now()
@@ -113,7 +116,7 @@ func TestCommandIsKilledAtDeadline(t *testing.T) {
 func TestStdinIsEmpty(t *testing.T) {
 	// A command that prompts must see EOF immediately rather than block on
 	// the user's terminal.
-	out, err := proc.Output(context.Background(), helper(t, "stdin"))
+	out, err := proc.Output(t.Context(), helper(t, "stdin"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -127,7 +130,7 @@ func TestMissingCommand(t *testing.T) {
 	if proc.Exists(name) {
 		t.Fatalf("Exists(%q) = true", name)
 	}
-	if err := proc.Run(context.Background(), name); err == nil {
+	if err := proc.Run(t.Context(), name); err == nil {
 		t.Error("running a missing command should fail")
 	}
 }
@@ -135,5 +138,29 @@ func TestMissingCommand(t *testing.T) {
 func TestExistsFindsGo(t *testing.T) {
 	if !proc.Exists("go") {
 		t.Error(`Exists("go") = false; the Go toolchain is on PATH while tests run`)
+	}
+}
+
+func TestRepositoryBindingGitVarsAreNotInherited(t *testing.T) {
+	// A git hook exports these; a child git must not be bound to the hook's
+	// repository.
+	t.Setenv("GIT_DIR", "/somewhere/.git")
+	t.Setenv("GIT_INDEX_FILE", "/somewhere/.git/index")
+	t.Setenv("ALLBCTL_KEEP", "kept")
+
+	out, err := proc.Output(t.Context(), helper(t, "env"))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := string(out); got != "||kept" {
+		t.Errorf("child saw %q, want GIT_DIR and GIT_INDEX_FILE removed and other variables kept", got)
+	}
+}
+
+func TestEnvironKeepsUnrelatedGitVars(t *testing.T) {
+	got := proc.Environ([]string{"GIT_DIR=/x", "GIT_AUTHOR_NAME=Test", "PATH=/bin", "GIT_WORK_TREE=/y", "MALFORMED"})
+	want := []string{"GIT_AUTHOR_NAME=Test", "PATH=/bin", "MALFORMED"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("Environ = %v, want %v", got, want)
 	}
 }

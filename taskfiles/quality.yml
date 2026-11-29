@@ -31,7 +31,7 @@ tasks:
       - task: lint-actions
 
   lint-go:
-    desc: Run golangci-lint (strict config incl. cyclomatic/cognitive complexity and gosec)
+    desc: Run golangci-lint (strict, no exemptions — complexity, gosec, correctness, style)
     cmds:
       - golangci-lint run ./...
 
@@ -54,21 +54,6 @@ tasks:
     desc: Validate tracked JSON/YAML config files against their JSON Schemas (schemas/)
     cmds:
       - bash scripts/dev/check-schemas.sh
-
-  lint-go:strict:
-    desc: 'Lint with the legacy ratchet removed. Usage: task lint-go:strict -- <path-regex>'
-    cmds:
-      - bash scripts/dev/lint-strict.sh {{.CLI_ARGS}}
-
-  lint-ratchet:
-    desc: Regenerate the legacy-debt exclusion list in .golangci.yml (it may only shrink)
-    cmds:
-      - python3 scripts/dev/lint-ratchet.py
-
-  lint-ratchet:check:
-    desc: Verify the legacy-debt exclusion list in .golangci.yml is minimal
-    cmds:
-      - python3 scripts/dev/lint-ratchet.py --check
 
   taskfile-loc:
     desc: Fail if any Taskfile exceeds 500 lines

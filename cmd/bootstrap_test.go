@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -41,23 +40,23 @@ func TestBootstrapSubcommandsRegistered(t *testing.T) {
 
 func TestPrintBootstrapStatus_Runs(t *testing.T) {
 	output := captureOutput(func() {
-		printBootstrapStatus(context.Background())
+		printBootstrapStatus(t.Context())
 	})
 	// Should produce some output — either the status table or "No configuration provider"
 	if len(output) == 0 {
-		t.Error("printBootstrapStatus(context.Background()) produced no output")
+		t.Error("printBootstrapStatus(t.Context()) produced no output")
 	}
 	t.Logf("bootstrap status output:\n%s", output)
 }
 
 func TestPrintBootstrapStatus_ContainsHeader(t *testing.T) {
 	output := captureOutput(func() {
-		printBootstrapStatus(context.Background())
+		printBootstrapStatus(t.Context())
 	})
 	// On a supported OS, should print "Workstation Bootstrap Status:"
 	// On an unsupported OS, should print "No configuration provider for ..."
 	if !strings.Contains(output, "Bootstrap") && !strings.Contains(output, "configuration provider") {
-		t.Errorf("printBootstrapStatus(context.Background()) output missing expected header; got:\n%s", output)
+		t.Errorf("printBootstrapStatus(t.Context()) output missing expected header; got:\n%s", output)
 	}
 }
 

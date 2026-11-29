@@ -210,15 +210,11 @@ func formatRuntimeSection(title, category string, runtimes []RuntimeInfo) string
 	return title + ":\n" + section.String()
 }
 
-func detectRuntimesInline() string {
-	return detectRuntimesInlineContext(context.Background())
-}
-
-// detectRuntimesInlineContext is detectRuntimesInline bound to the caller's
-// context, so a cancelled command stops waiting on version probes.
-func detectRuntimesInlineContext(ctx context.Context) string {
+// detectRuntimesInline renders the detected languages on one line. A
+// cancelled ctx stops waiting on version probes.
+func detectRuntimesInline(ctx context.Context) string {
 	return formatRuntimesInline(detectRuntimes(ctx), func(name, version string) string {
-		return formatVersionWithUpdateContext(ctx, name, version)
+		return formatVersionWithUpdate(ctx, name, version)
 	})
 }
 
@@ -286,11 +282,11 @@ func detectSteamCommand() []string {
 	}
 
 	switch runtime.GOOS {
-	case osLinux:
+	case goosLinux:
 		return steamCommandLinux(home)
-	case osDarwin:
+	case goosDarwin:
 		return steamCommandDarwin(home)
-	case osWindows:
+	case goosWindows:
 		return steamCommandWindows()
 	default:
 		return nil

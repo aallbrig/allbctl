@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"os"
 	"testing"
 	"time"
@@ -20,7 +19,7 @@ func Test_StatusCommandPerformance(t *testing.T) {
 	var duration time.Duration
 	captureStatusStdout(t, func() {
 		start := time.Now()
-		printSystemInfo(context.Background())
+		printSystemInfo(t.Context())
 		duration = time.Since(start)
 	})
 
@@ -60,14 +59,14 @@ func Benchmark_StatusCommand(b *testing.B) {
 	}()
 
 	for b.Loop() {
-		printSystemInfo(context.Background())
+		printSystemInfo(b.Context())
 	}
 }
 
 // Test_PackageDetectionPerformance tests the async package detection specifically
 func Test_PackageDetectionPerformance(t *testing.T) {
 	start := time.Now()
-	future := StartPackageSummary()
+	future := startPackageSummary(t.Context())
 	if future != nil {
 		captureStatusStdout(t, future.PrintResults)
 	}

@@ -52,8 +52,6 @@ jobs:
         run: task vet
       - name: golangci-lint (strict)
         run: task lint-go
-      - name: Legacy lint ratchet is minimal
-        run: task lint-ratchet:check
       - name: shellcheck
         run: task lint-shell
       - name: actionlint

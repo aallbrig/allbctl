@@ -2,4 +2,4 @@
 # Staged-change gates: file hygiene, secrets, formatting, lint.
 set -euo pipefail
 
-exec "$(dirname "$0")/_run-task.sh" hooks:pre-commit
+HOOK_KEEP_GIT_ENV=1 exec "$(dirname "$0")/_run-task.sh" hooks:pre-commit

@@ -14,7 +14,7 @@ Every change must pass the harness; never bypass it (`--no-verify`, force-push t
 
 - **Task is the single entrypoint.** `Taskfile.yml` only wires `taskfiles/*.yml` together; each file must stay ≤ 500 lines (`task taskfile-loc`). Git hooks, Claude hooks, tmux panes and CI all call `task` targets — add a gate there, not inline in a workflow or hook.
 - **Before pushing:** `task ci` (full) or `task ci:fast` (what `pre-push` runs).
-- **Strict lint with a shrinking ratchet.** New code must pass `.golangci.yml` as-is. Legacy files are exempted per linter in the "Legacy debt ratchet" block; after fixing a file run `task lint-ratchet` and commit the smaller block. Never add entries by hand. `//nolint` needs a named linter and a reason.
+- **Strict lint, no exemptions.** `.golangci.yml` applies to every file — no baseline, no per-file exclusions. If the config and the code disagree, change the code; never loosen the config or add an exclusion to get green. `//nolint` is only for a verified false positive and needs a named linter and a reason.
 - **Host access goes through three packages:** `pkg/proc` for external commands (deadline + empty stdin; never call `exec.Command` directly), `pkg/fsscan` for directory walks (pruned, depth- and time-bounded), `pkg/redact` for anything credential-shaped before it is printed or logged.
 - **Acceptance tests** live in `test/acceptance` (build tag `acceptance`) and drive the compiled binary in a throwaway `HOME`. A new command or flag needs a case there.
 - **Config files are schema-checked** (`task schema-check`); repo-specific schemas are in `schemas/`.
