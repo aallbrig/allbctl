@@ -484,14 +484,6 @@ func writeDatabaseEnvVars(b *strings.Builder, envVars map[string]string) {
 	}
 }
 
-// PrintDatabaseSummaryForStatus prints a one-line summary for the main status command
-func PrintDatabaseSummaryForStatus(ctx context.Context) {
-	describeVersion := func(name, version string) string {
-		return formatVersionWithUpdate(ctx, name, version)
-	}
-	fmt.Print(formatDatabaseStatusLine(detectAllDatabases(ctx), describeVersion))
-}
-
 // formatDatabaseStatusLine renders the "Databases:" line of `allbctl
 // status`, or "" when no database was detected. describeVersion decorates
 // a database's version number (e.g. with an available-update marker).

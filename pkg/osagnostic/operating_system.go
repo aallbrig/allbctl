@@ -66,12 +66,6 @@ func (o *OperatingSystem) UpdateCurrentWorkingDirectory(path string) {
 	}
 }
 
-// CreateDirectory creates path and any missing parents, private to the
-// user and their group. It is a no-op when the directory already exists.
-func (o *OperatingSystem) CreateDirectory(path string) error {
-	return os.MkdirAll(path, 0o750)
-}
-
 func (o *OperatingSystem) setEnvironmentVariables() {
 	for _, envVar := range os.Environ() {
 		// Each entry takes the form "KEY=VALUE", e.g. USER=anonymous.

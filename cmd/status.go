@@ -211,7 +211,7 @@ func runtimesInlineWithHints(ctx context.Context) string {
 }
 
 // databasesLineWithHints renders the "Databases:" line (see
-// PrintDatabaseSummaryForStatus) with the update look-ups made concurrently.
+// formatDatabaseStatusLine) with the update look-ups made concurrently.
 func databasesLineWithHints(ctx context.Context) string {
 	databases := detectAllDatabases(ctx)
 	return withConcurrentUpdateHints(ctx, func(describe func(name, version string) string) string {

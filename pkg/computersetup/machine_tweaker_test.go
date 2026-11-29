@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -183,10 +182,6 @@ func TestTweaker_PassesTheCallersContext(t *testing.T) {
 
 func TestMachineIdentifier(t *testing.T) {
 	identifier := MachineIdentifier{}
-
-	if got := identifier.GetCurrentOperatingSystem(); got != runtime.GOOS {
-		t.Errorf("GetCurrentOperatingSystem() = %q, want %q", got, runtime.GOOS)
-	}
 
 	if _, ok := identifier.ConfigurationProviderForOperatingSystem("windows").(providers.WindowsConfigurationProvider); !ok {
 		t.Error("windows should map to WindowsConfigurationProvider")

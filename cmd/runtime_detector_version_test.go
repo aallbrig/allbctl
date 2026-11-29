@@ -95,32 +95,6 @@ func TestFormatRuntimesInline(t *testing.T) {
 	}
 }
 
-func TestFormatRuntimesOutput_Layout(t *testing.T) {
-	runtimes := []RuntimeInfo{
-		{Name: "Steam", Version: "Steam (installed)", Category: "gaming"},
-		{Name: "Python", Version: "3.12.3", Category: "language"},
-		{Name: "nvm", Version: "0.40.3", Category: "version-manager"},
-	}
-	want := "Languages:\n" +
-		"  Python:         3.12.3\n" +
-		"\n" +
-		"Version Managers:\n" +
-		"  nvm:            0.40.3\n" +
-		"\n" +
-		"Gaming Platforms:\n" +
-		"  Steam:          Steam (installed)\n"
-	if got := formatRuntimesOutput(runtimes); got != want {
-		t.Errorf("formatRuntimesOutput() =\n%q\nwant\n%q", got, want)
-	}
-
-	if got, want := formatRuntimesOutput(runtimes[1:2]), "Languages:\n  Python:         3.12.3\n\n"; got != want {
-		t.Errorf("formatRuntimesOutput(languages only) = %q, want %q", got, want)
-	}
-	if got, want := formatRuntimesOutput(nil), "No runtimes detected."; got != want {
-		t.Errorf("formatRuntimesOutput(nil) = %q, want %q", got, want)
-	}
-}
-
 func TestRuntimeChecksAreOrderedAndUnique(t *testing.T) {
 	checks := getAllRuntimeChecks()
 	if len(checks) == 0 || checks[0].Name != "Python" {

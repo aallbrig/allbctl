@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
-	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -19,10 +17,6 @@ const (
 	// slowUpdateCheckTimeout bounds update checks that refresh remote
 	// metadata before answering (dnf, brew, winget, ...).
 	slowUpdateCheckTimeout = 30 * time.Second
-
-	// osUpdateCheckTimeout bounds the operating system's own update scan,
-	// which contacts the vendor's update service.
-	osUpdateCheckTimeout = 60 * time.Second
 
 	// updatesAvailableExitCode is what `dnf check-update` and
 	// `yum check-update` exit with when updates are pending.
@@ -154,80 +148,4 @@ func countJSONArrayItems(data []byte) (int, error) {
 		return 0, fmt.Errorf("parsing outdated report: %w", err)
 	}
 	return len(items), nil
-}
-
-// checkOSUpdates checks for operating system updates
-func checkOSUpdates(ctx context.Context) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, osUpdateCheckTimeout)
-	defer cancel()
-
-	switch runtime.GOOS {
-	case goosLinux:
-		return checkLinuxUpdates(ctx)
-	case goosWindows:
-		return checkWindowsUpdates(ctx)
-	case goosDarwin:
-		return checkMacOSUpdates(ctx)
-	default:
-		return 0, nil
-	}
-}
-
-func checkLinuxUpdates(ctx context.Context) (int, error) {
-	if !exists("lsb_release") {
-		// Without it the distribution, and so its package manager, is unknown.
-		return 0, nil
-	}
-	distro, err := proc.OutputString(ctx, "lsb_release", "-is")
-	if err != nil {
-		return 0, fmt.Errorf("detecting linux distribution: %w", err)
-	}
-	return checkPackageUpdates(ctx, linuxDistroPackageManager(distro))
-}
-
-// linuxDistroPackageManager maps an `lsb_release -is` distributor ID to the
-// package manager that carries its system updates, or "" when unknown.
-func linuxDistroPackageManager(distro string) string {
-	distro = strings.ToLower(strings.TrimSpace(distro))
-	switch {
-	case strings.Contains(distro, "ubuntu"), strings.Contains(distro, "mint"):
-		return mgrApt
-	case strings.Contains(distro, "fedora"):
-		return mgrDnf
-	case strings.Contains(distro, "arch"):
-		return mgrPacman
-	default:
-		return ""
-	}
-}
-
-func checkWindowsUpdates(ctx context.Context) (int, error) {
-	// Get-WindowsUpdate comes from the PSWindowsUpdate module.
-	output, err := proc.OutputString(ctx, "powershell", "-Command",
-		"Get-WindowsUpdate -AcceptAll -IgnoreReboot | Measure-Object | Select-Object -ExpandProperty Count")
-	if err != nil {
-		return 0, fmt.Errorf("checking windows updates: %w", err)
-	}
-
-	count, err := strconv.Atoi(output)
-	if err != nil {
-		return 0, fmt.Errorf("parsing windows update count: %w", err)
-	}
-	return count, nil
-}
-
-func checkMacOSUpdates(ctx context.Context) (int, error) {
-	output, err := proc.Output(ctx, "softwareupdate", "-l")
-	if err != nil {
-		return 0, fmt.Errorf("checking macOS updates: %w", err)
-	}
-	return countSoftwareUpdateLabels(string(output)), nil
-}
-
-// countSoftwareUpdateLabels counts the "* Label:" (or, on older macOS,
-// "* Title:") entries of `softwareupdate -l`.
-func countSoftwareUpdateLabels(output string) int {
-	return countLines(strings.Split(output, "\n"), func(line string) bool {
-		return strings.Contains(line, "* Label:") || strings.Contains(line, "* Title:")
-	})
 }

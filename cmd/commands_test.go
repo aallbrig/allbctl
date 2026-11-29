@@ -96,13 +96,6 @@ func TestContainersCmdRegistered(t *testing.T) {
 // db
 // ---------------------------------------------------------------------------
 
-// TestPrintDatabaseSummaryForStatus verifies the function doesn't panic.
-func TestPrintDatabaseSummaryForStatus(t *testing.T) {
-	output := captureOutput(func() { PrintDatabaseSummaryForStatus(t.Context()) })
-	// May print nothing if no databases found — just verify no panic.
-	t.Logf("PrintDatabaseSummaryForStatus() output length: %d", len(output))
-}
-
 // TestDbCmdFlags verifies --detail / -d flags exist.
 func TestDbCmdFlags(t *testing.T) {
 	flag := DbCmd.Flags().Lookup("detail")

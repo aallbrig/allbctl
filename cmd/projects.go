@@ -543,11 +543,6 @@ func getRemoteCIStatus(ctx context.Context, repoPath, remoteRepo string) (string
 	return parseCICheckRuns(conclusions), checks
 }
 
-// isGitRepoDirty returns true if the repo has any dirty reasons
-func isGitRepoDirty(ctx context.Context, repoPath string) bool {
-	return getDirtyReasons(ctx, repoPath) != 0
-}
-
 // filterStatusLines removes noise from git status output for display:
 // strips hint/noise lines and any trailing blank lines.
 func filterStatusLines(lines []string) []string {
@@ -816,29 +811,6 @@ func parseRemoteRepo(url string) string {
 	}
 
 	return ""
-}
-
-// formatRepoLine formats a repository line with path, dirty marker, remote, and date
-func formatRepoLine(repo RepoInfo) string {
-	// Format the path with dirty marker
-	path := formatRepoPath(repo.Path, repo.Dirty)
-
-	// Format the date/time (e.g., "2024-12-23 15:30 MST -0700")
-	dateTime := repo.ModTime.Format(repoTimeLayout)
-
-	// Build the line with proper spacing
-	// Format: "  ~/src/project*  user/repo  2024-12-23 15:30"
-	var parts []string
-	parts = append(parts, path)
-
-	if repo.RemoteRepo != "" {
-		parts = append(parts, repo.RemoteRepo)
-	}
-
-	parts = append(parts, dateTime)
-
-	// Join with multiple spaces for visual separation
-	return strings.Join(parts, "  ")
 }
 
 // printRepoTable prints repositories in a table format with aligned columns

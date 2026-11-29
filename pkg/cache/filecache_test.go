@@ -16,8 +16,8 @@ func TestNewFileCacheInDir(t *testing.T) {
 		t.Fatalf("NewFileCacheInDir failed: %v", err)
 	}
 
-	if c.Dir() != cacheDir {
-		t.Errorf("Expected dir %s, got %s", cacheDir, c.Dir())
+	if c.dir != cacheDir {
+		t.Errorf("Expected dir %s, got %s", cacheDir, c.dir)
 	}
 
 	info, err := os.Stat(cacheDir)

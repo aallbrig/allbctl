@@ -3,8 +3,6 @@
 package computersetup
 
 import (
-	"runtime"
-
 	"github.com/aallbrig/allbctl/pkg/computersetup/providers"
 	"github.com/aallbrig/allbctl/pkg/model"
 )
@@ -30,11 +28,6 @@ func (m MachineIdentifier) ConfigurationProviderForOperatingSystem(os string) mo
 	default:
 		return nil
 	}
-}
-
-// GetCurrentOperatingSystem returns runtime.GOOS.
-func (m MachineIdentifier) GetCurrentOperatingSystem() string {
-	return runtime.GOOS
 }
 
 // FilterOutSSHKeyRegistration removes SSH key registration from a

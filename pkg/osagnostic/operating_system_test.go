@@ -84,31 +84,3 @@ func TestUpdateCurrentWorkingDirectory(t *testing.T) {
 			operatingSystem.CurrentWorkingDirectory, cwd)
 	}
 }
-
-func TestCreateDirectory(t *testing.T) {
-	operatingSystem := &OperatingSystem{}
-	target := filepath.Join(t.TempDir(), "a", "b")
-
-	if err := operatingSystem.CreateDirectory(target); err != nil {
-		t.Fatalf("CreateDirectory() error = %v", err)
-	}
-	info, err := os.Stat(target)
-	if err != nil || !info.IsDir() {
-		t.Fatalf("directory was not created: %v", err)
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o007 != 0 {
-		t.Errorf("mode = %v, want no access for other users", info.Mode().Perm())
-	}
-
-	if err = operatingSystem.CreateDirectory(target); err != nil {
-		t.Errorf("CreateDirectory() on an existing directory = %v, want nil", err)
-	}
-
-	blocker := filepath.Join(t.TempDir(), "file")
-	if err = os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
-	if err = operatingSystem.CreateDirectory(filepath.Join(blocker, "child")); err == nil {
-		t.Error("CreateDirectory() under a regular file should fail")
-	}
-}

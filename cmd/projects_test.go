@@ -59,15 +59,6 @@ func TestFindGitRepos(t *testing.T) {
 	}
 }
 
-func TestIsGitRepoDirty(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	dirty := isGitRepoDirty(t.Context(), tmpDir)
-	if dirty {
-		t.Error("Non-git directory should not be dirty")
-	}
-}
-
 func TestDirtyReasonString(t *testing.T) {
 	cases := []struct {
 		reason   DirtyReason
@@ -315,34 +306,6 @@ func TestGetRemoteRepo(t *testing.T) {
 		if result != tc.expected {
 			t.Errorf("parseRemoteRepo(%q) = %q, expected %q", tc.url, result, tc.expected)
 		}
-	}
-}
-
-func TestFormatRepoLine(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	testPath := filepath.Join(home, "src", "allbctl")
-	testTime := time.Date(2024, 12, 23, 15, 30, 0, 0, time.Local)
-
-	repo := RepoInfo{
-		Path:       testPath,
-		Dirty:      true,
-		RemoteRepo: "aallbrig/allbctl",
-		ModTime:    testTime,
-	}
-
-	line := formatRepoLine(repo)
-	// Should contain path, *, remote, and date
-	if !strings.Contains(line, "~/src/allbctl*") {
-		t.Errorf("Expected line to contain path with dirty marker, got: %s", line)
-	}
-	if !strings.Contains(line, "aallbrig/allbctl") {
-		t.Errorf("Expected line to contain remote repo, got: %s", line)
-	}
-	if !strings.Contains(line, "2024-12-23") {
-		t.Errorf("Expected line to contain date, got: %s", line)
 	}
 }
 
