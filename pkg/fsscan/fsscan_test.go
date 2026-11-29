@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 
@@ -55,6 +56,53 @@ func TestFindByExtensionPrunesDependencyAndVCSDirs(t *testing.T) {
 
 	if got := found[".db"]; len(got) != 1 || got[0] != keep {
 		t.Errorf(".db = %v, want only %s", got, keep)
+	}
+}
+
+// TestFindByExtensionPrunesToolCaches is the regression test for
+// `status db sqlite3 --detail` listing the .db files that type checkers,
+// test runners, IDEs and embedded browsers keep in their caches.
+func TestFindByExtensionPrunesToolCaches(t *testing.T) {
+	root := t.TempDir()
+	keep := []string{
+		touch(t, root, "proj/data/app.db"),
+		touch(t, root, "proj/fixtures/seed.sqlite"),
+	}
+	for _, cached := range []string{
+		"proj/.mypy_cache/3.12/cache.db",
+		"proj/tools/.mypy_cache/3.12/cache.db",
+		"proj/.pytest_cache/v/state.db",
+		"proj/.ruff_cache/0.4.0/index.db",
+		"proj/.nox/tests/lib/thing.db",
+		"proj/node_modules/dep/skip.db",
+		"proj/.venv/lib/skip.db",
+		"proj/.tox/py312/skip.db",
+		"proj/.gradle/8.5/fileHashes/fileHashes.db",
+		"proj/target/debug/incremental.db",
+		"proj/.git/modules/skip.db",
+		"proj/.idea/dataSources/schema.db",
+		"proj/.vscode/extensions/state.db",
+		"proj/.vs/proj/v17/Browse.VC.db",
+		"proj/.dart_tool/sqflite/dev.db",
+		"proj/.direnv/python/skip.db",
+		"proj/.ipynb_checkpoints/history.sqlite",
+		"proj/.turbo/cache/skip.db",
+		"proj/profile/GPUCache/index.db",
+		"proj/profile/Code Cache/js/index.db",
+		"proj/profile/Service Worker/Database/000003.db",
+		"proj/profile/IndexedDB/origin/data.sqlite",
+		"proj/app/Caches/thumbs.db",
+	} {
+		touch(t, root, cached)
+	}
+
+	found, _ := fsscan.FindByExtension(t.Context(), root, []string{".db", ".sqlite"}, fsscan.Options{})
+
+	got := slices.Concat(found[".db"], found[".sqlite"])
+	sort.Strings(got)
+	sort.Strings(keep)
+	if len(got) != len(keep) || got[0] != keep[0] || got[1] != keep[1] {
+		t.Errorf("found %v, want only %v", got, keep)
 	}
 }
 

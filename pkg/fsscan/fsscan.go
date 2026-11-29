@@ -26,15 +26,31 @@ type Options struct {
 	SkipDirs map[string]struct{}
 }
 
-// defaultSkipDirs are dependency, build and VCS directories that are large
-// and never hold files a user would consider "theirs".
+// defaultSkipDirs are dependency, build, VCS and tool-cache directories
+// that are large and never hold files a user would consider "theirs".
+// Several of the tools behind them keep their own state in SQLite or
+// LevelDB files, which is exactly what a database-file scan must not
+// report.
 var defaultSkipDirs = map[string]struct{}{
+	// Version control.
 	".git": {}, ".hg": {}, ".svn": {},
+	// Dependencies and build output.
 	"node_modules": {}, "vendor": {}, "bower_components": {},
 	"target": {}, "build": {}, "dist": {}, "out": {}, "bin": {}, "obj": {},
 	".venv": {}, "venv": {}, "__pycache__": {}, ".tox": {}, "site-packages": {},
 	".gradle": {}, ".m2": {}, ".cargo": {}, ".cache": {}, ".terraform": {},
 	"Library": {}, "Pods": {}, "DerivedData": {}, ".next": {}, ".nuxt": {},
+	// Type checker, linter, test runner and task runner caches.
+	".mypy_cache": {}, ".pytest_cache": {}, ".ruff_cache": {}, ".nox": {},
+	".eggs": {}, ".ipynb_checkpoints": {}, ".direnv": {}, ".dart_tool": {},
+	".pub-cache": {}, ".turbo": {}, ".parcel-cache": {}, ".angular": {},
+	".svelte-kit": {}, ".nx": {}, ".yarn": {}, ".pnpm-store": {}, ".npm": {},
+	".bundle": {}, ".stack-work": {}, ".vagrant": {},
+	// IDE state.
+	".idea": {}, ".vscode": {}, ".vs": {}, ".fleet": {},
+	// Browser and Electron profile caches.
+	"Caches": {}, "Cache": {}, "Code Cache": {}, "GPUCache": {},
+	"CachedData": {}, "IndexedDB": {}, "Service Worker": {},
 }
 
 // FindByExtension returns the paths under root whose file name ends with one
