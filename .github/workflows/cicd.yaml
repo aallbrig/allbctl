@@ -11,9 +11,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same ref supersedes the run for the older one, on main
+# too: only the latest commit on main is ever released, and queuing a full
+# three-OS run per merged PR starves the runners.
 concurrency:
   group: cicd-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 env:
   TASK_VERSION: v3.54.0
@@ -37,11 +40,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Cache dev tool binaries
+        id: tools-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/bin
+          key: devtools-${{ runner.os }}-${{ env.TASK_VERSION }}-${{ hashFiles('taskfiles/tools.yml') }}
       - name: Install Task and pinned dev tools
+        if: steps.tools-cache.outputs.cache-hit != 'true'
         run: |
           go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
           task tools:install
-          pipx install "check-jsonschema==${CHECK_JSONSCHEMA_VERSION}"
+      - name: Install check-jsonschema
+        run: pipx install "check-jsonschema==${CHECK_JSONSCHEMA_VERSION}"
       - name: Taskfile size budget
         run: task taskfile-loc
       - name: Formatting
@@ -81,8 +92,13 @@ jobs:
       - name: Install Task
         run: go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
       - name: Unit tests (race detector)
-        if: matrix.os != 'ubuntu-latest'
+        if: matrix.os == 'macos-latest'
         run: task test
+      # The race detector multiplies run time several-fold on the Windows
+      # runners, and data races are not OS-specific: Linux and macOS cover them.
+      - name: Unit tests
+        if: matrix.os == 'windows-latest'
+        run: task test:norace
       - name: Unit tests with coverage threshold (race detector)
         if: matrix.os == 'ubuntu-latest'
         run: task test:cover

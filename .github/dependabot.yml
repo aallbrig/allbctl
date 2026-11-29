@@ -9,11 +9,12 @@ updates:
     commit-message:
       prefix: build
       include: scope
+    # One PR per week for routine updates; majors arrive individually so a
+    # breaking change is reviewed on its own.
     groups:
-      aws-sdk:
-        patterns: ["github.com/aws/*"]
-      opentelemetry:
-        patterns: ["go.opentelemetry.io/*"]
+      go-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: github-actions
     directory: /
