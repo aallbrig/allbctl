@@ -290,10 +290,10 @@ windows:
   # Reactive panes for the release.yml + deploy-docs.yml jobs, one per job.
   # release.yml panes are idle until githooks/pre-push touches
   # .ci-watch/release.trigger on a tag push (incl. via `task release:*`).
-  # deploy-docs.yml fires on a GitHub-side "release published" event with no
-  # local git action of its own, so its panes are instead chained: the
-  # "Create GitHub Release" pane touches .ci-watch/deploy-docs.trigger itself
-  # once that job succeeds. See the `ci` window comment above for why
+  # deploy-docs.yml is dispatched by release.yml's "Trigger Docs Deploy" job
+  # with no local git action of its own, so its panes are instead chained:
+  # the docs-trigger pane touches .ci-watch/deploy-docs.trigger itself once
+  # that job succeeds. See the `ci` window comment above for why
   # WORKFLOW/JOB are passed as an env-var prefix rather than post-`--` args.
   # Pane 0 (dev): general shell for ad-hoc commands.
   - release:
@@ -350,6 +350,33 @@ windows:
             - printf '\033]2;homebrew\033\\'
             - >
               WORKFLOW=release.yml JOB="Update Homebrew Formula"
+              watchexec
+              --clear=clear
+              --watch .ci-watch/release.trigger
+              --restart
+              -- scripts/watch-ci-job.sh
+        - credentials:
+            - printf '\033]2;credentials\033\\'
+            - >
+              WORKFLOW=release.yml JOB="Check publishing credentials"
+              watchexec
+              --clear=clear
+              --watch .ci-watch/release.trigger
+              --restart
+              -- scripts/watch-ci-job.sh
+        - attest:
+            - printf '\033]2;attest\033\\'
+            - >
+              WORKFLOW=release.yml JOB="Attest Build Provenance"
+              watchexec
+              --clear=clear
+              --watch .ci-watch/release.trigger
+              --restart
+              -- scripts/watch-ci-job.sh
+        - docs-trigger:
+            - printf '\033]2;docs-trigger\033\\'
+            - >
+              WORKFLOW=release.yml JOB="Trigger Docs Deploy"
               watchexec
               --clear=clear
               --watch .ci-watch/release.trigger

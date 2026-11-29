@@ -1,8 +1,9 @@
 name: Deploy Hugo Site to GitHub Pages
 
+# Dispatched by release.yml after a release is created (the "release
+# published" event is not delivered for releases made with the workflow
+# token), or run by hand.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
