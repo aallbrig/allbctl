@@ -122,7 +122,7 @@ Examples:
 		case allFlag || dirtyFlag || cleanFlag || verboseFlag || (langExplicit && languagesFlag):
 			printProjectsSummary(ctx)
 		// Default: show all projects (no limit), unless --limit is specified
-		case !printProjectsInlineContext(ctx, limitFlag):
+		case !printProjectsInline(ctx, limitFlag):
 			// Asked for explicitly, so say so rather than print nothing.
 			fmt.Println("Projects: no git repositories found in ~/src")
 		}
@@ -321,14 +321,9 @@ func buildSummaryLine(repos []RepoInfo, displayMode string) string {
 
 // printProjectsInline prints a summary for the status command. It reports
 // whether anything was printed (false when ~/src has no git repositories).
-// limit controls how many recently-touched projects to show; 0 means no limit (show all).
-func printProjectsInline(limit int) bool {
-	return printProjectsInlineContext(context.Background(), limit)
-}
-
-// printProjectsInlineContext is printProjectsInline bound to the caller's
-// context, so a cancelled command stops inspecting repositories.
-func printProjectsInlineContext(ctx context.Context, limit int) bool {
+// limit controls how many recently-touched projects to show; 0 means no limit
+// (show all). A cancelled ctx stops inspecting repositories.
+func printProjectsInline(ctx context.Context, limit int) bool {
 	repos, _ := srcRepos(ctx)
 	if len(repos) == 0 {
 		return false

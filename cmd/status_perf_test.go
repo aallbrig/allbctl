@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"io"
 	"os"
 	"testing"
 	"time"
@@ -17,30 +16,13 @@ func Test_StatusCommandPerformance(t *testing.T) {
 		t.Skip("Skipping performance test in short mode")
 	}
 
-	// Redirect stdout to suppress output during test
-	oldStdout := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("Failed to create pipe: %v", err)
-	}
-	os.Stdout = w
-
-	// Capture output in background
-	done := make(chan string)
-	go func() {
-		buf, _ := io.ReadAll(r) //nolint:errcheck // Best-effort read for test output suppression
-		done <- string(buf)
-	}()
-
-	// Measure execution time
-	start := time.Now()
-	printSystemInfo(context.Background())
-	duration := time.Since(start)
-
-	// Restore stdout
-	w.Close()
-	os.Stdout = oldStdout
-	<-done
+	// Measure execution time, discarding the output
+	var duration time.Duration
+	captureStatusStdout(t, func() {
+		start := time.Now()
+		printSystemInfo(context.Background())
+		duration = time.Since(start)
+	})
 
 	// Performance threshold: 10 seconds
 	threshold := 10 * time.Second
@@ -63,21 +45,21 @@ func Test_StatusCommandPerformance(t *testing.T) {
 
 // Benchmark_StatusCommand provides a benchmark for the status command
 func Benchmark_StatusCommand(b *testing.B) {
-	// Redirect stdout to suppress output during benchmark
+	// Send stdout to the null device to suppress output during the benchmark
+	nullWriter, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		b.Fatalf("Failed to open %s: %v", os.DevNull, err)
+	}
 	oldStdout := os.Stdout
-	os.Stdout = nil
-
+	os.Stdout = nullWriter
 	defer func() {
 		os.Stdout = oldStdout
+		if err := nullWriter.Close(); err != nil {
+			b.Errorf("Failed to close %s: %v", os.DevNull, err)
+		}
 	}()
 
-	// Create a null writer to discard output
-	nullWriter, _ := os.Open(os.DevNull) //nolint:errcheck // Best-effort for benchmark output suppression
-	defer nullWriter.Close()
-	os.Stdout = nullWriter
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		printSystemInfo(context.Background())
 	}
 }
@@ -87,27 +69,7 @@ func Test_PackageDetectionPerformance(t *testing.T) {
 	start := time.Now()
 	future := StartPackageSummary()
 	if future != nil {
-		// Redirect stdout to suppress output
-		oldStdout := os.Stdout
-		r, w, err := os.Pipe()
-		if err != nil {
-			t.Fatalf("Failed to create pipe: %v", err)
-		}
-		os.Stdout = w
-
-		// Capture output in background
-		done := make(chan string)
-		go func() {
-			buf, _ := io.ReadAll(r) //nolint:errcheck // Best-effort read for test output suppression
-			done <- string(buf)
-		}()
-
-		future.PrintResults()
-
-		// Restore stdout
-		w.Close()
-		os.Stdout = oldStdout
-		<-done
+		captureStatusStdout(t, future.PrintResults)
 	}
 	duration := time.Since(start)
 
