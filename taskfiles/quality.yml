@@ -46,9 +46,10 @@ tasks:
       - bash scripts/dev/shell-files.sh | xargs shellcheck --severity=style
 
   lint-actions:
-    desc: Lint GitHub Actions workflows with actionlint
+    desc: Lint GitHub Actions workflows (actionlint) and require SHA-pinned actions
     cmds:
       - actionlint
+      - bash scripts/dev/check-action-pins.sh
 
   schema-check:
     desc: Validate tracked JSON/YAML config files against their JSON Schemas (schemas/)
