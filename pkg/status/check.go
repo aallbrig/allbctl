@@ -1,42 +1,54 @@
+// Package status renders small, self-contained facts about the host
+// (hostname, operating system, package manager, directories, environment
+// variables) for allbctl's status output.
 package status
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 
 	"github.com/fatih/color"
+
+	"github.com/aallbrig/allbctl/pkg/proc"
 )
 
-// CheckForDirectory adds to output buffer based on if directory exists or not
-func CheckForDirectory(w *bytes.Buffer, dir string, dirToFind string) (err error) {
+// CheckForDirectory writes one line to w reporting whether dirToFind exists
+// under dir: "Present", "Missing", "Not Directory", or "Unreadable" when it
+// cannot be inspected. The error from inspecting the path, if any, is
+// returned as well.
+func CheckForDirectory(w *bytes.Buffer, dir string, dirToFind string) error {
 	targetDirectory := filepath.Join(dir, dirToFind)
 	fmt.Fprintf(w, "%-30s", targetDirectory)
 	w.WriteString(" ")
 
 	dirStat, err := os.Stat(targetDirectory)
-	if os.IsNotExist(err) {
-		color.New(color.FgRed).Fprint(w, "Missing")
-	} else if dirStat.IsDir() {
-		color.New(color.FgGreen).Fprint(w, "Present")
-	} else {
-		color.New(color.FgRed).Fprint(w, "Not Directory")
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		paint(w, color.FgRed, "Missing")
+	case err != nil:
+		paint(w, color.FgRed, "Unreadable")
+	case dirStat.IsDir():
+		paint(w, color.FgGreen, "Present")
+	default:
+		paint(w, color.FgRed, "Not Directory")
 	}
 
 	w.WriteString("\n")
-	return
+	return err
 }
 
 var goos = runtime.GOOS
 
 // SystemInfo outputs basic system information
-func SystemInfo(buf *bytes.Buffer) (err error) {
+func SystemInfo(buf *bytes.Buffer) error {
 	hostname, err := os.Hostname()
 	if err != nil {
-		return
+		return err
 	}
 
 	fmt.Fprintf(buf, "Hostname:         %s\n", hostname)
@@ -54,16 +66,11 @@ func SystemInfo(buf *bytes.Buffer) (err error) {
 	}
 	buf.WriteString("\n")
 
-	return
-}
-
-func commandExists(cmd string) bool {
-	_, err := exec.LookPath(cmd)
-	return err == nil
+	return nil
 }
 
 // PackageManager adds package manager information to output
-func PackageManager(buf *bytes.Buffer) (err error) {
+func PackageManager(buf *bytes.Buffer) error {
 	var packageManagerCommand string
 	buf.WriteString("Package Manager ")
 
@@ -82,12 +89,18 @@ func PackageManager(buf *bytes.Buffer) (err error) {
 		fmt.Fprintf(buf, "%s: ", goos)
 	}
 
-	if commandExists(packageManagerCommand) {
-		_, err = color.New(color.FgGreen).Fprint(buf, "Present")
+	if packageManagerCommand != "" && proc.Exists(packageManagerCommand) {
+		paint(buf, color.FgGreen, "Present")
 	} else {
-		_, err = color.New(color.FgRed).Fprint(buf, "Missing")
+		paint(buf, color.FgRed, "Missing")
 	}
 
 	buf.WriteString("\n")
-	return
+	return nil
+}
+
+// paint writes text to out in the given colour. Colour is dropped
+// automatically when the process is not attached to a terminal.
+func paint(out *bytes.Buffer, attr color.Attribute, text string) {
+	out.WriteString(color.New(attr).Sprint(text))
 }

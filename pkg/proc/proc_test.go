@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -31,8 +32,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "stdin":
 		buf := make([]byte, 1)
-		n, _ := os.Stdin.Read(buf)
-		if n == 0 {
+		if n, err := os.Stdin.Read(buf); n == 0 && errors.Is(err, io.EOF) {
 			fmt.Print("eof")
 		}
 		os.Exit(0)

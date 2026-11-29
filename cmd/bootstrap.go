@@ -142,7 +142,7 @@ func printBootstrapStatus(ctx context.Context) {
 	}
 
 	tweaker := computerSetup.NewMachineTweaker(configProvider.GetConfiguration())
-	_, out := tweaker.ConfigurationStatus()
+	_, out := tweaker.ConfigurationStatusContext(ctx)
 
 	telemetry.Logger.InfoContext(ctx, "bootstrap.status",
 		"os", os.Name,
