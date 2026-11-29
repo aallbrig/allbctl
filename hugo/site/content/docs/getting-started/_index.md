@@ -13,9 +13,10 @@ Welcome to allbctl! This guide will help you get started with the CLI.
 allbctl (aka allbrightctl) is a command-line interface tool for:
 - Displaying comprehensive system information
 - Bootstrapping development environments
-- Detecting and managing development tools
+- Detecting development tools, package managers and databases
 - Tracking git repositories
-- Managing database installations
+- Updating every detected package manager
+- Producing all of the above as JSON for scripts
 
 ## Next Steps
 

@@ -5,17 +5,20 @@ title: "Containers"
 
 # Status Containers
 
-Display information about container runtimes (Docker, Podman) and virtualization status.
+Display what the container runtimes (Docker, Podman) are holding and whether
+this machine is itself virtualized.
 
 ## Usage
 
 ```bash
 allbctl status containers
+allbctl status containers --output json
 ```
 
 ## Output
 
-Shows running containers, local images, and virtualization status:
+Running containers and local images for each runtime that is installed, then
+the virtualization status:
 
 ```
 Containers/Virtualization:
@@ -25,47 +28,59 @@ Containers/Virtualization:
     Images: 5
     Image List:
       - alpine/curl:latest
-      - node:18-alpine
+      - node:22-alpine
       - localstack/localstack:latest
       - public.ecr.aws/lambda/nodejs:20-x86_64
-      - postgres:15-alpine
+      - postgres:16-alpine
 
   Virtualization: None detected (bare metal)
 ```
 
-If Docker is not running:
-```
-Containers/Virtualization:
+The image list is only printed when there are at most 10 images; with more,
+only the count is shown.
 
-  Docker: not running
+Inside a virtual machine or container (Linux):
 
-  Virtualization: None detected (bare metal)
-```
-
-With virtual machines detected:
 ```
 Containers/Virtualization:
 
   Docker:
     Running Containers: 0
     Images: 2
+    Image List:
+      - alpine:3.20
+      - postgres:16-alpine
 
-  Virtualization:
-    VirtualBox: 2 VMs detected
-    Vagrant: 2 environments
+  Virtualization: kvm
 ```
 
-## Detected Runtimes
+With neither Docker nor Podman installed:
+
+```
+Containers/Virtualization:
+
+  Virtualization: None detected (bare metal)
+  No container runtimes detected
+```
+
+## What Is Detected
 
 ### Containers
-- **Docker** — detects running containers, local images, and Docker Compose projects
-- **Podman** — detects running containers and images (if installed)
+- **Docker** and **Podman**, each when its CLI is on `PATH`: the number of
+  running containers (`ps -q`) and the local images (`images`).
+- A runtime whose daemon cannot be reached is still listed, with zero
+  containers and images.
 
 ### Virtualization
-- **VirtualBox** — detects VMs via `VBoxManage list vms`
-- **Vagrant** — detects Vagrant environments via `vagrant global-status`
-- **Native** — reports "bare metal" if no hypervisor is detected
+- Whether this machine is a guest, as reported by `systemd-detect-virt`
+  (for example `kvm`, `vmware`, `wsl`, `docker`).
+- Linux only. On macOS and Windows, and on Linux without
+  `systemd-detect-virt`, the line always reads `None detected (bare metal)`.
+
+Virtual machines *hosted* by this machine are not listed here; VirtualBox and
+Vagrant machines are counted by [`status list-packages`](../packages).
 
 ## Integration
 
-The containers summary is included in the `allbctl status` output under the **Containers/Virtualization:** section.
+This information is not part of the `allbctl status` report; run the
+subcommand to see it.

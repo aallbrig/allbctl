@@ -5,248 +5,186 @@ title: "Bootstrap Install"
 
 # Bootstrap Install
 
-Install and configure your development environment automatically.
+Apply the bootstrap baseline to this machine.
 
 ## Usage
 
 ```bash
-# Basic install (no SSH keys)
+# Everything except the SSH key
 allbctl bootstrap install
 
 # With SSH key generation and GitHub registration
 allbctl bootstrap install --register-ssh-keys
 ```
 
-## What Gets Installed
+Every step is attempted even when an earlier one fails. The command exits 0
+when every step succeeded, and otherwise lists the failed steps on stderr and
+exits 1.
 
-### 1. Directory Creation
-Creates `~/src` directory for source code projects.
+## What Gets Applied
 
-### 2. Tool Installation
-Installs essential development tools:
-- **git** - Version control system
-- **gh** - GitHub CLI
+### 1. Directories
+Creates `~/src` (and `~/bin` on macOS) when missing.
 
-Installation method varies by platform:
-- Linux: Uses system package manager (apt, dnf, pacman, etc.)
-- macOS: Uses homebrew
-- Windows: Uses winget, choco, or scoop
+### 2. Tools
+Installs **git** and **gh** (the GitHub CLI) when they are not on `PATH`,
+with the first package manager found:
 
-### 3. SSH Keys (Optional)
-Only with `--register-ssh-keys` flag:
-- Generates SSH key pair if not exists
-- Registers public key with GitHub via gh CLI
+- Linux: apt, dnf, yum, pacman, zypper or apk
+- macOS: Homebrew (which must already be installed)
+- Windows: winget, then choco, then scoop
+
+The package manager is run directly and non-interactively (for example
+`apt install -y gh`), not through `sudo`. On Linux that only succeeds with
+root privileges: run `bootstrap install` as root, or install git and gh
+yourself first.
+
+`gh` is not in the default repositories of every distribution; where the
+package is unknown, the step fails and names the command it tried.
+
+### 3. SSH Key (only with `--register-ssh-keys`)
+- Generates a key pair at `~/.ssh/id_rsa` if there is none
+- Registers the public key with GitHub through the GitHub CLI
 
 ### 4. Dotfiles
-- Clones dotfiles repository from GitHub
-- Default: `https://github.com/aallbrig/dotfiles`
-- Location: `~/src/dotfiles`
-- Runs `./fresh.sh` installation script if present
+- Clones `https://github.com/aallbrig/dotfiles` to `~/src/dotfiles`
+- Runs its `./fresh.sh` install script
+
+### 5. Checks that are not applied
+- **Shell config tools**: tools referenced in the shell configuration files
+  but not installed are listed for you to install. While any is missing, this
+  step counts as failed and the command exits 1.
+- **`GITHUB_TOKEN`** (macOS): reported, never set.
 
 ## Flags
 
 ### --register-ssh-keys
 ```bash
+gh auth login
 allbctl bootstrap install --register-ssh-keys
 ```
 
-Enables SSH key generation and GitHub registration.
+Enables SSH key generation and GitHub registration. Without the flag, the
+whole SSH step is skipped.
 
 **Requirements**:
 - GitHub CLI (`gh`) must be installed
-- Must authenticate first: `gh auth login`
+- You must be authenticated: `gh auth login`
 
-**What it does**:
-1. Checks if SSH key exists at `~/.ssh/id_rsa.pub`
-2. Generates key if missing
-3. Checks if key is registered with GitHub
-4. Registers key if not already registered
-
-**Why it's optional**:
+**Why it is optional**:
 - Not everyone uses SSH for git
-- Safer for CI/CD and test environments
-- Requires GitHub authentication
-- Some prefer manual SSH key management
+- It is unwanted in CI and test environments
+- It changes your GitHub account
 
 ## Idempotency
 
-Bootstrap install is **fully idempotent** - safe to run multiple times.
+`bootstrap install` is safe to run again: a step that is already in place is
+reported and skipped.
 
-### What Happens on Second Run
-
-**Directories**: 
 ```
-✅ Directory already exists - skipped
-```
-
-**Tools**:
-```
-✅ git already installed - skipped
-✅ gh already installed - skipped
-```
-
-**Dotfiles**:
-```
-✅ Dotfiles already cloned - skipped
-```
-
-**SSH Keys** (with flag):
-```
-✅ SSH key already registered - skipped
-```
-
-The install script will skip any component that's already set up correctly.
-
-## Examples
-
-### First Time Setup
-```bash
-# Check what's missing
-allbctl bootstrap status
-
-# Install everything (except SSH keys)
-allbctl bootstrap install
-
-# Verify installation
-allbctl bootstrap status
-```
-
-Output during install:
-```
-Applying configuration: Expected Directories
-PRESENT /home/user/src
+PRESENT /home/dev/src
 ✅ Directory already exists
-
-Applying configuration: Required Tools
+```
+```
 INSTALLED git
-✅ git already installed
-
-NOT FOUND gh
-Installing gh...
-✅ gh installed successfully
-
-Applying configuration: Dotfiles
-NOT CLONED /home/user/src/dotfiles
-Cloning dotfiles...
-✅ Dotfiles cloned successfully
-Running install script...
-✅ Install script completed
+✅ Already installed git
+```
+```
+CLONED /home/dev/src/dotfiles
+✅ Dotfiles already cloned, skipping clone
 ```
 
-### With SSH Keys
+## Example
+
 ```bash
-# First authenticate with GitHub
-gh auth login
+# Check what is missing
+allbctl bootstrap status
 
-# Install with SSH key registration
-allbctl bootstrap install --register-ssh-keys
-```
-
-Output:
-```
-...
-Applying configuration: SSH Configuration
-SSH KEY NOT FOUND
-Generating SSH key...
-✅ SSH key generated
-
-Registering SSH key with GitHub...
-✅ SSH key registered with GitHub
-```
-
-### Test Idempotency
-```bash
-# Run multiple times - should be safe
-allbctl bootstrap install
-allbctl bootstrap install
+# Apply it
 allbctl bootstrap install
 
-# All runs after the first will skip existing components
+# Verify
+allbctl bootstrap status
+```
+
+The output has one block per group of the baseline, `Applying configuration:
+<group>`, with the state of each step and what was done about it. The exact
+lines depend on the machine; the messages you will see include:
+
+| Message | Meaning |
+|---|---|
+| `✅ Created directory <path>` | a directory was created |
+| `Installing gh...` / `Using: <command>` | a tool is being installed, and with which command |
+| `✅ Successfully installed gh` | the tool was installed |
+| `❌ Failed to install gh` | the package manager failed |
+| `Cloning <url> to <path>...` / `✅ Dotfiles cloned successfully` | the dotfiles were cloned |
+| `Running install script: ./fresh.sh` / `✅ Install script completed` | the dotfiles script ran |
+| `Generating SSH key...` / `✅ SSH key generated` | with `--register-ssh-keys` |
+| `Registering SSH key with GitHub...` / `✅ SSH key registered with GitHub` | with `--register-ssh-keys` |
+
+When a step fails, the command ends with a summary on stderr:
+
+```
+Error: bootstrap install failed for:
+  - Shell Config Tools: cannot automatically install shell config tools
 ```
 
 ## Platform-Specific Notes
 
 ### Linux
-- Auto-detects package manager (apt, dnf, yum, pacman, etc.)
-- May require sudo for package installation
-- Full SSH key support
+- The package manager is detected automatically
+- Package installation needs root privileges; allbctl does not call `sudo`
 
 ### macOS
-- Requires homebrew installed
-- Installs via `brew install git gh`
-- Full SSH key support
+- Requires Homebrew; without it the tool steps fail with
+  `❌ Homebrew not found. Please install Homebrew first: https://brew.sh/`
 
 ### Windows
 - Tries winget, then choco, then scoop
-- Some package names may vary
-- Dotfiles script requires Git Bash or WSL
-- SSH key support via Git Bash or WSL
+- The dotfiles install script is a shell script: it needs Git Bash or WSL
 
 ## Troubleshooting
 
-### gh CLI Installation Fails
+### A tool fails to install
 ```
 ❌ Failed to install gh
 ```
 
-**Solutions**:
-- Check package manager is working
+- Check that the package manager works on its own
 - Install manually: https://cli.github.com/manual/installation
-- Package name may vary by distribution
+- On Linux, `❌ No supported package manager found for Linux` means none of
+  apt, dnf, yum, pacman, zypper or apk is present
 
-### Permission Denied
+### The dotfiles script fails
 ```
-Error: permission denied
-```
-
-**Solutions**:
-- Tool installation may need sudo
-- Run with appropriate privileges
-- Check write permissions on home directory
-
-### Dotfiles Script Fails
-```
-⚠️ Install script failed
+❌ Install script failed
 ```
 
-**Solutions**:
-- Check if script exists: `ls ~/src/dotfiles/fresh.sh`
-- Run manually: `cd ~/src/dotfiles && bash ./fresh.sh`
-- Check script has execution permissions
-- May require specific shell (bash/zsh)
+- Run it by hand to see why: `cd ~/src/dotfiles && ./fresh.sh`
+- `⚠️  Install script not found: <path>` means the repository has no `fresh.sh`
 
-### SSH Key Registration Fails
+### SSH key registration fails
 ```
-❌ Failed to register SSH key
-NOT AUTHENTICATED WITH GITHUB CLI
+⚠️  Please authenticate with GitHub CLI first:
+   gh auth login
 ```
 
-**Solutions**:
-- Authenticate first: `gh auth login`
-- Check network connectivity
-- Verify GitHub account access
+- Authenticate, then run the command again
+- Check network connectivity and access to your GitHub account
 
 ## Configuration
 
-### Custom Dotfiles Repository
-Currently hardcoded to: `https://github.com/aallbrig/dotfiles`
-
-To use a different repository, modify the configuration in:
-`pkg/computersetup/providers/<Platform>ConfigurationProvider.go`
-
-### Custom Install Location
-Dotfiles are cloned to: `~/src/dotfiles`
+The dotfiles repository (`https://github.com/aallbrig/dotfiles`), its
+location (`~/src/dotfiles`) and its install script (`./fresh.sh`) are fixed in
+`pkg/computersetup/providers/common.go`; there is no flag or configuration
+file for them.
 
 ## Next Steps
 
-After installation:
 ```bash
-# Verify everything installed
+# Verify the baseline
 allbctl bootstrap status
 
-# Check your new environment
+# Look at the machine
 allbctl status
-
-# Start coding!
-cd ~/src
 ```

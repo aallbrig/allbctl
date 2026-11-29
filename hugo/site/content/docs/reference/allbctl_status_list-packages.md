@@ -11,7 +11,11 @@ Show package count summary from all detected package managers
 
 Show package count summary from all detected package managers.
 
-By default, shows the same summary as the 'Packages:' section in 'allbctl status'.
+By default, shows one line per package manager with the number of packages it
+has installed: the counts of the 'Packages:' section in 'allbctl status',
+without the "(N want updates)" hints. Checking for updates asks every package
+manager (some of them over the network), so this command leaves it out; use
+'allbctl status' or '--output json' (the updatesAvailable field) to see them.
 
 For system package managers (apt, yum, brew, chocolatey, etc.), only explicitly
 installed packages are counted, not their dependencies.
@@ -24,9 +28,9 @@ If a package manager is not detected on the system, it will not be displayed.
 Use --detail flag to see the full list of all installed packages.
 
 You can also specify a specific package manager to list only its packages:
-  allbctl list-packages apt
-  allbctl list-packages npm
-  allbctl list-packages flatpak
+  allbctl status list-packages apt
+  allbctl status list-packages npm
+  allbctl status list-packages flatpak
 
 ```
 allbctl status list-packages [package-manager] [flags]

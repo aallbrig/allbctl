@@ -328,6 +328,7 @@ func TestGetPackages_UnknownManager(t *testing.T) {
 }
 
 func TestGetPackages_DetectedManagers(t *testing.T) {
+	requireHostProbes(t)
 	managers := getDetectedPackageManagers()
 	listings := collectPackages(t.Context(), managers)
 	if len(listings) != len(managers) {
@@ -345,11 +346,26 @@ func TestGetRecentPackages_UnknownManager(t *testing.T) {
 }
 
 func TestGetRecentPackages_KnownManagersDoNotFail(t *testing.T) {
+	requireHostProbes(t)
 	for manager := range recentPackagesQueries {
 		for line := range strings.SplitSeq(getRecentPackages(t.Context(), manager), "\n") {
 			if line != "" && !strings.HasPrefix(line, "  ") {
 				t.Errorf("getRecentPackages(%q) line %q is not indented", manager, line)
 			}
+		}
+	}
+}
+
+// The text summary of "status list-packages" deliberately skips the slow
+// update check, so its help must not promise the summary of "status".
+func TestListPackagesHelp_DoesNotPromiseUpdateCounts(t *testing.T) {
+	help := ListPackagesCmd.Long
+	if strings.Contains(help, "the same summary") {
+		t.Errorf("help claims the same summary as status:\n%s", help)
+	}
+	for _, want := range []string{"without the \"(N want updates)\" hints", "allbctl status list-packages apt"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help does not contain %q:\n%s", want, help)
 		}
 	}
 }

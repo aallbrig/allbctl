@@ -43,10 +43,50 @@ func Test_GatewayParsers(t *testing.T) {
 			output: "192.0.2.0/24 via 192.0.2.254 dev default0\n",
 		},
 		{
-			name:  "ipconfig with an IPv6 gateway",
+			name:  "ipconfig dual-stack prefers the IPv4 gateway on the continuation line",
+			parse: parseIpconfigGateway,
+			output: "Windows IP Configuration\r\n" +
+				"\r\n" +
+				"\r\n" +
+				"Ethernet adapter Ethernet:\r\n" +
+				"\r\n" +
+				"   Connection-specific DNS Suffix  . : example.test\r\n" +
+				"   IPv6 Address. . . . . . . . . . . : 2001:db8::10\r\n" +
+				"   Link-local IPv6 Address . . . . . : fe80::a1b2:c3d4:e5f6:789a%12\r\n" +
+				"   IPv4 Address. . . . . . . . . . . : 192.0.2.10\r\n" +
+				"   Subnet Mask . . . . . . . . . . . : 255.255.255.0\r\n" +
+				"   Default Gateway . . . . . . . . . : fe80::1%12\r\n" +
+				"                                       192.0.2.1\r\n" +
+				"\r\n" +
+				"Ethernet adapter vEthernet (Default Switch):\r\n" +
+				"\r\n" +
+				"   IPv4 Address. . . . . . . . . . . : 198.51.100.1\r\n" +
+				"   Default Gateway . . . . . . . . . :\r\n",
+			want: "192.0.2.1", wantOK: true,
+		},
+		{
+			name:  "ipconfig with only an IPv6 gateway",
 			parse: parseIpconfigGateway,
 			output: "   Default Gateway . . . . . . . . . : fe80::1%12\r\n" +
-				"                                       192.0.2.1\r\n",
+				"\r\n" +
+				"Ethernet adapter Other:\r\n" +
+				"   IPv4 Address. . . . . . . . . . . : 198.51.100.7\r\n",
+			want: "fe80::1%12", wantOK: true,
+		},
+		{
+			name:  "ipconfig prefers an IPv4 gateway of a later adapter over an IPv6 one",
+			parse: parseIpconfigGateway,
+			output: "   Default Gateway . . . . . . . . . : fe80::1%12\r\n" +
+				"Wireless LAN adapter Wi-Fi:\r\n" +
+				"   Default Gateway . . . . . . . . . : 192.0.2.1\r\n",
+			want: "192.0.2.1", wantOK: true,
+		},
+		{
+			name:  "ipconfig does not read a later address line as a gateway",
+			parse: parseIpconfigGateway,
+			output: "   Default Gateway . . . . . . . . . : fe80::1%12\r\n" +
+				"   DNS Servers . . . . . . . . . . . : 192.0.2.53\r\n" +
+				"                                       192.0.2.54\r\n",
 			want: "fe80::1%12", wantOK: true,
 		},
 		{

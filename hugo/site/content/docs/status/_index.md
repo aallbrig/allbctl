@@ -12,7 +12,12 @@ The `allbctl status` command displays comprehensive system information, similar 
 
 ```bash
 allbctl status
+allbctl status --output json   # the same report as one JSON document
 ```
+
+Every section is gathered at the same time and printed in a fixed order, each
+as soon as it and the sections before it are ready, so the first lines appear
+while the slower ones (package managers, cloud CLIs) are still being asked.
 
 ## Output Sections
 
@@ -24,42 +29,60 @@ allbctl status
 - Operating system and version
 - Hostname
 - Shell (e.g., `/usr/bin/zsh`, `C:\WINDOWS\system32\cmd.exe`)
-- Terminal emulator with enhanced detection:
+- Terminal emulator:
   - **Windows**: Windows Terminal, PowerShell Core, PowerShell, Command Prompt (cmd.exe), Git Bash, ConEmu
   - **Unix-like**: tmux, iTerm2, kitty, alacritty, konsole, gnome-terminal, and more
-- CPU details (model, cores, architecture)
-- GPU information
-- Memory usage
-- Hardware details
+- **CPU**: model, architecture, clock, physical and logical cores; `P-cores` and
+  `E-cores` on Apple Silicon; a `Layout` line on multi-socket machines
+- **GPU(s)**: name and vendor, plus memory, driver, compute capability and
+  clocks where the tooling reports them. Details come from `nvidia-smi` when it
+  is installed, otherwise from `lspci` (Linux), `system_profiler` (macOS) or
+  PowerShell CIM queries (Windows)
+- **Memory**: total memory the operating system sees, in binary gigabytes
+  (for example `31.2 GiB` on a 32 GB machine)
+- **Disks**: one entry per physical store, at its most meaningful mount, with
+  size, used and free space in GiB. Virtual filesystems, snap and loop images,
+  bind mounts of a store that is already listed, and the volumes macOS keeps
+  for itself are left out: an Apple Silicon Mac shows its APFS container once,
+  at `/`. Inside a container, files bind-mounted from the host (`/etc/hosts`,
+  `/etc/resolv.conf`, `/etc/hostname`) are not listed either
+- **Hardware**: hostname and platform
 
 ### Development Tools
 - **Runtimes**: Detected programming languages (Python, Go, Node.js, Java, etc.)
-- **Databases**: Detected database systems and their status
-- **Package Managers**: System and programming package managers
-- **Packages**: Package counts from all detected managers
-  - **Performance**: Parallelized package detection streams results as they're counted
-  - Package counts and update checks run concurrently for faster output
-- **Projects**: Git repositories in ~/src directory
+  with `current → newer` when a newer release is known (`(LTS)` for Node.js and Java)
+- **Databases**: Detected database clients with versions; `[running]` when the server is up
+- **AI Agents**: Detected AI coding assistants with versions
+- **Package Managers**: System, language (version managers) and runtime package managers
+- **Packages**: Package counts from all detected managers, with
+  `(N want updates)` when updates are pending
 - **Cloud Native**: Cloud CLI tools (AWS CLI, gcloud, Azure CLI, kubectl) with profile counts
+- **Projects**: Git repositories in ~/src directory, the five most recently touched
 
 ### Network Information
-- Network interfaces
-- IP addresses
-- Router information
-- Connection type
+- Primary interface, its address and the default gateway (the IPv4 gateway
+  when the interface has both an IPv4 and an IPv6 one)
+- WiFi network, band, link speed and signal
+- VPN tunnel, when one is up
+- DNS servers
+- Public IP and internet connectivity
+- The other interfaces
+- **Ports**: number of listening TCP and UDP sockets
 
 ### Additional Information
 - Browsers: Detected web browsers with versions
-- AI Agents: Detected AI coding assistants
+
+Lines with nothing to report (for example Runtimes, Databases or Browsers on a
+machine that has none) are left out.
 
 ## Example Output
 
 ```
-aallbright@unicorn-tp
-allbctl v0.0.30 (commit abc1234)
+dev@dev-laptop
+allbctl v0.0.43 (commit abc1234)
 
-OS:        linuxmint 22.2
-Hostname:  unicorn-tp
+OS:        ubuntu 24.04
+Hostname:  dev-laptop
 Shell:     /usr/bin/zsh
 Terminal:  tmux
 CPU:
@@ -69,19 +92,43 @@ CPU:
   Cores:     12 physical, 16 logical (2 threads/core)
 GPU(s):
   Name:      NVIDIA RTX A500 Laptop GPU
+  Vendor:    NVIDIA
   Memory:    4096 MiB
-Memory:    33.3 GiB
-Disks:     2 total (1007.0 GB)
-Hardware:  unicorn-tp linuxmint
-Runtimes:  Python (3.12.3 → 3.14.3), Java (21.0.10), Go (1.26.1), Node.js (24.11.1)
-Databases: sqlite3 (3.45.1)
+Memory:    31.2 GiB
+Disks:     2 total (1383.7 GiB)
+  Mount:     /
+  Device:    /dev/nvme0n1p2
+  Type:      ext4
+  Size:      467.9 GiB total
+  Used:      211.3 GiB (45.2%)
+  Free:      256.6 GiB
+
+  Mount:     /home
+  Device:    /dev/sda1
+  Type:      ext4
+  Size:      915.8 GiB total
+  Used:      402.1 GiB (43.9%)
+  Free:      513.7 GiB
+Hardware:  dev-laptop ubuntu
+Runtimes:  Python (3.12.3), Node.js (22.11.0 → 24.11.1 (LTS)), Go (1.25.5)
+Databases: sqlite3 (3.45.1), postgres (16.6) [running]
 
 Network:
-  Primary Interface: wlp0s20f3 (192.168.50.90/24)
-    WiFi: MY_SSID @ 5.24 GHz (802.11ac/ax)
-    Gateway: 192.168.50.1
+  Primary Interface: wlp0s20f3 (192.0.2.10/24)
+    WiFi: example-wifi @ 5.24 GHz (802.11ac/ax)
+    Speed: 866.7 Mbps | Signal: -56 dBm (Good)
+    Gateway: 192.0.2.1
+
+  DNS:
+    System: 192.0.2.1
+
   Connectivity:
+    Public IP: 203.0.113.10
     Internet: ✓ Connected
+
+  Other Interfaces:
+    lo: 127.0.0.1/8
+    docker0: 172.17.0.1/16
 
 Ports:     24 listening (TCP: 18, UDP: 6)
 
@@ -89,43 +136,75 @@ Browsers:
   Chromium (145.0.7632.45), Firefox (147.0.3)
 
 AI Agents:
-  copilot (GitHub Copilot CLI 1.0.2.), claude (2.0.76)
+  copilot (0.0.365), claude (2.0.76)
 
 Package Managers:
-  System:   apt (2.8.3), flatpak (1.14.6)
-  Runtime:  npm (11.6.2), pip (24.0), go (1.26.1)
+  System:         apt (2.8.3), flatpak (1.14.6)
+  Language:       nvm (0.40.3)
+  Runtime:        npm (11.6.2 → 11.7.0), pip (24.0), go (1.25.5)
 
 Packages:
-  dpkg:     2166 packages
-  apt:      1991 packages (90 want updates)
-  npm:      10 packages (5 want updates)
-  pip:      110 packages
+  dpkg:           2166 packages
+  apt:            1991 packages (34 want updates)
+  npm:            10 packages (5 want updates)
+  pip:            110 packages
 
 Cloud Native:
-  kubectl (1.34.2) - 0 contexts ✗
   aws (2.33.1) - 1 profile ✓
+  kubectl (1.34.2) [kustomize: 5.7.1] - 0 contexts ✗
 
 Projects: 12 total (7 dirty)
   Last 5 recently touched:
-    ~/src/allbctl*              aallbrig/allbctl        2026-03-07 16:19 EST
-    ~/src/stock-market-words    aallbrig/stock-market-words  2026-03-07 11:40 EST
-    ~/src/alpha_rush*           aallbrig/alpha_rush     2026-03-07 15:41 EST
-    ~/src/assgen                aallbrig/assgen         2026-03-07 14:49 EST
-    ~/src/treemand*             aallbrig/treemand       2026-03-07 14:30 EST
+    ~/src/allbctl*       dev/allbctl       2026-03-07 16:19 EST -0500  [uncommitted changes]
+    ~/src/dotfiles       dev/dotfiles      2026-03-07 11:40 EST -0500  ✓
+    ~/src/notes*         dev/notes         2026-03-06 15:41 EST -0500  [unpushed commits]
+    ~/src/scratch*       -                 2026-03-05 14:49 EST -0500  [uncommitted changes, no upstream]
+    ~/src/website        dev/website       2026-03-04 14:30 EST -0500
 ```
 
+On an Apple Silicon Mac the hardware part looks like this:
 
+```
+CPU:
+  Model:     Apple M2
+  Arch:      arm64
+  Clock:     3.50 GHz
+  Cores:     8 physical, 8 logical
+  P-cores:   4 (performance)
+  E-cores:   4 (efficiency)
+GPU(s):
+  Name:      Apple M2
+  Vendor:    Apple
+Memory:    16.0 GiB
+Disks:     1 total (460.4 GiB)
+  Mount:     /
+  Device:    /dev/disk3s1s1
+  Type:      apfs
+  Size:      460.4 GiB total
+  Used:      212.4 GiB (46.1%)
+  Free:      248.0 GiB
+Hardware:  dev-laptop darwin
+```
 
-All status subcommands show specific sections of the main status output:
+## Subcommands
+
+Each of these prints one part of the picture, usually in more detail than the
+main report:
 
 - [Runtimes](runtimes)
 - [Projects](projects)
 - [Packages](packages)
 - [Databases](databases)
 - [Cloud Native](cloud-native)
-- [Containers](containers)
-- [Git](git)
 - [Network](network)
 - [Ports](ports)
+
+These report things that are **not** part of `allbctl status`:
+
+- [Containers](containers)
+- [Git](git)
 - [Security](security)
 - [Systemctl](systemctl)
+
+A subcommand asked about a tool that is absent says so in one line and exits
+0: `git: not installed`, `systemctl: not available on macOS`.

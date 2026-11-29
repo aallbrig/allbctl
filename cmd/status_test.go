@@ -45,7 +45,7 @@ func captureStatusStdout(t *testing.T, fn func()) string {
 }
 
 func TestPrintSystemInfo_Output(t *testing.T) {
-	output := captureStatusStdout(t, func() { printSystemInfo(t.Context()) })
+	output := hostStatusOutput(t)
 
 	// Check for expected sections (neofetch-style output)
 	if !strings.Contains(output, "@") {
@@ -69,6 +69,7 @@ func TestPrintSystemInfo_Output(t *testing.T) {
 }
 
 func Test_GetPackageManagerVersion(t *testing.T) {
+	requireHostProbes(t)
 	tests := []struct {
 		name    string
 		manager string
@@ -89,6 +90,7 @@ func Test_GetPackageManagerVersion(t *testing.T) {
 }
 
 func Test_DetectAIAgents(t *testing.T) {
+	requireHostProbes(t)
 	agents := detectAIAgents(t.Context())
 	// May be empty if no AI agents installed, that's ok
 	t.Logf("Detected AI agents: %v", agents)
@@ -104,6 +106,7 @@ func Test_DetectAIAgents(t *testing.T) {
 }
 
 func Test_GetAIAgentVersion(t *testing.T) {
+	requireHostProbes(t)
 	tests := []struct {
 		name  string
 		agent string
@@ -124,6 +127,7 @@ func Test_GetAIAgentVersion(t *testing.T) {
 }
 
 func Test_GetVersionManagerVersion(t *testing.T) {
+	requireHostProbes(t)
 	tests := []struct {
 		name    string
 		manager string
@@ -163,6 +167,7 @@ func Test_GetDetailedCPUInfo(t *testing.T) {
 }
 
 func Test_GetDetailedGPUInfo(t *testing.T) {
+	requireHostProbes(t)
 	gpus := getDetailedGPUInfo(t.Context())
 
 	// May be empty on systems without GPU, that's ok
@@ -177,6 +182,7 @@ func Test_GetDetailedGPUInfo(t *testing.T) {
 }
 
 func Test_GetDetailedGPUInfo_MultipleGPUs(t *testing.T) {
+	requireHostProbes(t)
 	// This test verifies that the function can detect multiple GPUs
 	// on systems with both integrated and discrete GPUs (e.g., Intel + NVIDIA)
 	gpus := getDetailedGPUInfo(t.Context())
