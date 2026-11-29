@@ -359,8 +359,3 @@ func writeIfSet(b *strings.Builder, format, value string) {
 		fmt.Fprintf(b, format, value)
 	}
 }
-
-// printGPUInfo prints detailed GPU information
-func printGPUInfo(gpus []GPUInfo) {
-	fmt.Print(formatGPUInfo(gpus))
-}

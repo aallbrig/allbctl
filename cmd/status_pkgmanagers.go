@@ -269,30 +269,61 @@ type packageManagerGroup struct {
 	Managers []toolVersion
 }
 
-// detectManagers returns the installed managers among specs, each with the
-// version reported by getVersion and decorated with any available update.
-func detectManagers(ctx context.Context, specs []managerSpec, getVersion func(key string) string) []toolVersion {
-	var found []toolVersion
-	for _, spec := range specs {
-		if !spec.installed() {
-			continue
+// managerVersionFunc returns the version of the manager registered under key.
+type managerVersionFunc func(ctx context.Context, key string) string
+
+// managerCategory is one line of the "Package Managers" section before
+// detection: the managers that belong on it and how their version is read.
+type managerCategory struct {
+	Label      string
+	Specs      []managerSpec
+	GetVersion managerVersionFunc
+}
+
+// managerProbe is an installed manager whose version is still to be read.
+type managerProbe struct {
+	Category   int
+	Spec       managerSpec
+	GetVersion managerVersionFunc
+}
+
+// detectManagers returns, per category, the installed managers in the order
+// of their specs, each with the version reported by the category's
+// GetVersion and decorated with any available update.
+//
+// Reading a version and looking up its update are independent from one
+// manager to the next, so the installed managers of all categories are
+// probed concurrently, statusProbeWorkers at a time.
+func detectManagers(ctx context.Context, categories []managerCategory) []packageManagerGroup {
+	groups := make([]packageManagerGroup, len(categories))
+	var probes []managerProbe
+	for i, category := range categories {
+		groups[i].Label = category.Label
+		for _, spec := range category.Specs {
+			if spec.installed() {
+				probes = append(probes, managerProbe{Category: i, Spec: spec, GetVersion: category.GetVersion})
+			}
 		}
-		found = append(found, toolVersion{Label: spec.Label, Version: withUpdateHint(ctx, spec.Key, getVersion(spec.Key))})
 	}
-	return found
+
+	versions := mapConcurrently(ctx, statusProbeWorkers, probes, func(ctx context.Context, probe managerProbe) string {
+		return withUpdateHint(ctx, probe.Spec.Key, probe.GetVersion(ctx, probe.Spec.Key))
+	})
+	for i, probe := range probes {
+		group := &groups[probe.Category]
+		group.Managers = append(group.Managers, toolVersion{Label: probe.Spec.Label, Version: versions[i]})
+	}
+	return groups
 }
 
 // gatherPackageManagers detects the available package managers by category.
 func gatherPackageManagers(ctx context.Context) []packageManagerGroup {
-	packageVersion := func(key string) string { return getPackageManagerVersion(ctx, key) }
-	managerVersion := func(key string) string { return getVersionManagerVersion(ctx, key) }
-
-	return []packageManagerGroup{
-		{Label: "System", Managers: detectManagers(ctx, systemManagerSpecs[runtime.GOOS], packageVersion)},
-		{Label: "Language", Managers: detectManagers(ctx, versionManagerSpecs, managerVersion)},
-		{Label: "Runtime", Managers: detectManagers(ctx, runtimeManagerSpecs, packageVersion)},
-		{Label: "Infrastructure", Managers: detectManagers(ctx, infrastructureManagerSpecs, packageVersion)},
-	}
+	return detectManagers(ctx, []managerCategory{
+		{Label: "System", Specs: systemManagerSpecs[runtime.GOOS], GetVersion: getPackageManagerVersion},
+		{Label: "Language", Specs: versionManagerSpecs, GetVersion: getVersionManagerVersion},
+		{Label: "Runtime", Specs: runtimeManagerSpecs, GetVersion: getPackageManagerVersion},
+		{Label: "Infrastructure", Specs: infrastructureManagerSpecs, GetVersion: getPackageManagerVersion},
+	})
 }
 
 // formatPackageManagers renders one aligned line per non-empty group.
@@ -305,9 +336,4 @@ func formatPackageManagers(groups []packageManagerGroup) string {
 		fmt.Fprintf(&b, "  %-15s %s\n", group.Label+":", joinToolVersions(group.Managers))
 	}
 	return b.String()
-}
-
-// printPackageManagers displays available package managers
-func printPackageManagers(groups []packageManagerGroup) {
-	fmt.Print(formatPackageManagers(groups))
 }

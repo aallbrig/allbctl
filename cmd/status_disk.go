@@ -116,11 +116,6 @@ func formatDiskInfo(disks []DiskInfo) string {
 	return b.String()
 }
 
-// printDiskInfo prints detailed disk information
-func printDiskInfo(disks []DiskInfo) {
-	fmt.Print(formatDiskInfo(disks))
-}
-
 // formatDisksHeader renders the "Disks:" line that precedes the detailed listing.
 func formatDisksHeader(disks []DiskInfo) string {
 	total := uint64(0)
@@ -175,14 +170,11 @@ func getDiskInfo(ctx context.Context) string {
 	return formatDiskSummary(diskCount, totalSpace)
 }
 
-// printDisksSection prints the disks part of the status output and returns
-// the disks that were listed in detail.
-func printDisksSection(ctx context.Context) []DiskInfo {
-	disks := getDetailedDiskInfo(ctx)
+// formatDisksSection renders the disks part of the status output for the
+// disks found by getDetailedDiskInfo.
+func formatDisksSection(ctx context.Context, disks []DiskInfo) string {
 	if len(disks) > 0 {
-		fmt.Print(formatDisksHeader(disks))
-		printDiskInfo(disks)
-		return disks
+		return formatDisksHeader(disks) + formatDiskInfo(disks)
 	}
 
 	// Fall back to the one-line summary if the detailed view found nothing
@@ -190,6 +182,5 @@ func printDisksSection(ctx context.Context) []DiskInfo {
 	if summary == "" {
 		summary = "No disks detected"
 	}
-	fmt.Printf("Disks:     %s\n", summary)
-	return disks
+	return fmt.Sprintf("Disks:     %s\n", summary)
 }

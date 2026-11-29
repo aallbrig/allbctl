@@ -13,10 +13,12 @@ import (
 // defaultRoute is how both `ip route` and `route get` name the default route.
 const defaultRoute = "default"
 
-// printNetworkInfo prints network information for status command
-func printNetworkInfo(ctx context.Context) {
-	// Use the enhanced network details function from network.go
-	PrintNetworkInfo(ctx)
+// renderNetworkSection gathers and renders the network information for the
+// status command: the returning form of PrintNetworkInfo, telemetry included.
+func renderNetworkSection(ctx context.Context) string {
+	details := gatherNetworkDetails(ctx)
+	recordNetworkTelemetry(ctx, details)
+	return formatNetworkDetails(details)
 }
 
 // routerIP looks up the default gateway with the operating system's tooling.
@@ -108,8 +110,8 @@ func formatPortsSummary(tcpPorts, udpPorts int) string {
 	return fmt.Sprintf("Ports:     %d listening (TCP: %d, UDP: %d)\n", total, tcpPorts, udpPorts)
 }
 
-// printPortsSummary prints a summary of listening ports
-func printPortsSummary(ctx context.Context) {
+// renderPortsSummary gathers and renders the summary of listening ports.
+func renderPortsSummary(ctx context.Context) string {
 	info := gatherListeningPorts(ctx)
-	fmt.Print(formatPortsSummary(info.TCPPorts, info.UDPPorts))
+	return formatPortsSummary(info.TCPPorts, info.UDPPorts)
 }

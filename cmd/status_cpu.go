@@ -272,8 +272,3 @@ func formatCPUInfo(details CPUDetails) string {
 
 	return b.String()
 }
-
-// printCPUInfo prints detailed CPU information
-func printCPUInfo(details CPUDetails) {
-	fmt.Print(formatCPUInfo(details))
-}

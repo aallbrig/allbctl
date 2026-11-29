@@ -1,48 +1,191 @@
 package cmd
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// Test_StatusCommandPerformance ensures allbctl status completes in under 10 seconds
-// This is a performance regression test to ensure the command stays snappy
-// Note: This test logs a warning if threshold is exceeded but doesn't fail
+// `allbctl status` used to gather its sections one after another, so it took
+// the sum of their durations. The tests below pin down the property that
+// fixed it: the sections are gathered at the same time, and the command
+// takes about as long as its slowest section.
+//
+// They assert on that structure with injected gatherers of a known duration
+// rather than on the wall-clock time of the real host, which depends on what
+// is installed and how busy the machine is.
+
+const (
+	// fakeSectionCount is at least the number of sections status has.
+	fakeSectionCount = 16
+	// fakeSectionDelay is how long each injected gatherer takes.
+	fakeSectionDelay = 250 * time.Millisecond
+	// concurrentBudget is the enforced budget for gathering all the fake
+	// sections. Gathered concurrently they need one fakeSectionDelay
+	// (250ms); one after another they need fakeSectionCount of them (4s).
+	// Half of the serial time catches any return to serial gathering and
+	// still leaves a slow CI runner eight times the expected duration.
+	concurrentBudget = fakeSectionCount * fakeSectionDelay / 2
+)
+
+// sleepingSections returns count sections that each take delay to gather.
+func sleepingSections(count int, delay time.Duration) []statusSection {
+	sections := make([]statusSection, count)
+	for i := range sections {
+		sections[i] = statusSection{Name: fmt.Sprintf("fake-%d", i), Render: func(ctx context.Context) string {
+			select {
+			case <-time.After(delay):
+			case <-ctx.Done():
+			}
+			return fmt.Sprintf("section %d\n", i)
+		}}
+	}
+	return sections
+}
+
+// Test_StatusSections_TimeBudget enforces the time budget: gathering many
+// slow sections must take about as long as one of them, not their sum.
+func Test_StatusSections_TimeBudget(t *testing.T) {
+	sections := sleepingSections(fakeSectionCount, fakeSectionDelay)
+
+	start := time.Now()
+	if err := streamSections(t.Context(), io.Discard, sections); err != nil {
+		t.Fatalf("streamSections() error: %v", err)
+	}
+	elapsed := time.Since(start)
+
+	serial := fakeSectionCount * fakeSectionDelay
+	t.Logf("%d sections of %v each gathered in %v (serial: %v, budget: %v)",
+		fakeSectionCount, fakeSectionDelay, elapsed.Round(time.Millisecond), serial, concurrentBudget)
+	if elapsed > concurrentBudget {
+		t.Errorf("gathering took %v, over the %v budget: sections are no longer gathered concurrently (serial would take %v)",
+			elapsed, concurrentBudget, serial)
+	}
+	if elapsed < fakeSectionDelay {
+		t.Errorf("gathering took %v, less than one section's %v: the sections were not waited for", elapsed, fakeSectionDelay)
+	}
+}
+
+// requireAllRunningTogether wraps every section so that its gathering only
+// proceeds once all sections are being gathered at the same time. Gathered
+// one after another, the first section would wait forever; the returned
+// function reports how many sections ran together at most.
+func requireAllRunningTogether(sections []statusSection) (wrapped []statusSection, peak func() int32) {
+	var running, highest atomic.Int32
+	allRunning := make(chan struct{})
+	var once sync.Once
+
+	wrapped = make([]statusSection, len(sections))
+	for i, section := range sections {
+		wrapped[i] = statusSection{Name: section.Name, Render: func(ctx context.Context) string {
+			now := running.Add(1)
+			defer running.Add(-1)
+			for {
+				old := highest.Load()
+				if now <= old || highest.CompareAndSwap(old, now) {
+					break
+				}
+			}
+			if int(now) == len(sections) {
+				once.Do(func() { close(allRunning) })
+			}
+			select {
+			case <-allRunning:
+			case <-ctx.Done():
+				return ""
+			}
+			return section.Render(ctx)
+		}}
+	}
+	return wrapped, highest.Load
+}
+
+// Test_StatusSections_AllGatheredAtTheSameTime is the timing-free form of
+// the budget test: it passes only if every section is being gathered at the
+// same moment, however slow the machine is.
+func Test_StatusSections_AllGatheredAtTheSameTime(t *testing.T) {
+	sections, peak := requireAllRunningTogether(sleepingSections(fakeSectionCount, 0))
+
+	ctx, cancel := context.WithTimeout(t.Context(), testDeadlock)
+	defer cancel()
+	if err := streamSections(ctx, io.Discard, sections); err != nil {
+		t.Fatalf("only %d of %d sections were ever gathered at the same time: %v", peak(), fakeSectionCount, err)
+	}
+	if got := peak(); got != fakeSectionCount {
+		t.Errorf("peak concurrency = %d, want all %d sections", got, fakeSectionCount)
+	}
+}
+
+// Test_StatusCommandPerformance runs the real sections of `allbctl status`
+// on this host and requires that they, too, are all gathered at the same
+// time (which also puts the real gatherers under the race detector
+// together). The durations are logged for information: they depend on the
+// host, so only the structure is enforced.
 func Test_StatusCommandPerformance(t *testing.T) {
 	// Skip in short mode as this is a longer-running test
 	if testing.Short() {
 		t.Skip("Skipping performance test in short mode")
 	}
 
-	// Measure execution time, discarding the output
-	var duration time.Duration
-	captureStatusStdout(t, func() {
-		start := time.Now()
-		printSystemInfo(t.Context())
-		duration = time.Since(start)
-	})
+	realSections := statusSections(newStatusFacts(t.Context()))
+	var (
+		mu    sync.Mutex
+		total time.Duration
+	)
+	timed := make([]statusSection, len(realSections))
+	for i, section := range realSections {
+		timed[i] = statusSection{Name: section.Name, Render: func(ctx context.Context) string {
+			start := time.Now()
+			text := section.Render(ctx)
+			took := time.Since(start)
 
-	// Performance threshold: 10 seconds
-	threshold := 10 * time.Second
-
-	t.Logf("Status command completed in %v", duration)
-
-	if duration > threshold {
-		// Log as a warning but don't fail the test
-		// This allows CI to continue while alerting developers
-		t.Logf("⚠️  PERFORMANCE WARNING: Status command took %v, which exceeds the %v threshold", duration, threshold)
-		t.Logf("This is a performance regression indicator. Consider optimizing slow operations.")
-		t.Logf("Slow operations are typically: package counting, version checks, network operations")
-		// To fail in CI, uncomment the line below:
-		// t.Fail()
-	} else {
-		successPct := float64(threshold-duration) / float64(threshold) * 100
-		t.Logf("✓ Performance check passed with %.1f%% headroom (%v remaining)", successPct, threshold-duration)
+			mu.Lock()
+			defer mu.Unlock()
+			total += took
+			t.Logf("  %-17s %v", section.Name, took.Round(time.Millisecond))
+			return text
+		}}
 	}
+	sections, peak := requireAllRunningTogether(timed)
+
+	start := time.Now()
+	if err := streamSections(t.Context(), io.Discard, sections); err != nil {
+		t.Fatalf("streamSections() error: %v", err)
+	}
+	elapsed := time.Since(start)
+
+	if got := peak(); int(got) != len(realSections) {
+		t.Errorf("only %d of the %d status sections were gathered at the same time", got, len(realSections))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Logf("status gathered in %v; its sections add up to %v", elapsed.Round(time.Millisecond), total.Round(time.Millisecond))
 }
 
-// Benchmark_StatusCommand provides a benchmark for the status command
+// Benchmark_StreamSections measures the section runner with gatherers of a
+// fixed duration: an iteration takes about one fakeSectionDelay when the
+// sections are gathered concurrently and fakeSectionCount times that when
+// they are not.
+func Benchmark_StreamSections(b *testing.B) {
+	const delay = 5 * time.Millisecond
+	sections := sleepingSections(fakeSectionCount, delay)
+
+	for b.Loop() {
+		if err := streamSections(b.Context(), io.Discard, sections); err != nil {
+			b.Fatalf("streamSections() error: %v", err)
+		}
+	}
+	perOp := b.Elapsed() / time.Duration(max(b.N, 1))
+	b.ReportMetric(float64(perOp)/float64(delay), "x-slowest-section")
+}
+
+// Benchmark_StatusCommand provides a benchmark for the status command on
+// the real host.
 func Benchmark_StatusCommand(b *testing.B) {
 	// Send stdout to the null device to suppress output during the benchmark
 	nullWriter, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
