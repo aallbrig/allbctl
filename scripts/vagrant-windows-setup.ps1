@@ -6,7 +6,7 @@ if (Test-Path $binarySource) {
     Copy-Item $binarySource "$testDir\allbctl.exe" -Force
     Write-Host "OK: copied allbctl.exe to $testDir"
 } else {
-    Write-Error "MISSING: $binarySource - run 'make build-windows' on the host first"
+    Write-Error "MISSING: $binarySource - run 'task build-all' on the host first"
     exit 1
 }
 

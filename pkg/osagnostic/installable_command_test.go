@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/aallbrig/allbctl/pkg/model"
 )
 
 // commandOn returns the "tool" command wired to a fake host.
@@ -256,6 +258,121 @@ func TestInstallableCommand_Install_ReportsInstallerFailure(t *testing.T) {
 		if !strings.Contains(out.String(), fragment) {
 			t.Errorf("output = %q, want it to contain %q", out, fragment)
 		}
+	}
+}
+
+// Linux package managers need root. The cases below never run anything:
+// the fake host records the command lines and answers from its results.
+
+func TestInstallableCommand_Install_AsRootRunsThePackageManagerDirectly(t *testing.T) {
+	fake := &fakeHost{goos: goosLinux, uid: 0, installed: []string{"apt", "sudo"}}
+	ic := commandOn(fake).SetLinuxPackage("apt", "tool-deb")
+
+	if out, err := ic.Install(t.Context()); err != nil {
+		t.Fatalf("Install() error = %v\n%s", err, out)
+	}
+	if want := []string{"apt install -y tool-deb"}; !slices.Equal(fake.commands, want) {
+		t.Errorf("commands = %q, want %q", fake.commands, want)
+	}
+}
+
+func TestInstallableCommand_Install_UsesSudoWhenItWillNotPrompt(t *testing.T) {
+	fake := &fakeHost{goos: goosLinux, uid: 1000, installed: []string{"apt", "sudo"}}
+	ic := commandOn(fake).SetLinuxPackage("apt", "tool-deb")
+
+	out, err := ic.Install(t.Context())
+	if err != nil {
+		t.Fatalf("Install() error = %v\n%s", err, out)
+	}
+	// -n makes sudo fail instead of asking for a password.
+	want := []string{"sudo -n true", "sudo -n apt install -y tool-deb"}
+	if !slices.Equal(fake.commands, want) {
+		t.Errorf("commands = %q, want %q", fake.commands, want)
+	}
+	if !strings.Contains(out.String(), "Using: sudo -n apt install -y tool-deb") {
+		t.Errorf("output = %q, want the command that was run", out)
+	}
+}
+
+// TestInstallableCommand_Install_WithoutPrivilegeIsAManualStep is the
+// regression test for `apt install -y gh` being run, and failing, as an
+// ordinary user.
+func TestInstallableCommand_Install_WithoutPrivilegeIsAManualStep(t *testing.T) {
+	testCases := []struct {
+		name         string
+		installed    []string
+		wantCommands []string
+		wantStep     string
+	}{
+		{
+			name:         "sudo would ask for a password",
+			installed:    []string{"apt", "sudo"},
+			wantCommands: []string{"sudo -n true"},
+			wantStep:     "run: sudo apt install -y tool-deb",
+		},
+		{
+			name:         "sudo is not installed",
+			installed:    []string{"apt"},
+			wantCommands: nil,
+			wantStep:     "run as root: apt install -y tool-deb",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeHost{
+				goos: goosLinux, uid: 1000, installed: tc.installed,
+				results: map[string]fakeResult{
+					"sudo -n true": {output: "sudo: a password is required\n", err: errors.New("exit status 1")},
+				},
+			}
+			ic := commandOn(fake).SetLinuxPackage("apt", "tool-deb")
+
+			out, err := ic.Install(t.Context())
+
+			instruction, ok := model.ManualInstruction(err)
+			if !ok {
+				t.Fatalf("Install() error = %v, want a manual step", err)
+			}
+			if instruction != tc.wantStep {
+				t.Errorf("instruction = %q, want %q", instruction, tc.wantStep)
+			}
+			if !slices.Equal(fake.commands, tc.wantCommands) {
+				t.Errorf("commands = %q, want %q: the package manager must not be attempted", fake.commands, tc.wantCommands)
+			}
+			if !strings.Contains(out.String(), tc.wantStep) || strings.Contains(out.String(), "Failed to install") {
+				t.Errorf("output = %q, want the instruction and no failure line", out)
+			}
+		})
+	}
+}
+
+func TestInstallableCommand_Install_SudoInstallFailureIsARealFailure(t *testing.T) {
+	want := errors.New("exit status 100")
+	fake := &fakeHost{
+		goos: goosLinux, uid: 1000, installed: []string{"apt", "sudo"},
+		results: map[string]fakeResult{
+			"sudo -n apt install -y tool-deb": {output: "E: Unable to locate package tool-deb\n", err: want},
+		},
+	}
+	ic := commandOn(fake).SetLinuxPackage("apt", "tool-deb")
+
+	_, err := ic.Install(t.Context())
+	if !errors.Is(err, want) || model.IsManualStep(err) {
+		t.Errorf("Install() error = %v, want the installer's own failure", err)
+	}
+}
+
+func TestInstallableCommand_Install_OnlyLinuxElevates(t *testing.T) {
+	fake := &fakeHost{goos: goosDarwin, uid: 501, installed: []string{"brew", "sudo"}}
+	ic := commandOn(fake).SetMacOSPackage("tool-brew")
+
+	if out, err := ic.Install(t.Context()); err != nil {
+		t.Fatalf("Install() error = %v\n%s", err, out)
+	}
+	// Homebrew refuses to run as root.
+	if want := []string{"brew install tool-brew"}; !slices.Equal(fake.commands, want) {
+		t.Errorf("commands = %q, want %q", fake.commands, want)
 	}
 }
 

@@ -200,7 +200,7 @@ func TestFormatAWSProfileReport(t *testing.T) {
 				"  Region: us-east-1 (default) (Total: 5 resources)",
 				"    ec2::instance: 2",
 				"    ec2::volume: 3",
-				"  Region: eu-west-1 (Total: 1 resources)",
+				"  Region: eu-west-1 (Total: 1 resource)",
 				"    lambda::function: 1",
 			},
 		},

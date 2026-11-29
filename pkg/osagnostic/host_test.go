@@ -18,6 +18,8 @@ type fakeHost struct {
 	installed []string
 	hostname  string
 	results   map[string]fakeResult
+	// uid is the effective user ID; the zero value is root.
+	uid int
 
 	// commands is every command line that was "run", in order.
 	commands []string
@@ -33,6 +35,7 @@ type fakeResult struct {
 func (f *fakeHost) host() host {
 	return host{
 		goos: f.goos,
+		euid: func() int { return f.uid },
 		lookPath: func(name string) bool {
 			return slices.Contains(f.installed, name)
 		},

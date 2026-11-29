@@ -184,6 +184,71 @@ func TestBootstrapInstall_SucceedsWhenEveryStepDoes(t *testing.T) {
 	}
 }
 
+// TestBootstrapInstall_ManualStepsAreNoticesNotFailures is the regression
+// test for `bootstrap install` exiting 1 whenever a tool named in a shell
+// start-up file was missing, although it never could install those.
+func TestBootstrapInstall_ManualStepsAreNoticesNotFailures(t *testing.T) {
+	missing := errors.New("missing")
+	manual := model.NewManualStep("install direnv, fzf with your package manager")
+
+	var err error
+	out := captureOutput(func() {
+		err = runBootstrapInstall(t.Context(), []model.IMachineConfiguration{
+			fakeStep{name: "installable", validateErr: missing},
+			fakeStep{name: "Shell Config Tools", validateErr: missing, installErr: manual},
+		})
+	})
+
+	if err != nil {
+		t.Errorf("error = %v, want nil: nothing that could be installed failed", err)
+	}
+	want := "Manual steps required:\n  - Shell Config Tools: install direnv, fzf with your package manager\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("output does not list the manual step:\n%s\nwant it to contain:\n%s", out, want)
+	}
+}
+
+func TestBootstrapInstall_RealFailuresStillFailNextToManualSteps(t *testing.T) {
+	missing := errors.New("missing")
+
+	var err error
+	out := captureOutput(func() {
+		err = runBootstrapInstall(t.Context(), []model.IMachineConfiguration{
+			model.MachineConfigurationGroup{GroupName: "Required Tools", Configs: []model.IMachineConfiguration{
+				fakeStep{name: "gh", validateErr: missing, installErr: model.NewManualStep("run: sudo apt install -y gh")},
+				fakeStep{name: "git", validateErr: missing, installErr: errFakeStep},
+			}},
+		})
+	})
+
+	if err == nil {
+		t.Fatal("error = nil, want the failed install reported")
+	}
+	if !strings.Contains(err.Error(), "git") || strings.Contains(err.Error(), "gh:") {
+		t.Errorf("error %q must list exactly the failed step \"git\"", err)
+	}
+	if !strings.Contains(out, "  - gh: run: sudo apt install -y gh\n") {
+		t.Errorf("output does not list the manual step:\n%s", out)
+	}
+}
+
+func TestClassifyInstallFailures(t *testing.T) {
+	outcome := classifyInstallFailures([]model.StepFailure{
+		{Step: "a", Err: errFakeStep},
+		{Step: "b", Err: fmt.Errorf("wrapped: %w", model.NewManualStep("do the thing"))},
+	})
+
+	if len(outcome.failed) != 1 || outcome.failed[0].Step != "a" {
+		t.Errorf("failed = %v, want only step a", outcome.failed)
+	}
+	if got := outcome.notices(); !slices.Equal(got, []string{"Manual steps required:", "  - b: do the thing"}) {
+		t.Errorf("notices() = %q", got)
+	}
+	if got := classifyInstallFailures(nil).notices(); len(got) != 0 {
+		t.Errorf("notices() with nothing manual = %q, want none", got)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // bootstrap reset
 // ---------------------------------------------------------------------------

@@ -18,8 +18,18 @@ allbctl bootstrap install --register-ssh-keys
 ```
 
 Every step is attempted even when an earlier one fails. The command exits 0
-when every step succeeded, and otherwise lists the failed steps on stderr and
+when no step failed, and otherwise lists the failed steps on stderr and
 exits 1.
+
+A step allbctl cannot carry out itself is not a failure. It is listed at the
+end under `Manual steps required:` with what to do, and does not affect the
+exit code:
+
+```
+Manual steps required:
+  - Installable Command: gh: run: sudo apt install -y gh
+  - Shell Config Tools: install direnv, fzf with your package manager
+```
 
 ## What Gets Applied
 
@@ -34,10 +44,17 @@ with the first package manager found:
 - macOS: Homebrew (which must already be installed)
 - Windows: winget, then choco, then scoop
 
-The package manager is run directly and non-interactively (for example
-`apt install -y gh`), not through `sudo`. On Linux that only succeeds with
-root privileges: run `bootstrap install` as root, or install git and gh
-yourself first.
+The package manager is run non-interactively (for example
+`apt install -y gh`). On Linux it needs root privileges:
+
+- as root, it is run directly;
+- otherwise it is run through `sudo -n` when sudo would not ask for a
+  password (passwordless sudo, or a cached credential from a recent `sudo`);
+- otherwise nothing is attempted and the command to run is listed as a
+  manual step, for example `Installable Command: gh: run: sudo apt install -y gh`.
+
+allbctl never prompts for a password. To let it install the tools, run
+`sudo -v` first, or run the listed commands yourself.
 
 `gh` is not in the default repositories of every distribution; where the
 package is unknown, the step fails and names the command it tried.
@@ -52,8 +69,9 @@ package is unknown, the step fails and names the command it tried.
 
 ### 5. Checks that are not applied
 - **Shell config tools**: tools referenced in the shell configuration files
-  but not installed are listed for you to install. While any is missing, this
-  step counts as failed and the command exits 1.
+  but not installed are listed for you to install, as a manual step: allbctl
+  does not know which package provides them. `bootstrap status` keeps
+  reporting them as missing (and exits 1) until they are installed.
 - **`GITHUB_TOKEN`** (macOS): reported, never set.
 
 ## Flags
@@ -117,6 +135,7 @@ lines depend on the machine; the messages you will see include:
 | `Installing gh...` / `Using: <command>` | a tool is being installed, and with which command |
 | `✅ Successfully installed gh` | the tool was installed |
 | `❌ Failed to install gh` | the package manager failed |
+| `⚠️  Needs root privileges; nothing was installed. ...` | Linux, not root, and sudo would prompt: a manual step |
 | `Cloning <url> to <path>...` / `✅ Dotfiles cloned successfully` | the dotfiles were cloned |
 | `Running install script: ./fresh.sh` / `✅ Install script completed` | the dotfiles script ran |
 | `Generating SSH key...` / `✅ SSH key generated` | with `--register-ssh-keys` |
@@ -126,14 +145,15 @@ When a step fails, the command ends with a summary on stderr:
 
 ```
 Error: bootstrap install failed for:
-  - Shell Config Tools: cannot automatically install shell config tools
+  - Installable Command: gh: exit status 100
 ```
 
 ## Platform-Specific Notes
 
 ### Linux
 - The package manager is detected automatically
-- Package installation needs root privileges; allbctl does not call `sudo`
+- Package installation needs root privileges: allbctl uses `sudo -n` when
+  that works without a password and otherwise lists the command to run
 
 ### macOS
 - Requires Homebrew; without it the tool steps fail with

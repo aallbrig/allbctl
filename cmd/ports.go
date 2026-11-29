@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"go.opentelemetry.io/otel"
@@ -44,10 +45,14 @@ var PortsCmd = &cobra.Command{
 type PortInfo struct {
 	TCPPorts int
 	UDPPorts int
-	// Ports holds one display line per listener, e.g. "tcp:22 (sshd)".
+	// Ports holds one display line per listener, e.g.
+	// "tcp:22 (sshd, pid 801)".
 	Ports []string
 	// Listeners holds the same listeners field by field, for the JSON output.
 	Listeners []portListener
+	// processNames overrides, by process ID, the command name the
+	// socket-listing tool reports when that name is uninformative.
+	processNames map[string]string
 }
 
 // portListener is one listening socket as the platform's tool printed it.
@@ -121,12 +126,28 @@ func gatherDarwinPorts(ctx context.Context, info *PortInfo) {
 	if !proc.Exists("lsof") {
 		return
 	}
-	if out, err := proc.OutputString(ctx, "lsof", "-iTCP", "-sTCP:LISTEN", "-P", "-n"); err == nil {
-		info.addLsofListeners(out, protoTCP)
+	tcp := lsofSockets(ctx, "-iTCP", "-sTCP:LISTEN")
+	udp := lsofSockets(ctx, "-iUDP")
+
+	if pids := versionNamedPIDs(tcp, udp); len(pids) > 0 && proc.Exists("ps") {
+		if out, err := proc.OutputString(ctx, "ps", "-o", "pid=,comm=", "-p", strings.Join(pids, ",")); err == nil {
+			info.processNames = parsePsCommandNames(out)
+		}
 	}
-	if out, err := proc.OutputString(ctx, "lsof", "-iUDP", "-P", "-n"); err == nil {
-		info.addLsofListeners(out, protoUDP)
+	info.addLsofListeners(tcp, protoTCP)
+	info.addLsofListeners(udp, protoUDP)
+}
+
+// lsofSockets returns lsof's table for one socket selection, or "" when
+// lsof fails. "+c 0" prints command names in full instead of their first
+// 9 characters; -P and -n keep ports and addresses numeric.
+func lsofSockets(ctx context.Context, selection ...string) string {
+	args := append([]string{"+c", "0"}, selection...)
+	out, err := proc.OutputString(ctx, "lsof", append(args, "-P", "-n")...)
+	if err != nil {
+		return ""
 	}
+	return out
 }
 
 // gatherWindowsPorts uses netstat.

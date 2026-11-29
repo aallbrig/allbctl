@@ -1,10 +1,14 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"go.opentelemetry.io/otel"
@@ -53,6 +57,12 @@ type SecurityInfo struct {
 	SSHAgentKeys  []sshAgentKey
 	GPGPublicKeys []gpgPublicKey
 	KeyringKeys   int
+
+	// Why a tool gave no answer (it timed out); empty when it answered.
+	// Shown in place of "no keys", which would be a guess.
+	SSHNotice     string
+	GPGNotice     string
+	KeyringNotice string
 }
 
 // The tools `status security` asks.
@@ -86,11 +96,11 @@ func formatSecurityInfo(info *SecurityInfo, showKeyring bool) string {
 	b.WriteString("Security/Authentication Status:\n\n")
 
 	b.WriteString("  SSH Keys (loaded in agent):\n")
-	writeKeyList(&b, info.SSHKeys, "No keys loaded")
+	writeKeyList(&b, info.SSHKeys, cmp.Or(info.SSHNotice, "No keys loaded"))
 	b.WriteString("\n")
 
 	b.WriteString("  GPG Keys:\n")
-	writeKeyList(&b, info.GPGKeys, "No GPG keys found")
+	writeKeyList(&b, info.GPGKeys, cmp.Or(info.GPGNotice, "No GPG keys found"))
 	b.WriteString("\n")
 
 	if !showKeyring {
@@ -99,7 +109,7 @@ func formatSecurityInfo(info *SecurityInfo, showKeyring bool) string {
 
 	b.WriteString("  Kernel Keyring:\n")
 	if info.KeyringInfo == "" {
-		b.WriteString("    No keys in user keyring\n")
+		fmt.Fprintf(&b, "    %s\n", cmp.Or(info.KeyringNotice, "No keys in user keyring"))
 		return b.String()
 	}
 	for line := range strings.SplitSeq(info.KeyringInfo, "\n") {
@@ -120,45 +130,152 @@ func writeKeyList(b *strings.Builder, keys []string, emptyMessage string) {
 	}
 }
 
-// gatherSecurityInfo queries ssh-add, gpg and (on Linux) keyctl. A tool
-// that is missing or fails contributes nothing.
-func gatherSecurityInfo(ctx context.Context) *SecurityInfo {
-	info := &SecurityInfo{
-		SSHKeys: []string{},
-		GPGKeys: []string{},
-	}
+// securityProbeTimeout bounds each key-inventory tool. They answer from
+// local state in milliseconds; one that takes longer is stuck (gpg waiting
+// on a stale keybox lock, ssh-add on an agent that stopped answering), and
+// waiting out the general proc deadline would only delay the notice.
+const securityProbeTimeout = 2 * time.Second
 
-	if out, ok := toolOutput(ctx, sshAddBinary, "-l"); ok {
-		info.SSHKeys = parseSSHAddList(out)
-		info.SSHAgentKeys = parseSSHAgentKeys(out)
-	}
-	// gpg creates its home directory and starts a background daemon the
-	// first time it runs. A read-only status command must not do that, so
-	// gpg is only asked when the user already has a GnuPG home.
-	if gnupgHome.exists() {
-		if out, ok := toolOutput(ctx, gpgBinary, "--list-keys", "--keyid-format", "SHORT"); ok {
-			info.GPGKeys = parseGPGKeyList(out)
-			info.GPGPublicKeys = parseGPGPublicKeys(out)
-		}
-	}
-	if runtime.GOOS == goosLinux {
-		if out, ok := toolOutput(ctx, "keyctl", "show", "@u"); ok {
-			info.KeyringInfo = parseKeyctlShow(out)
-			info.KeyringKeys = countKeyringKeys(out)
-		}
-	}
-
-	return info
+// gpgListKeysArgs lists the public keys without side effects: --batch and
+// --no-tty keep gpg off the terminal, --no-autostart stops it launching
+// gpg-agent, keyboxd or dirmngr, and --no-auto-check-trustdb stops it
+// rewriting the trust database.
+var gpgListKeysArgs = []string{
+	"--batch", "--no-tty", "--no-autostart", "--no-auto-check-trustdb",
+	"--list-keys", "--keyid-format", "SHORT",
 }
 
-// toolOutput runs an optional tool and reports whether it was installed
-// and exited successfully.
-func toolOutput(ctx context.Context, name string, args ...string) (string, bool) {
-	if !proc.Exists(name) {
-		return "", false
+// gnupgKeyrings are the public keyring stores gpg reads. A GnuPG home
+// with none of them has no keys, and gpg would create one when asked.
+var gnupgKeyrings = []string{"pubring.kbx", "pubring.gpg", "public-keys.d"}
+
+// securityHost is what the key inventory needs from the machine; tests
+// replace it with fixed answers.
+type securityHost struct {
+	goos string
+	// installed reports whether a tool is on PATH.
+	installed func(tool string) bool
+	// run returns a tool's standard output.
+	run func(ctx context.Context, name string, args ...string) (string, error)
+	// sshAgentReachable reports whether there is an agent for ssh-add to ask.
+	sshAgentReachable func() bool
+	// gnupgKeyringPresent reports whether the user already has a GnuPG
+	// public keyring.
+	gnupgKeyringPresent func() bool
+	// timeout bounds each tool.
+	timeout time.Duration
+}
+
+func localSecurityHost() securityHost {
+	return securityHost{
+		goos:                hostGOOS,
+		installed:           proc.Exists,
+		run:                 proc.OutputString,
+		sshAgentReachable:   func() bool { return sshAgentReachable(hostGOOS, os.Getenv) },
+		gnupgKeyringPresent: func() bool { return gnupgHome.contains(gnupgKeyrings...) },
+		timeout:             securityProbeTimeout,
 	}
-	out, err := proc.OutputString(ctx, name, args...)
-	return out, err == nil
+}
+
+// sshAgentReachable reports whether ssh-add has an agent to talk to. On
+// Windows the OpenSSH agent listens on a fixed named pipe; elsewhere it is
+// the socket SSH_AUTH_SOCK names, and without one ssh-add can only fail.
+func sshAgentReachable(goos string, getenv func(string) string) bool {
+	if goos == goosWindows {
+		return true
+	}
+	socket := getenv("SSH_AUTH_SOCK")
+	if socket == "" {
+		return false
+	}
+	_, err := os.Stat(socket)
+	return err == nil
+}
+
+// securityProbe is one tool the key inventory asks.
+type securityProbe struct {
+	tool string
+	args []string
+	// ready is false when the tool's prerequisite is absent: there is
+	// nothing to list, and running it anyway could create state.
+	ready bool
+	// record stores the tool's output, or the reason there is none.
+	record func(info *SecurityInfo, out, notice string)
+}
+
+func (h securityHost) probes() []securityProbe {
+	probes := []securityProbe{
+		{
+			tool: sshAddBinary, args: []string{"-l"}, ready: h.sshAgentReachable(),
+			record: func(info *SecurityInfo, out, notice string) {
+				info.SSHKeys = parseSSHAddList(out)
+				info.SSHAgentKeys = parseSSHAgentKeys(out)
+				info.SSHNotice = notice
+			},
+		},
+		{
+			tool: gpgBinary, args: gpgListKeysArgs, ready: h.gnupgKeyringPresent(),
+			record: func(info *SecurityInfo, out, notice string) {
+				info.GPGKeys = parseGPGKeyList(out)
+				info.GPGPublicKeys = parseGPGPublicKeys(out)
+				info.GPGNotice = notice
+			},
+		},
+	}
+	if h.goos == goosLinux {
+		probes = append(probes, securityProbe{
+			tool: "keyctl", args: []string{"show", "@u"}, ready: true,
+			record: func(info *SecurityInfo, out, notice string) {
+				info.KeyringInfo = parseKeyctlShow(out)
+				info.KeyringKeys = countKeyringKeys(out)
+				info.KeyringNotice = notice
+			},
+		})
+	}
+	return probes
+}
+
+// probeAnswer is what one tool said, or why it said nothing.
+type probeAnswer struct {
+	out    string
+	notice string
+}
+
+// ask runs one probe under the per-probe deadline. A tool that is
+// missing, not ready or failing contributes nothing; one that had to be
+// stopped says so, because "no keys" would be a wrong answer.
+func (h securityHost) ask(ctx context.Context, probe securityProbe) probeAnswer {
+	if !probe.ready || !h.installed(probe.tool) {
+		return probeAnswer{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+
+	out, err := h.run(ctx, probe.tool, probe.args...)
+	switch {
+	case errors.Is(err, proc.ErrTimeout):
+		return probeAnswer{notice: timedOutNotice(probe.tool, h.timeout)}
+	case err != nil:
+		return probeAnswer{}
+	}
+	return probeAnswer{out: out}
+}
+
+// gatherSecurityInfo queries ssh-add, gpg and (on Linux) keyctl.
+func gatherSecurityInfo(ctx context.Context) *SecurityInfo {
+	return localSecurityHost().gather(ctx)
+}
+
+// gather asks every tool at the same time, so the slowest one sets the
+// duration rather than their sum.
+func (h securityHost) gather(ctx context.Context) *SecurityInfo {
+	info := &SecurityInfo{}
+	probes := h.probes()
+	answers := mapConcurrently(ctx, len(probes), probes, h.ask)
+	for i, probe := range probes {
+		probe.record(info, answers[i].out, answers[i].notice)
+	}
+	return info
 }
 
 // parseSSHAddList turns `ssh-add -l` output into display lines. Each input
@@ -266,7 +383,7 @@ func parseKeyctlShow(output string) string {
 	if keyCount == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d keys in user keyring", keyCount)
+	return quantity(keyCount, "key") + " in user keyring"
 }
 
 // countKeyringKeys counts the key rows of `keyctl show @u` output.

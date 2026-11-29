@@ -1,6 +1,15 @@
 package cmd
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
+
+// timedOutNotice says that a tool was stopped because it did not answer
+// within limit, so what it would have reported is unknown.
+func timedOutNotice(thing string, limit time.Duration) string {
+	return fmt.Sprintf("%s: timed out after %s", thing, limit)
+}
 
 // A status subcommand asked about a tool that is absent answers with a
 // one-line notice on stdout and succeeds: "git is not here" is the status

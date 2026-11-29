@@ -3,13 +3,14 @@ package osagnostic
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/fatih/color"
+
+	"github.com/aallbrig/allbctl/pkg/model"
 )
 
 // ShellConfigTools is the configuration that checks every tool referenced
@@ -90,8 +91,10 @@ func displayPath(path, homeDir string) string {
 	return path
 }
 
-// Install cannot install arbitrary tools; it lists the missing ones and
-// returns an error so the user knows manual action is needed.
+// Install cannot install arbitrary tools: allbctl does not know which
+// package provides them. It lists the missing ones and returns a
+// model.ManualStepError, which callers report without treating the run as
+// failed.
 func (s *ShellConfigTools) Install(_ context.Context) (*bytes.Buffer, error) {
 	out := bytes.NewBufferString("")
 
@@ -111,7 +114,7 @@ func (s *ShellConfigTools) Install(_ context.Context) (*bytes.Buffer, error) {
 	fmt.Fprintf(out, "  %s\n", strings.Join(missingTools, ", "))
 	out.WriteString("\nPlease install them manually using your package manager.\n")
 
-	return out, errors.New("cannot automatically install shell config tools")
+	return out, model.NewManualStep(fmt.Sprintf("install %s with your package manager", strings.Join(missingTools, ", ")))
 }
 
 // Uninstall only explains that there is nothing to uninstall.

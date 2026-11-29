@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/aallbrig/allbctl/pkg/model"
 )
 
 // writeShellConfig writes a shell start-up file under a fake home directory.
@@ -157,8 +159,14 @@ func TestShellConfigTools_Install_ListsMissingTools(t *testing.T) {
 
 	out, err := tools.Install(t.Context())
 
-	if err == nil {
-		t.Fatal("Install() should fail: missing tools cannot be installed automatically")
+	// allbctl does not know which package provides an arbitrary tool, so
+	// this is something for the user to do, not an install that failed.
+	instruction, ok := model.ManualInstruction(err)
+	if !ok {
+		t.Fatalf("Install() error = %v, want a manual step", err)
+	}
+	if want := "install direnv, fzf with your package manager"; instruction != want {
+		t.Errorf("instruction = %q, want %q", instruction, want)
 	}
 	if !strings.Contains(out.String(), "  direnv, fzf\n") {
 		t.Errorf("Install() output = %q, want the missing tools listed in order", out)

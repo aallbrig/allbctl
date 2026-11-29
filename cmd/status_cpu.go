@@ -425,8 +425,13 @@ func formatCPUInfo(details CPUDetails) string {
 
 	// Show socket/core organization if multiple sockets or meaningful
 	if details.Sockets > 1 || (details.CoresPerSocket > 0 && details.CoresPerSocket != details.PhysicalCores) {
-		fmt.Fprintf(&b, "  Layout:    %d socket(s), %d core(s) per socket\n", details.Sockets, details.CoresPerSocket)
+		fmt.Fprintf(&b, "  Layout:    %s\n", formatCPULayout(details.Sockets, details.CoresPerSocket))
 	}
 
 	return b.String()
+}
+
+// formatCPULayout renders "2 sockets, 4 cores per socket".
+func formatCPULayout(sockets, coresPerSocket int) string {
+	return fmt.Sprintf("%s, %s per socket", quantity(sockets, "socket"), quantity(coresPerSocket, "core"))
 }

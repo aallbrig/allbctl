@@ -84,7 +84,14 @@ By default, SSH key generation and GitHub registration are SKIPPED.
 Use --register-ssh-keys flag to enable SSH key generation and GitHub registration.
 
 Every step is attempted even when an earlier one fails. Exits 1, listing the
-failed steps on stderr, when any step failed.`,
+failed steps on stderr, when any step failed.
+
+A step allbctl cannot carry out itself is listed under "Manual steps
+required" with what to do, and does not affect the exit code: a tool named
+in a shell start-up file (allbctl does not know which package provides it),
+or a system package on Linux that needs root when allbctl is not root and
+sudo would ask for a password. allbctl never prompts for a password: it uses
+"sudo -n" when that works and otherwise prints the command to run.`,
 	Args: noArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx := commandContext(cmd)
@@ -178,7 +185,50 @@ func runBootstrapInstall(ctx context.Context, configs []model.IMachineConfigurat
 	failures, out := computerSetup.NewMachineTweaker(configs).ApplyConfiguration(ctx)
 	fmt.Print(out.String())
 
-	return stepFailuresError("bootstrap install failed for", failures)
+	outcome := classifyInstallFailures(failures)
+	for _, notice := range outcome.notices() {
+		fmt.Println(notice)
+	}
+
+	return stepFailuresError("bootstrap install failed for", outcome.failed)
+}
+
+// installOutcome sorts the steps an install did not complete into what
+// matters to the exit code and what does not.
+type installOutcome struct {
+	// manual are steps allbctl cannot carry out (see
+	// model.ManualStepError). Nothing was attempted, so nothing failed;
+	// they are reported with what the user has to do.
+	manual []model.StepFailure
+	// failed are steps that were attempted and did not succeed.
+	failed []model.StepFailure
+}
+
+func classifyInstallFailures(failures []model.StepFailure) installOutcome {
+	var outcome installOutcome
+	for _, failure := range failures {
+		if model.IsManualStep(failure.Err) {
+			outcome.manual = append(outcome.manual, failure)
+			continue
+		}
+		outcome.failed = append(outcome.failed, failure)
+	}
+	return outcome
+}
+
+// notices returns a heading and one line per manual step, or nothing when
+// there are none.
+func (o installOutcome) notices() []string {
+	if len(o.manual) == 0 {
+		return nil
+	}
+	lines := []string{"Manual steps required:"}
+	for _, step := range o.manual {
+		if instruction, ok := model.ManualInstruction(step.Err); ok {
+			lines = append(lines, fmt.Sprintf("  - %s: %s", step.Step, instruction))
+		}
+	}
+	return lines
 }
 
 // runBootstrapReset uninstalls every configuration and returns an error

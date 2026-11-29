@@ -496,25 +496,25 @@ func TestBuildSummaryLine(t *testing.T) {
 			"all: all clean",
 			[]RepoInfo{{}, {}},
 			"all",
-			"Total projects: 2  Total clean: 2",
+			"Projects: 2 total",
 		},
 		{
 			"all: mix of dirty and clean",
 			[]RepoInfo{{Dirty: true, UncommittedFiles: 4}, {}},
 			"all",
-			"Total projects: 2  Total dirty: 1  Total clean: 1  Total modified files: 4",
+			"Projects: 2 total (1 dirty)  Total modified files: 4",
 		},
 		{
 			"all: all dirty with unpushed commits",
 			[]RepoInfo{{Dirty: true, UnpushedCommits: 3}, {Dirty: true, UnpushedCommits: 2}},
 			"all",
-			"Total projects: 2  Total dirty: 2  Total unpushed commits: 5",
+			"Projects: 2 total (2 dirty)  Total unpushed commits: 5",
 		},
 		{
 			"all: ci failed and pending",
 			[]RepoInfo{{Dirty: true, DirtyReasons: DirtyCIFailed}, {Dirty: true, DirtyReasons: DirtyCIPending}},
 			"all",
-			"Total projects: 2  Total dirty: 2  Total CI failed: 1  Total CI pending: 1",
+			"Projects: 2 total (2 dirty)  Total CI failed: 1  Total CI pending: 1",
 		},
 		// --dirty mode
 		{

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/fatih/color"
+
+	"github.com/aallbrig/allbctl/pkg/model"
 )
 
 // installTimeout bounds a single package-manager invocation. Package
@@ -194,7 +196,12 @@ func (i InstallableCommand) installOnWindows(ctx context.Context, h host, out *b
 func (i InstallableCommand) installWithPackageManager(
 	ctx context.Context, h host, out *bytes.Buffer, pm packageManager, packageName string,
 ) error {
-	argv := append(append([]string{}, pm.install...), packageName)
+	argv, err := h.privileged(ctx, append(append([]string{}, pm.install...), packageName))
+	if err != nil {
+		instruction, _ := model.ManualInstruction(err)
+		fmt.Fprintf(out, "⚠️  Needs root privileges; nothing was installed. To install %s, %s\n", i.CommandName, instruction)
+		return err
+	}
 	fmt.Fprintf(out, "Using: %s\n", strings.Join(argv, " "))
 
 	if h.goos == goosWindows {
@@ -214,6 +221,39 @@ func (i InstallableCommand) installWithPackageManager(
 	paint(out, color.FgGreen, fmt.Sprintf("✅ Successfully installed %s\n", i.CommandName))
 	return nil
 }
+
+// sudoProbeTimeout bounds `sudo -n true`, which answers at once.
+const sudoProbeTimeout = 5 * time.Second
+
+// privileged returns the command line that runs a system package manager
+// with the privileges it needs.
+//
+// Linux package managers must run as root. As root, argv is returned as
+// is. Otherwise it is run through `sudo -n`, but only when sudo will not
+// ask for a password: commands run with an empty stdin, so a prompt could
+// only fail. When neither is possible nothing is attempted and the result
+// is a model.ManualStepError carrying the command for the user to run.
+//
+// Homebrew and the Windows package managers install per user (Homebrew
+// refuses to run as root), so other systems are left alone.
+func (h host) privileged(ctx context.Context, argv []string) ([]string, error) {
+	if h.goos != goosLinux || h.euid() == 0 {
+		return argv, nil
+	}
+
+	command := strings.Join(argv, " ")
+	if !h.lookPath(sudoBinary) {
+		return nil, model.NewManualStep("run as root: " + command)
+	}
+	// -n: fail instead of prompting. `true` succeeds exactly when sudo
+	// would run a command without asking.
+	if _, err := h.run(ctx, sudoProbeTimeout, sudoBinary, "-n", "true"); err != nil {
+		return nil, model.NewManualStep("run: sudo " + command)
+	}
+	return append([]string{sudoBinary, "-n"}, argv...), nil
+}
+
+const sudoBinary = "sudo"
 
 // Uninstall only explains that tools are not removed automatically.
 func (i InstallableCommand) Uninstall(_ context.Context) (*bytes.Buffer, error) {

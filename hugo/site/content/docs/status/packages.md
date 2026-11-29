@@ -35,10 +35,10 @@ apt:            1968 packages
 flatpak:        2 packages
 npm:            6 packages
 pip:            107 packages
-pipx:           1 packages
+pipx:           1 package
 ollama:         3 models
-vagrant:        1 VMs
-vboxmanage:     1 VMs
+vagrant:        1 VM
+vboxmanage:     1 VM
 
 Use --detail flag to see the full list of all installed packages.
 Or specify a package manager: allbctl status list-packages <manager>

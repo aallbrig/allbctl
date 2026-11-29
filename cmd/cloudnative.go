@@ -493,10 +493,7 @@ func formatCloudCLILine(cli CloudCLIInfo) string {
 			line += fmt.Sprintf(" [kustomize: %s]", cli.KustomizeVersion)
 		}
 	}
-	if cli.ProfileCount != 1 {
-		noun += "s"
-	}
-	line += fmt.Sprintf(" - %d %s", cli.ProfileCount, noun)
+	line += " - " + quantity(cli.ProfileCount, noun)
 
 	if cli.Connected {
 		return line + " ✓\n"

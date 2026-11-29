@@ -412,7 +412,7 @@ func formatDatabaseSummary(info *DatabaseInfo) string {
 
 	fileCount := ""
 	if len(info.DatabaseFiles) > 0 {
-		fileCount = fmt.Sprintf(", %d .db files", len(info.DatabaseFiles))
+		fileCount = ", " + quantity(len(info.DatabaseFiles), ".db file")
 	}
 
 	return fmt.Sprintf("%-12s %-10s %s%s\n", info.Name+":", status, summaryVersion(info.ClientVersion), fileCount)
