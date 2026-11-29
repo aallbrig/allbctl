@@ -89,7 +89,9 @@ and for a limited time:
 A check that failed is asked again after an hour at the latest. The cache
 never holds a credential or an account identifier: of a network call made
 with your credentials only what `status` prints is kept (whether it
-succeeded; the name and conclusion of a check run). Everything else — the
+succeeded; the name and conclusion of a check run). It does hold your public
+IP address, for the hour it is served from there, in a file only you can
+read. Everything else — the
 state of every repository's working tree, listening ports, running servers,
 disks, memory, the local network — is asked for on every run.
 
@@ -115,10 +117,19 @@ the connectivity check, and `--refresh` asks every one of them again.
 | "AWS accepts this profile's credentials" | AWS STS, through `aws sts get-caller-identity --profile <name>` with that profile's credentials, for every configured profile | once per profile and hour |
 | "kubectl reaches a cluster" | the API server of the current kubeconfig context, through `kubectl cluster-info` | once per 10 minutes |
 
-Nothing else is sent: no analytics, no crash reports, and no telemetry
-unless you set `OTEL_EXPORTER_OTLP_ENDPOINT`, in which case traces, metrics
-and logs go to the endpoint you named. `gcloud` and `az` are only asked
-about their local configuration.
+allbctl itself sends nothing else: no analytics, no crash reports, and no
+telemetry unless you set `OTEL_EXPORTER_OTLP_ENDPOINT`, in which case
+traces, metrics and logs go to the endpoint you named. `gcloud` and `az` are
+only asked about their local configuration. The tools `status` asks for
+their version or their packages are run as you would run them yourself;
+what one of them does on its own account when started (an update notice, its
+own usage statistics) is that tool's, and is switched off in that tool.
+
+On a cold cache the sections still appear in their fixed order, each as soon
+as it and those before it are ready. The slowest one is usually `Packages`
+(`brew outdated` and `pip list --outdated` take a couple of seconds each and
+run side by side), so `Cloud Native` and `Projects`, which follow it, appear
+together with it even when they were ready earlier.
 
 ### Network Information
 - Primary interface, its address and the default gateway (the IPv4 gateway
