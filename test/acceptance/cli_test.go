@@ -540,6 +540,38 @@ func TestMissingToolIsANoticeNotAFailure(t *testing.T) {
 	}
 }
 
+// TestInvalidAWSRegionIsAUsageError: a --region that cannot be a region name
+// is rejected before the AWS CLI or API is involved. It runs without any
+// tool on PATH, so that even a regression here could not reach a real
+// account.
+func TestInvalidAWSRegionIsAUsageError(t *testing.T) {
+	t.Parallel()
+
+	for _, region := range []string{"useast1", "us-east-1a", "US-EAST-1", "us-east-1,us-west-2", ""} {
+		t.Run(region, func(t *testing.T) {
+			t.Parallel()
+			res := run(t, withoutTools(t), "status", "cloud-native", "aws", "--region="+region)
+
+			if region == "" {
+				// An empty value means "every region", like no flag at all.
+				if res.exitCode != 0 {
+					t.Errorf("exit code = %d, want 0\nstderr:\n%s", res.exitCode, res.stderr)
+				}
+				return
+			}
+			if res.exitCode != exitUsage {
+				t.Errorf("exit code = %d, want %d (usage error)\nstderr:\n%s", res.exitCode, exitUsage, res.stderr)
+			}
+			if want := "invalid --region"; strings.Count(res.stderr, want) != 1 || !strings.Contains(res.stderr, "Usage:") {
+				t.Errorf("stderr should report %q once, with the usage:\n%s", want, res.stderr)
+			}
+			if res.stdout != "" {
+				t.Errorf("a usage error printed to stdout:\n%s", res.stdout)
+			}
+		})
+	}
+}
+
 // TestStatusSubcommandsWithoutAnyTool runs every status subcommand where
 // none of the tools it would query exists. None may fail, and none may
 // leave the user looking at empty output.

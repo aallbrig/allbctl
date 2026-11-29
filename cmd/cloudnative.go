@@ -80,6 +80,10 @@ Examples:
   allbctl status cloud-native aws --profile prod --region us-east-1  # Specific profile and region`,
 	Args: noArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
+		if err := validateAWSRegion(regionFlag); err != nil {
+			return err
+		}
+
 		ctx := commandContext(cmd)
 		ctx, span := otel.Tracer("github.com/aallbrig/allbctl").Start(ctx, "status.cloud-native.aws")
 		defer span.End()
