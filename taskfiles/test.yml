@@ -10,6 +10,11 @@ tasks:
     cmds:
       - go test -race -timeout 600s ./...
 
+  test:norace:
+    desc: Run all Go tests without the race detector (used on Windows CI)
+    cmds:
+      - go test -timeout 600s ./...
+
   test:short:
     desc: Run the fast unit tests only (-short, no race detector)
     cmds:
