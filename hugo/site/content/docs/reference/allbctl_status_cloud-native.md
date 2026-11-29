@@ -45,6 +45,6 @@ allbctl status cloud-native [flags]
 
 * [allbctl status](allbctl_status.md)	 - Display system information (like neofetch)
 * [allbctl status cloud-native aws](allbctl_status_cloud-native_aws.md)	 - Display detailed AWS resource information
-* [allbctl status cloud-native azure](allbctl_status_cloud-native_azure.md)	 - Display detailed Azure resource information
-* [allbctl status cloud-native gcp](allbctl_status_cloud-native_gcp.md)	 - Display detailed GCP resource information
-* [allbctl status cloud-native kubernetes](allbctl_status_cloud-native_kubernetes.md)	 - Display detailed Kubernetes resource information
+* [allbctl status cloud-native azure](allbctl_status_cloud-native_azure.md)	 - Display the local Azure CLI configuration
+* [allbctl status cloud-native gcp](allbctl_status_cloud-native_gcp.md)	 - Display the local gcloud configuration
+* [allbctl status cloud-native kubernetes](allbctl_status_cloud-native_kubernetes.md)	 - Display the local kubectl configuration

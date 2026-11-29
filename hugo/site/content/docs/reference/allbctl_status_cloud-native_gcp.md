@@ -5,13 +5,22 @@ description: "auto-generated reference"
 
 ## allbctl status cloud-native gcp
 
-Display detailed GCP resource information
+Display the local gcloud configuration
 
 ### Synopsis
 
-Display detailed GCP resource information (implementation pending).
+Display what the gcloud CLI on this machine is set up to use:
+- CLI version
+- Configuration directory
+- Active configuration, and how many there are
+- Active account and project (masked), default region and zone
 
-There is nothing to report yet, so --output json is rejected as a usage error.
+Only local configuration is read: no API or cluster is contacted, no
+credential store is opened, and account, project, subscription and tenant
+identifiers are shown masked. To see whether the CLI can actually reach its
+service, use 'allbctl status cloud-native'.
+
+This view has no JSON document yet, so --output json is a usage error.
 
 ```
 allbctl status cloud-native gcp [flags]

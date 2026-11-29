@@ -94,8 +94,9 @@ func runSuite(m *testing.M) int {
 	return code
 }
 
-// fakeTool stands in for gpg or ssh-add: it records how it was called and
-// prints a fixed answer. It never starts anything.
+// fakeTool stands in for a tool allbctl runs (gpg, ssh-add, npm, the cloud
+// CLIs): it records how it was called and prints a fixed answer. It never
+// starts anything and never uses the network.
 func fakeTool(logFile string, argv []string, stdout io.Writer) int {
 	name := strings.TrimSuffix(filepath.Base(argv[0]), ".exe")
 	line := strings.Join(append([]string{name}, argv[1:]...), " ") + "\n"
@@ -109,18 +110,38 @@ func fakeTool(logFile string, argv []string, stdout io.Writer) int {
 		return 3
 	}
 
-	answers := map[string]string{"gpg": fakeGPGOutput, "ssh-add": fakeSSHAddOutput, "npm": fakeNpmListOutput}
-	answer, known := answers[name]
+	answer, known := fakeToolAnswer(name, argv[1:])
 	if !known {
 		return 4
-	}
-	if name == "npm" && len(argv) > 1 && argv[1] == "outdated" {
-		answer = fakeNpmOutdatedOutput
 	}
 	if _, err := io.WriteString(stdout, answer); err != nil {
 		return 3
 	}
 	return 0
+}
+
+// fakeToolAnswer is what the fake tool called name prints for args, and
+// whether there is such a fake.
+func fakeToolAnswer(name string, args []string) (answer string, known bool) {
+	switch name {
+	case "gpg":
+		return fakeGPGOutput, true
+	case "ssh-add":
+		return fakeSSHAddOutput, true
+	case "npm":
+		if len(args) > 0 && args[0] == "outdated" {
+			return fakeNpmOutdatedOutput, true
+		}
+		return fakeNpmListOutput, true
+	case "gcloud":
+		return fakeGCloudVersionOutput, true
+	case "az":
+		return fakeAzureVersionOutput, true
+	case "kubectl":
+		return fakeKubectlOutput(args), true
+	default:
+		return "", false
+	}
 }
 
 // fakeTools returns a directory holding this test binary under each of the

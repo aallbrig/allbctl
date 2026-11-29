@@ -87,8 +87,9 @@ the one-line description the text output prints
 (`hardwareModelId` only exists where the manufacturer's identifier differs
 from the model name: Macs and Lenovo machines).
 
-`status cloud-native gcp`, `azure` and `kubernetes` have no detail view yet,
-so they have no document either: `--output json` is a usage error there.
+`status cloud-native gcp`, `azure` and `kubernetes` print a summary of the
+local CLI configuration as text only. They have no document yet:
+`--output json` is a usage error there.
 
 ## Conventions
 

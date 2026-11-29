@@ -5,13 +5,23 @@ description: "auto-generated reference"
 
 ## allbctl status cloud-native kubernetes
 
-Display detailed Kubernetes resource information
+Display the local kubectl configuration
 
 ### Synopsis
 
-Display detailed Kubernetes resource information (implementation pending).
+Display what kubectl on this machine is set up to use:
+- kubectl and bundled kustomize versions
+- Where the kubeconfig is read from
+- Current context with its cluster and namespace (generated names that embed
+  an account or project ID are masked)
+- Number of contexts and clusters
 
-There is nothing to report yet, so --output json is rejected as a usage error.
+Only local configuration is read: no API or cluster is contacted, no
+credential store is opened, and account, project, subscription and tenant
+identifiers are shown masked. To see whether the CLI can actually reach its
+service, use 'allbctl status cloud-native'.
+
+This view has no JSON document yet, so --output json is a usage error.
 
 ```
 allbctl status cloud-native kubernetes [flags]

@@ -293,7 +293,7 @@ func TestSchemaOutput(t *testing.T) {
 	}
 }
 
-func TestPendingDetailViewRejectsJSON(t *testing.T) {
+func TestLocalDetailViewRejectsJSON(t *testing.T) {
 	t.Cleanup(func() { outputFlag = outputText })
 
 	outputFlag = outputJSON
@@ -307,14 +307,6 @@ func TestPendingDetailViewRejectsJSON(t *testing.T) {
 			t.Errorf("%s --output json: err = %v, want a usage error", cmd, runErr)
 		}
 	}
-
-	outputFlag = outputText
-	printed := captureOutput(func() {
-		if err := CloudNativeGCPCmd.RunE(CloudNativeGCPCmd, nil); err != nil {
-			t.Errorf("text output failed: %v", err)
-		}
-	})
-	assertText(t, printed, "GCP detailed view: implementation todo\n")
 }
 
 func TestListingFailedError(t *testing.T) {
