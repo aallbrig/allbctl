@@ -20,18 +20,39 @@ type UpdateInfo struct {
 	IsLTS     bool
 }
 
-const (
-	// versionCheckTimeout bounds one "what is the latest release" lookup.
-	// The answer only decorates a version number, so it must never make a
-	// command noticeably slower.
-	versionCheckTimeout = 3 * time.Second
+// versionCheckTimeout bounds one "what is the latest release" lookup. The
+// answer only decorates a version number, so it must never make a command
+// noticeably slower.
+const versionCheckTimeout = 3 * time.Second
 
-	nodeReleasesURL    = "https://nodejs.org/dist/index.json"
-	pythonReleasesURL  = "https://endoflife.date/api/python.json"
-	rubyReleasesURL    = "https://endoflife.date/api/ruby.json"
-	goReleasesURL      = "https://go.dev/dl/?mode=json"
-	githubLatestURLFmt = "https://api.github.com/repos/%s/releases/latest"
-)
+// releaseFeedURLs are the addresses the newest releases are read from.
+type releaseFeedURLs struct {
+	Node   string
+	Python string
+	Ruby   string
+	Go     string
+	// Pip is the PyPI project document. pip publishes no GitHub releases
+	// (only tags), so api.github.com/repos/pypa/pip/releases/latest is a 404.
+	Pip string
+	// GitHubLatestFmt takes an "owner/repo".
+	GitHubLatestFmt string
+}
+
+// publicReleaseFeeds are the real feeds.
+func publicReleaseFeeds() releaseFeedURLs {
+	return releaseFeedURLs{
+		Node:            "https://nodejs.org/dist/index.json",
+		Python:          "https://endoflife.date/api/python.json",
+		Ruby:            "https://endoflife.date/api/ruby.json",
+		Go:              "https://go.dev/dl/?mode=json",
+		Pip:             "https://pypi.org/pypi/pip/json",
+		GitHubLatestFmt: "https://api.github.com/repos/%s/releases/latest",
+	}
+}
+
+// releaseFeeds is where this process looks releases up. Tests point it at a
+// local server.
+var releaseFeeds = publicReleaseFeeds()
 
 var versionCheckClient = &http.Client{Timeout: versionCheckTimeout}
 
@@ -50,7 +71,7 @@ var latestVersionSources = map[string]latestVersionFunc{
 	"go":      latestGo,
 	"ruby":    latestRuby,
 	mgrNpm:    githubLatestRelease("npm/cli"),
-	mgrPip:    githubLatestRelease("pypa/pip"),
+	mgrPip:    latestPip,
 	mgrOllama: githubLatestRelease("ollama/ollama"),
 }
 
@@ -143,7 +164,7 @@ type nodeRelease struct {
 
 func latestNodeLTS(ctx context.Context) (string, bool, error) {
 	var releases []nodeRelease
-	if err := fetchJSON(ctx, nodeReleasesURL, &releases); err != nil {
+	if err := fetchJSON(ctx, releaseFeeds.Node, &releases); err != nil {
 		return "", false, err
 	}
 	return pickNodeLTS(releases), true, nil
@@ -170,7 +191,7 @@ type endOfLifeCycle struct {
 
 func latestPython(ctx context.Context) (string, bool, error) {
 	var cycles []endOfLifeCycle
-	if err := fetchJSON(ctx, pythonReleasesURL, &cycles); err != nil {
+	if err := fetchJSON(ctx, releaseFeeds.Python, &cycles); err != nil {
 		return "", false, err
 	}
 	latest, isLTS := pickLatestCycle(cycles)
@@ -179,7 +200,7 @@ func latestPython(ctx context.Context) (string, bool, error) {
 
 func latestRuby(ctx context.Context) (string, bool, error) {
 	var cycles []endOfLifeCycle
-	if err := fetchJSON(ctx, rubyReleasesURL, &cycles); err != nil {
+	if err := fetchJSON(ctx, releaseFeeds.Ruby, &cycles); err != nil {
 		return "", false, err
 	}
 	latest, _ := pickLatestCycle(cycles)
@@ -204,7 +225,7 @@ type goRelease struct {
 
 func latestGo(ctx context.Context) (string, bool, error) {
 	var releases []goRelease
-	if err := fetchJSON(ctx, goReleasesURL, &releases); err != nil {
+	if err := fetchJSON(ctx, releaseFeeds.Go, &releases); err != nil {
 		return "", false, err
 	}
 	return pickStableGo(releases), false, nil
@@ -218,6 +239,32 @@ func pickStableGo(releases []goRelease) string {
 		}
 	}
 	return ""
+}
+
+// pypiProject is the part of a PyPI project document that names its newest
+// release. PyPI leaves pre-releases out of info.version.
+type pypiProject struct {
+	Info struct {
+		Version string `json:"version"`
+		Yanked  bool   `json:"yanked"`
+	} `json:"info"`
+}
+
+func latestPip(ctx context.Context) (string, bool, error) {
+	var project pypiProject
+	if err := fetchJSON(ctx, releaseFeeds.Pip, &project); err != nil {
+		return "", false, err
+	}
+	return pickPyPIVersion(project), false, nil
+}
+
+// pickPyPIVersion returns the project's newest release, or "" when that
+// release was withdrawn.
+func pickPyPIVersion(project pypiProject) string {
+	if project.Info.Yanked {
+		return ""
+	}
+	return project.Info.Version
 }
 
 // javaLTSVersions lists Java LTS feature releases, newest first.
@@ -244,7 +291,7 @@ func githubLatestRelease(repo string) latestVersionFunc {
 		var release struct {
 			TagName string `json:"tag_name"`
 		}
-		if err := fetchJSON(ctx, fmt.Sprintf(githubLatestURLFmt, repo), &release); err != nil {
+		if err := fetchJSON(ctx, fmt.Sprintf(releaseFeeds.GitHubLatestFmt, repo), &release); err != nil {
 			return "", false, err
 		}
 		return strings.TrimPrefix(release.TagName, "v"), false, nil

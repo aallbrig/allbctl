@@ -264,6 +264,7 @@ func TestCheckVersionUpdate_Live(t *testing.T) {
 		{"Go", "1.20.0"},
 		{"Ruby", "3.0.0"},
 		{"npm", "9.0.0"},
+		{"pip", "20.0"},
 		{"ollama", "0.1.0"},
 	}
 
