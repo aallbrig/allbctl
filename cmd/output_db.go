@@ -87,7 +87,7 @@ func databaseData(name string, config databaseConfig, info *DatabaseInfo, update
 	// Until the server is found on PATH, ServerBinary holds its bare name.
 	if data.Server != nil && info.ServerBinary != config.serverBinary {
 		data.Server.Path = output.String(info.ServerBinary)
-		data.Server.Version = output.String(firstVersionLikeWord(info.ServerVersion))
+		data.Server.Version = output.String(extractDatabaseVersion(name, info.ServerVersion))
 	}
 
 	if detailed {

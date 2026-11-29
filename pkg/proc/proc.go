@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -44,6 +45,7 @@ func Output(ctx context.Context, name string, args ...string) ([]byte, error) {
 	defer cancel()
 
 	cmd := command(ctx, name, args...)
+	defer observe(time.Now(), cmd)
 	out, err := cmd.Output()
 	return out, wrap(ctx, name, err)
 }
@@ -57,6 +59,7 @@ func OutputEnv(ctx context.Context, env []string, name string, args ...string) (
 	cmd := command(ctx, name, args...)
 	// With duplicate keys the last entry wins.
 	cmd.Env = append(cmd.Env, env...)
+	defer observe(time.Now(), cmd)
 	out, err := cmd.Output()
 	return out, wrap(ctx, name, err)
 }
@@ -68,6 +71,7 @@ func CombinedOutput(ctx context.Context, name string, args ...string) ([]byte, e
 	defer cancel()
 
 	cmd := command(ctx, name, args...)
+	defer observe(time.Now(), cmd)
 	out, err := cmd.CombinedOutput()
 	return out, wrap(ctx, name, err)
 }
@@ -83,6 +87,37 @@ func Run(ctx context.Context, name string, args ...string) error {
 func OutputString(ctx context.Context, name string, args ...string) (string, error) {
 	out, err := Output(ctx, name, args...)
 	return string(bytes.TrimSpace(out)), err
+}
+
+// Invocation describes one external command that was run.
+type Invocation struct {
+	// Argv is the command line: the program as it was named by the caller,
+	// followed by its arguments.
+	Argv []string
+	// Duration is how long the command ran.
+	Duration time.Duration
+}
+
+// observer is told about every command once it has finished.
+var observer atomic.Pointer[func(Invocation)]
+
+// Observe registers fn to be told about every command started through this
+// package, after it finished, and returns a function that restores the
+// previous observer. fn is called from whichever goroutine ran the command,
+// so it must be safe for concurrent use. It exists so that the number of
+// child processes a command spawns can be measured and kept in check.
+func Observe(fn func(Invocation)) (restore func()) {
+	previous := observer.Swap(&fn)
+	return func() { observer.Store(previous) }
+}
+
+func observe(start time.Time, cmd *exec.Cmd) {
+	fn := observer.Load()
+	if fn == nil || cmd.Process == nil {
+		// Not observed, or never started (the program was not found).
+		return
+	}
+	(*fn)(Invocation{Argv: append([]string(nil), cmd.Args...), Duration: time.Since(start)})
 }
 
 // withDeadline applies DefaultTimeout unless ctx already carries a deadline.

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aallbrig/allbctl/pkg/cache"
+	"github.com/aallbrig/allbctl/pkg/redact"
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
@@ -58,7 +59,7 @@ const (
 	missExpired          = "expired"
 )
 
-// refreshUpdates is --refresh: ignore cached answers and ask again.
+// refreshUpdates is --refresh: ignore every cached answer and ask again.
 var refreshUpdates bool
 
 // cachedAnswer is what is stored for one question.
@@ -79,10 +80,19 @@ type answerQuery struct {
 	Version string
 	// TTL is how long a successful answer stays valid.
 	TTL time.Duration
+	// FailureTTL is how long a failed check is remembered; 0 means
+	// failedAnswerTTL. A failure is never remembered for longer than TTL.
+	FailureTTL time.Duration
 }
 
 func (q answerQuery) key() string {
 	return q.Kind + ":" + q.Name
+}
+
+// logName is Name as it is shown in debug records. A name can be an AWS
+// profile, and those are sometimes named after the account.
+func (q answerQuery) logName() string {
+	return redact.AWSAccountIDs(q.Name)
 }
 
 // answerCache serves answers from disk and, within one run, from memory:
@@ -198,7 +208,7 @@ func answerThroughDisk[T any](
 		age := store.now().Sub(stored.CheckedAt)
 		telemetry.Logger.DebugContext(ctx, answerCacheHitMessage,
 			"kind", query.Kind,
-			"name", query.Name,
+			"name", query.logName(),
 			"age_seconds", int64(age.Seconds()),
 			"failed", stored.Failure != "",
 		)
@@ -212,7 +222,7 @@ func answerThroughDisk[T any](
 	value, err := ask(ctx)
 	telemetry.Logger.DebugContext(ctx, answerCacheMissMessage,
 		"kind", query.Kind,
-		"name", query.Name,
+		"name", query.logName(),
 		"reason", reason,
 		"duration_ms", time.Since(start).Milliseconds(),
 		"failed", err != nil,
@@ -230,7 +240,7 @@ func answerThroughDisk[T any](
 		if writeErr := files.Set(query.key(), query.Version, answer); writeErr != nil {
 			// The cache only saves time; the answer is still good.
 			telemetry.Logger.DebugContext(ctx, answerCacheWriteFailedMessage,
-				"kind", query.Kind, "name", query.Name, "error", writeErr.Error())
+				"kind", query.Kind, "name", query.logName(), "error", writeErr.Error())
 		}
 	}
 	return value, err
@@ -253,7 +263,11 @@ func readCachedAnswer[T any](store *answerCache, files *cache.FileCache, query a
 
 	ttl := query.TTL
 	if stored.Failure != "" {
-		ttl = min(ttl, failedAnswerTTL)
+		failureTTL := failedAnswerTTL
+		if query.FailureTTL > 0 {
+			failureTTL = query.FailureTTL
+		}
+		ttl = min(ttl, failureTTL)
 	}
 	// An answer from the future (the clock was set back) is not trusted.
 	if age := store.now().Sub(stored.CheckedAt); age < 0 || age >= ttl {

@@ -10,6 +10,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/shirou/gopsutil/v4/host"
 
 	"github.com/aallbrig/allbctl/pkg/proc"
 )
@@ -153,13 +156,45 @@ func parseLspciGPUs(output string) []GPUInfo {
 	return gpus
 }
 
-// getMacGPUInfo gets GPU information on macOS
+// macGPUsTTL is how long the GPUs of a Mac are served from the cache
+// between restarts.
+const macGPUsTTL = 7 * 24 * time.Hour
+
+const answerKindMacGPUs = "mac-gpus"
+
+// getMacGPUInfo gets GPU information on macOS. system_profiler takes
+// hundreds of milliseconds and the GPUs of a running Mac do not change, so
+// they are asked for once per start of the machine (and with --refresh).
+// Only what is displayed is cached, not system_profiler's report.
 func getMacGPUInfo(ctx context.Context) []GPUInfo {
-	out, err := proc.Output(ctx, "system_profiler", "SPDisplaysDataType")
+	question := toolQuestion{
+		Kind:  answerKindMacGPUs,
+		Name:  "system_profiler SPDisplaysDataType",
+		Bin:   "system_profiler",
+		State: bootState(ctx),
+		TTL:   macGPUsTTL,
+	}
+	gpus, err := cachedToolAnswer(ctx, question, func(ctx context.Context) ([]GPUInfo, error) {
+		out, err := proc.Output(ctx, "system_profiler", "SPDisplaysDataType")
+		if err != nil {
+			return nil, err
+		}
+		return parseSystemProfilerGPUs(string(out)), nil
+	})
 	if err != nil {
 		return nil
 	}
-	return parseSystemProfilerGPUs(string(out))
+	return gpus
+}
+
+// bootState identifies the current start of the machine; "" when the boot
+// time is unknown.
+func bootState(ctx context.Context) string {
+	booted, err := host.BootTimeWithContext(ctx)
+	if err != nil {
+		return ""
+	}
+	return strconv.FormatUint(booted, 10)
 }
 
 // parseSystemProfilerGPUs parses `system_profiler SPDisplaysDataType`: every

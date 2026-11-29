@@ -456,52 +456,14 @@ func git(ctx context.Context, repoPath string, args ...string) ([]byte, error) {
 	return proc.Output(ctx, gitBinary, append([]string{"-C", repoPath}, args...)...)
 }
 
-// gitSucceeds reports whether a git subcommand exits zero inside repoPath.
-func gitSucceeds(ctx context.Context, repoPath string, args ...string) bool {
-	_, err := git(ctx, repoPath, args...)
-	return err == nil
-}
-
-// gitHasOutput reports whether a git subcommand succeeds and prints
-// anything but whitespace.
-func gitHasOutput(ctx context.Context, repoPath string, args ...string) bool {
-	output, err := git(ctx, repoPath, args...)
-	return err == nil && len(strings.TrimSpace(string(output))) > 0
-}
-
 // getDirtyReasons returns a bitmask describing why a repo is dirty
 func getDirtyReasons(ctx context.Context, repoPath string) DirtyReason {
-	var reasons DirtyReason
-
-	if gitHasOutput(ctx, repoPath, "status", "--porcelain") {
-		reasons |= DirtyUncommittedChanges
-	}
-
-	// If repo has no commits yet, upstream checks don't apply
-	if !gitSucceeds(ctx, repoPath, "rev-parse", "HEAD") {
-		return reasons
-	}
-
-	// Check whether the current branch has an upstream tracking branch
-	if !gitSucceeds(ctx, repoPath, "rev-parse", "--abbrev-ref", "@{u}") {
-		return reasons | DirtyNoUpstream
-	}
-
-	// Has upstream — check for unpushed commits
-	if gitHasOutput(ctx, repoPath, "log", "@{u}..HEAD", "--oneline") {
-		reasons |= DirtyUnpushedCommits
-	}
-
-	return reasons
+	return readRepoState(ctx, repoPath, untrackedByDirectory).dirtyReasons()
 }
 
 // countUnpushedCommits returns the number of commits ahead of upstream.
 func countUnpushedCommits(ctx context.Context, repoPath string) int {
-	output, err := git(ctx, repoPath, "log", "@{u}..HEAD", "--oneline")
-	if err != nil {
-		return 0
-	}
-	return countNonEmptyLines(strings.Split(string(output), "\n"))
+	return readRepoState(ctx, repoPath, untrackedByDirectory).Ahead
 }
 
 // parseCICheckRuns derives a CI status string from a slice of check-run conclusions.
@@ -525,38 +487,6 @@ func parseCICheckRuns(conclusions []string) string {
 		return ciPending
 	}
 	return ciSuccess
-}
-
-// getRemoteCIStatus queries GitHub check-runs for the repo's current branch HEAD.
-// Returns aggregate status ("success", "failure", "pending", or "") and individual checks.
-func getRemoteCIStatus(ctx context.Context, repoPath, remoteRepo string) (string, []CICheck) {
-	if remoteRepo == "" {
-		return "", nil
-	}
-	branch, err := git(ctx, repoPath, "branch", "--show-current")
-	if err != nil || strings.TrimSpace(string(branch)) == "" {
-		return "", nil
-	}
-	ref := strings.TrimSpace(string(branch))
-
-	out, err := proc.Output(ctx, "gh", "api",
-		fmt.Sprintf("repos/%s/commits/%s/check-runs", remoteRepo, ref),
-		"--jq", `[.check_runs[] | select(.conclusion != "skipped") | {name: .name, conclusion: (.conclusion // "")}]`,
-	)
-	if err != nil {
-		return "", nil
-	}
-
-	var checks []CICheck
-	if err := json.Unmarshal(out, &checks); err != nil || len(checks) == 0 {
-		return "", nil
-	}
-
-	conclusions := make([]string, len(checks))
-	for i, c := range checks {
-		conclusions[i] = c.Conclusion
-	}
-	return parseCICheckRuns(conclusions), checks
 }
 
 // filterStatusLines removes noise from git status output for display:
@@ -648,25 +578,43 @@ func parsePorcelainStatus(output string) (uncommitted, untracked int) {
 	return uncommitted, untracked
 }
 
-// getReposByModTime gets repository info sorted by modification time (most recent first)
+// getReposByModTime gets repository info sorted by modification time (most
+// recent first). At most projectWorkers repositories are inspected at once.
 func getReposByModTime(ctx context.Context, repos []string) []RepoInfo {
-	repoInfos := make([]RepoInfo, len(repos))
-	valid := make([]bool, len(repos))
+	return inspectRepos(ctx, repos, newRepoInspector(ctx, newCILookup()))
+}
 
-	var wg sync.WaitGroup
-	for i, repo := range repos {
-		wg.Go(func() {
-			repoInfos[i], valid[i] = inspectRepo(ctx, repo)
-		})
-	}
-	wg.Wait()
+// inspectedRepo is the outcome of inspecting one repository locally.
+type inspectedRepo struct {
+	info  RepoInfo
+	state repoState
+	// ok is false when the repository directory can no longer be read.
+	ok bool
+}
 
-	// Collect valid entries (repos where os.Stat succeeded)
-	var result []RepoInfo
-	for i, ok := range valid {
-		if ok {
-			result = append(result, repoInfos[i])
+// inspectRepos is getReposByModTime with the inspector given. Every
+// repository is first inspected locally and then, for those on a branch
+// with a remote, CI is looked up.
+func inspectRepos(ctx context.Context, repos []string, inspector *repoInspector) []RepoInfo {
+	inspected := mapConcurrently(ctx, projectWorkers, repos, inspector.inspect)
+	statuses := mapConcurrently(ctx, ciWorkers, inspected, func(ctx context.Context, repo inspectedRepo) ciAnswer {
+		if !repo.ok {
+			return ciAnswer{}
 		}
+		status, checks := inspector.ci.status(ctx, repo.info.RemoteRepo, repo.state.Branch, repo.state.Head)
+		return ciAnswer{Status: status, Checks: checks}
+	})
+
+	var result []RepoInfo
+	for i, repo := range inspected {
+		if !repo.ok {
+			continue
+		}
+		if verboseFlag {
+			repo.info.CIChecks = statuses[i].Checks
+		}
+		applyCIStatus(&repo.info, statuses[i].Status)
+		result = append(result, repo.info)
 	}
 
 	// Sort by modification time (most recent first)
@@ -677,16 +625,18 @@ func getReposByModTime(ctx context.Context, repos []string) []RepoInfo {
 	return result
 }
 
-// inspectRepo gathers everything displayed about one repository. ok is
-// false when the repository directory can no longer be read.
-func inspectRepo(ctx context.Context, repo string) (info RepoInfo, ok bool) {
+// inspect gathers everything git and the file system know about one
+// repository.
+func (r *repoInspector) inspect(ctx context.Context, repo string) inspectedRepo {
 	stat, err := os.Stat(repo)
 	if err != nil {
-		return RepoInfo{}, false
+		return inspectedRepo{}
 	}
 
-	reasons := getDirtyReasons(ctx, repo)
-	info = RepoInfo{
+	everyFile := r.oneStatusSuffices(repo)
+	state := readRepoState(ctx, repo, everyFile)
+	reasons := state.dirtyReasons()
+	info := RepoInfo{
 		Path:         repo,
 		ModTime:      stat.ModTime(),
 		Dirty:        reasons != 0,
@@ -694,26 +644,25 @@ func inspectRepo(ctx context.Context, repo string) (info RepoInfo, ok bool) {
 		RemoteRepo:   getRemoteRepo(ctx, repo),
 	}
 	if reasons != 0 {
-		addLocalChanges(ctx, &info)
+		addLocalChanges(ctx, &info, state, everyFile)
 	}
-
-	ciStatus, ciChecks := getRemoteCIStatus(ctx, repo, info.RemoteRepo)
-	if verboseFlag {
-		info.CIChecks = ciChecks
-	}
-	applyCIStatus(&info, ciStatus)
-
 	if showLanguages {
 		info.Languages = getRepoLanguages(ctx, repo)
 	}
-	return info, true
+	return inspectedRepo{info: info, state: state, ok: true}
 }
 
 // addLocalChanges fills in the file and commit counts of a dirty repo.
-func addLocalChanges(ctx context.Context, info *RepoInfo) {
-	info.UncommittedFiles, info.UntrackedFiles = countPorcelainFiles(ctx, info.Path)
+// everyFile says that state already counts every untracked file; otherwise
+// git is asked once more for them.
+func addLocalChanges(ctx context.Context, info *RepoInfo, state repoState, everyFile bool) {
+	if everyFile {
+		info.UncommittedFiles, info.UntrackedFiles = state.Changed, state.Untracked
+	} else {
+		info.UncommittedFiles, info.UntrackedFiles = countPorcelainFiles(ctx, info.Path)
+	}
 	if info.DirtyReasons&DirtyUnpushedCommits != 0 {
-		info.UnpushedCommits = countUnpushedCommits(ctx, info.Path)
+		info.UnpushedCommits = state.Ahead
 	}
 	if verboseFlag {
 		info.StatusOutput = getGitStatusOutput(ctx, info.Path)
@@ -772,17 +721,6 @@ func filterRepos(repos []RepoInfo, mode string) []RepoInfo {
 	default:
 		return repos
 	}
-}
-
-// getRemoteRepo gets the remote repository (user/repo) from git remote origin
-func getRemoteRepo(ctx context.Context, repoPath string) string {
-	output, err := git(ctx, repoPath, "remote", "get-url", "origin")
-	if err != nil {
-		return ""
-	}
-
-	url := strings.TrimSpace(string(output))
-	return parseRemoteRepo(url)
 }
 
 // parseRemoteRepo parses a git remote URL to extract user/repo

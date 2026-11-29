@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -243,28 +245,25 @@ func cloudCLIsNotInstalledNotice() string {
 }
 
 // anyAWSProfileConnected reports whether at least one of the AWS profiles
-// has working credentials. Profiles are checked concurrently.
+// has working credentials. Profiles are checked concurrently, at most
+// statusProbeWorkers at a time.
 func anyAWSProfileConnected(ctx context.Context, profiles []string) bool {
-	results := make([]bool, len(profiles))
-	var wg sync.WaitGroup
-	for i, profile := range profiles {
-		wg.Go(func() {
-			results[i] = checkAWSProfileConnectivity(ctx, profile)
-		})
-	}
-	wg.Wait()
-
-	for _, connected := range results {
-		if connected {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(mapConcurrently(ctx, statusProbeWorkers, profiles, checkAWSProfileConnectivity), true)
 }
 
-// checkAWSProfileConnectivity checks if a specific AWS profile can connect
+// checkAWSProfileConnectivity checks if a specific AWS profile can connect:
+// whether AWS accepts its credentials. The answer is remembered for
+// awsIdentityTTL, or until the profile's configuration or cached sessions
+// change (see connected).
 func checkAWSProfileConnectivity(ctx context.Context, profile string) bool {
-	return proc.Run(ctx, cliAWS, "sts", "get-caller-identity", "--profile", profile) == nil
+	return connected(ctx, connectivityCheck{
+		Kind:  answerKindAWSIdentity,
+		Name:  profile,
+		Bin:   cliAWS,
+		Args:  []string{"sts", "get-caller-identity", "--profile", profile},
+		State: localAWSFiles().credentialState(),
+		TTL:   awsIdentityTTL,
+	})
 }
 
 // checkGCloudConnectivity checks if gcloud CLI can connect to GCP
@@ -286,14 +285,23 @@ func kubectlConnected(ctx context.Context, contexts []string) bool {
 	return len(contexts) > 0 && kubeHome.exists() && checkKubectlConnectivity(ctx)
 }
 
-// checkKubectlConnectivity checks if kubectl can connect to a cluster
+// checkKubectlConnectivity checks if kubectl can connect to a cluster. The
+// answer is remembered for clusterReachableTTL, or until the kubeconfig
+// changes.
 func checkKubectlConnectivity(ctx context.Context) bool {
-	return proc.Run(ctx, cliKubectl, "cluster-info") == nil
+	return connected(ctx, connectivityCheck{
+		Kind:  answerKindClusterReachable,
+		Name:  cliKubectl,
+		Bin:   cliKubectl,
+		Args:  []string{"cluster-info"},
+		State: kubeConfigState(userHomeDir(), os.Getenv),
+		TTL:   clusterReachableTTL,
+	})
 }
 
 // getKustomizeVersion gets the kustomize version from kubectl
 func getKustomizeVersion(ctx context.Context) string {
-	output, err := proc.Output(ctx, cliKubectl, cliVersionSubcommand, "--client", "-o", "json")
+	output, err := cachedVersionStdout(ctx, cliKubectl, cliVersionSubcommand, "--client", "-o", "json")
 	if err != nil {
 		return ""
 	}
@@ -348,15 +356,19 @@ func detectCloudCLI(ctx context.Context, cli cloudCLI) *CloudCLIInfo {
 	profiles := cli.profiles(ctx)
 	info := &CloudCLIInfo{
 		Name:         cli.name,
-		Version:      getCloudCLIVersion(ctx, cli.name),
 		ProfileCount: len(profiles),
 		Profiles:     profiles,
-		Connected:    cli.connected(ctx, profiles),
 		Configured:   true,
 	}
+
+	// The versions and the connectivity check do not depend on each other.
+	var wg sync.WaitGroup
+	wg.Go(func() { info.Version = getCloudCLIVersion(ctx, cli.name) })
 	if cli.name == cliKubectl {
-		info.KustomizeVersion = getKustomizeVersion(ctx)
+		wg.Go(func() { info.KustomizeVersion = getKustomizeVersion(ctx) })
 	}
+	info.Connected = cli.connected(ctx, profiles)
+	wg.Wait()
 	return info
 }
 
@@ -366,7 +378,7 @@ func getCloudCLIVersion(ctx context.Context, name string) string {
 		if cli.name != name {
 			continue
 		}
-		output, err := proc.CombinedOutput(ctx, cli.name, cli.versionArgs...)
+		output, err := cachedVersionOutput(ctx, cli.name, cli.versionArgs...)
 		if err != nil {
 			return ""
 		}
@@ -433,9 +445,11 @@ func listNames(ctx context.Context, name string, args ...string) []string {
 	return parseNameList(output)
 }
 
-// getAWSProfiles returns list of AWS profiles
-func getAWSProfiles(ctx context.Context) []string {
-	return listNames(ctx, cliAWS, "configure", "list-profiles")
+// getAWSProfiles returns list of AWS profiles. They are read from the
+// shared configuration and credentials files, which is what `aws configure
+// list-profiles` does after a second of start-up.
+func getAWSProfiles(context.Context) []string {
+	return readAWSProfiles(localAWSFiles())
 }
 
 // getGCloudProfiles returns list of GCP accounts

@@ -240,7 +240,7 @@ func getPackages(ctx context.Context, manager string) string {
 // runCmd runs a command and returns its combined output, or an
 // "Error running ..." message when it fails.
 func runCmd(ctx context.Context, name string, args ...string) string {
-	output, err := proc.CombinedOutput(ctx, name, args...)
+	output, err := probeCombinedOutput(ctx, name, args...)
 	if err != nil {
 		return formatCommandError(strings.Join(append([]string{name}, args...), " "), err)
 	}
@@ -254,7 +254,7 @@ func formatCommandError(command string, err error) string {
 // listGoBinaries lists the executables `go install` has placed in GOPATH/bin,
 // one per line.
 func listGoBinaries(ctx context.Context) string {
-	gopath, err := proc.OutputString(ctx, "go", "env", "GOPATH")
+	gopath, err := goPath(ctx)
 	if err != nil {
 		return formatCommandError("go env GOPATH", err)
 	}
@@ -268,6 +268,26 @@ func listGoBinaries(ctx context.Context) string {
 		return ""
 	}
 	return joinFileNames(entries)
+}
+
+// goPath asks go where GOPATH is. The answer only changes with go itself,
+// the GOPATH variable and go's own configuration file, so it is remembered
+// until one of them does.
+func goPath(ctx context.Context) (string, error) {
+	state := []string{digest(os.Getenv("GOPATH")), digest(os.Getenv("GOENV"))}
+	if configDir, err := os.UserConfigDir(); err == nil {
+		state = append(state, fileState(filepath.Join(configDir, "go", "env")))
+	}
+	question := toolQuestion{
+		Kind:  answerKindToolOutput,
+		Name:  probeStdout + " go env GOPATH",
+		Bin:   "go",
+		State: strings.Join(state, "|"),
+		TTL:   toolVersionTTL,
+	}
+	return cachedToolAnswer(ctx, question, func(ctx context.Context) (string, error) {
+		return probeOutputString(ctx, "go", "env", "GOPATH")
+	})
 }
 
 func joinFileNames(entries []os.DirEntry) string {
@@ -350,11 +370,27 @@ func countFlatpakApps(lines []string) int {
 	})
 }
 
-// countNpmTopLevel counts the top-level entries of npm's tree output:
-// /path/to/lib\n├── package@version\n└── package@version
+// npmTreeBranches are the markers npm draws in front of a top-level entry
+// of its tree: box-drawing characters where the terminal can show them,
+// ASCII otherwise (Windows consoles, non-UTF-8 locales).
+var npmTreeBranches = []string{"├──", "└──", "+--", "`--"}
+
+// countNpmTopLevel counts the top-level entries of npm's tree output, in
+// either of the forms npm draws it:
+//
+//	/path/to/lib            C:\path\to\npm
+//	├── package@version     +-- package@version
+//	└── package@version     `-- package@version
+//
+// An empty tree ("└── (empty)") holds no package.
 func countNpmTopLevel(lines []string) int {
 	return countLines(lines, func(line string) bool {
-		return strings.HasPrefix(line, "├──") || strings.HasPrefix(line, "└──")
+		for _, branch := range npmTreeBranches {
+			if entry, found := strings.CutPrefix(line, branch); found {
+				return strings.TrimSpace(entry) != "(empty)"
+			}
+		}
+		return false
 	})
 }
 

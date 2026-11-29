@@ -95,7 +95,7 @@ func init() {
 	// Inherited by every status subcommand.
 	addOutputFlag(StatusCmd.PersistentFlags())
 	StatusCmd.PersistentFlags().BoolVar(&refreshUpdates, refreshFlagName, false,
-		"Ignore the cached update checks (outdated package counts, newest upstream versions) and ask again")
+		"Ignore every cached answer (tool versions, package counts, update checks, CI status, cloud connectivity) and ask again")
 }
 
 // systemSummary holds the one-line facts shown at the top of `allbctl status`.
@@ -196,6 +196,8 @@ func printSystemInfo(ctx context.Context) {
 // streamSystemInfo prints the sections of the report as they become ready
 // and returns what was detected along the way.
 func streamSystemInfo(ctx context.Context) (statusDetected, error) {
+	// The sections share the answers of the commands they have in common.
+	ctx = withRunMemo(ctx)
 	facts := newStatusFacts(ctx)
 	if err := streamSections(ctx, os.Stdout, statusSections(facts)); err != nil {
 		return statusDetected{}, err
@@ -292,7 +294,7 @@ func runtimesInlineWithHints(ctx context.Context) string {
 // databasesLineWithHints renders the "Databases:" line (see
 // formatDatabaseStatusLine) with the update look-ups made concurrently.
 func databasesLineWithHints(ctx context.Context) string {
-	databases := detectAllDatabases(ctx)
+	databases := detectDatabases(ctx, knownDatabaseNames(), detectDatabaseTools)
 	return withConcurrentUpdateHints(ctx, func(describe func(name, version string) string) string {
 		return formatDatabaseStatusLine(databases, describe)
 	})

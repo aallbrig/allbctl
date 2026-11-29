@@ -81,10 +81,26 @@ type packageProbes struct {
 	list func(ctx context.Context, manager string) string
 	// updates returns how many of them have an update pending.
 	updates func(ctx context.Context, manager string) int
+	// count returns how many packages the manager has installed, 0 when
+	// its listing fails. nil counts the listing.
+	count func(ctx context.Context, manager string) int
 }
 
-// hostPackageProbes asks the package managers installed on this host.
-var hostPackageProbes = packageProbes{list: getPackages, updates: availableUpdateCount}
+// packageCount is the number of packages manager has installed.
+func (p packageProbes) packageCount(ctx context.Context, manager string) int {
+	if p.count != nil {
+		return p.count(ctx, manager)
+	}
+	listing := p.list(ctx, manager)
+	if listing == "" {
+		return 0
+	}
+	return countPackages(manager, listing)
+}
+
+// hostPackageProbes asks the package managers installed on this host. The
+// counts are served from the cache while nothing was installed or removed.
+var hostPackageProbes = packageProbes{list: getPackages, updates: availableUpdateCount, count: cachedPackageCount}
 
 // gatherPackageSummary counts the packages and pending updates of every
 // given manager and returns the results in the order of managers.
@@ -116,14 +132,12 @@ func summarizePackageManager(ctx context.Context, manager string, probes package
 	var updateCount int
 	var wg sync.WaitGroup
 	wg.Go(func() { updateCount = probes.updates(ctx, manager) })
-	listing := probes.list(ctx, manager)
+	result.Count = probes.packageCount(ctx, manager)
 	wg.Wait()
 
-	if listing == "" {
-		return result
+	if result.Count > 0 {
+		result.UpdateCount = updateCount
 	}
-	result.Count = countPackages(manager, listing)
-	result.UpdateCount = updateCount
 	return result
 }
 

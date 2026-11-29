@@ -204,6 +204,21 @@ func knownDatabaseNames() []string {
 // detectDatabase reports on one database system, or nil when its client
 // is not installed (or the name is not a known database).
 func detectDatabase(ctx context.Context, dbName string) *DatabaseInfo {
+	info := detectDatabaseTools(ctx, dbName)
+	if info == nil {
+		return nil
+	}
+	// Find database files (only for file-based databases)
+	if extensions := databaseConfigs[dbName].fileExtensions; len(extensions) > 0 {
+		info.DatabaseFiles = findDatabaseFiles(extensions)
+	}
+	return info
+}
+
+// detectDatabaseTools is detectDatabase without the search for database
+// files under ~/src, which takes longer than everything else together and
+// which the "Databases:" line of `allbctl status` does not show.
+func detectDatabaseTools(ctx context.Context, dbName string) *DatabaseInfo {
 	config, known := databaseConfigs[dbName]
 	if !known {
 		return nil
@@ -226,12 +241,6 @@ func detectDatabase(ctx context.Context, dbName string) *DatabaseInfo {
 	if config.serverBinary != "" {
 		detectDatabaseServer(ctx, config, info)
 	}
-
-	// Find database files (only for file-based databases)
-	if len(config.fileExtensions) > 0 {
-		info.DatabaseFiles = findDatabaseFiles(config.fileExtensions)
-	}
-
 	return info
 }
 
@@ -255,7 +264,7 @@ func binaryVersion(ctx context.Context, binary string, versionArgs []string) str
 	if len(versionArgs) == 0 {
 		return ""
 	}
-	output, err := proc.CombinedOutput(ctx, binary, versionArgs...)
+	output, err := cachedVersionOutput(ctx, binary, versionArgs...)
 	if err != nil {
 		return ""
 	}
@@ -580,11 +589,18 @@ func mysqlClientVersion(output string) string {
 func mariadbClientVersion(output string) string {
 	for _, marker := range []string{"Distrib ", "from "} {
 		if release := wordAfter(output, marker); release != "" {
-			release = strings.TrimRight(release, ",")
-			return strings.TrimSuffix(release, "-MariaDB")
+			return mariadbRelease(release)
 		}
 	}
-	return mysqlClientVersion(output)
+	return mariadbRelease(mysqlClientVersion(output))
+}
+
+// mariadbRelease strips what MariaDB and its packagers append to the
+// release number: "10.11.6-MariaDB," and "10.11.6-MariaDB-0+deb12u1" are
+// both release 10.11.6.
+func mariadbRelease(word string) string {
+	release, _, _ := strings.Cut(word, "-MariaDB")
+	return strings.TrimRight(release, ",")
 }
 
 // psqlVersion returns the word following "(PostgreSQL)" in psql's banner;
