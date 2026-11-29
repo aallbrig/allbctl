@@ -9,26 +9,44 @@ import (
 	"testing"
 )
 
-func TestPrintSystemInfo_Output(t *testing.T) {
-	// Redirect stdout
+// captureStatusStdout runs fn with os.Stdout redirected to a pipe and returns
+// everything fn printed.
+func captureStatusStdout(t *testing.T, fn func()) string {
+	t.Helper()
+
 	oldStdout := os.Stdout
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatalf("Failed to create pipe: %v", err)
 	}
 	os.Stdout = w
+	defer func() { os.Stdout = oldStdout }()
 
-	printSystemInfo(context.Background())
-
-	w.Close()
-	os.Stdout = oldStdout
-
-	var sb strings.Builder
-	_, err = io.Copy(&sb, r)
-	if err != nil {
-		t.Fatalf("Failed to read output: %v", err)
+	// Drain the pipe while fn runs so that large outputs cannot block it.
+	type readResult struct {
+		output string
+		err    error
 	}
-	output := sb.String()
+	done := make(chan readResult, 1)
+	go func() {
+		buf, readErr := io.ReadAll(r)
+		done <- readResult{output: string(buf), err: readErr}
+	}()
+
+	fn()
+
+	if err := w.Close(); err != nil {
+		t.Fatalf("Failed to close pipe: %v", err)
+	}
+	result := <-done
+	if result.err != nil {
+		t.Fatalf("Failed to read output: %v", result.err)
+	}
+	return result.output
+}
+
+func TestPrintSystemInfo_Output(t *testing.T) {
+	output := captureStatusStdout(t, func() { printSystemInfo(context.Background()) })
 
 	// Check for expected sections (neofetch-style output)
 	if !strings.Contains(output, "@") {
@@ -64,7 +82,7 @@ func Test_GetPackageManagerVersion(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			version := getPackageManagerVersion(tt.manager)
+			version := getPackageManagerVersion(context.Background(), tt.manager)
 			// Version might be empty if manager not installed, that's ok
 			t.Logf("Manager %s version: %s", tt.manager, version)
 		})
@@ -72,7 +90,7 @@ func Test_GetPackageManagerVersion(t *testing.T) {
 }
 
 func Test_DetectAIAgents(t *testing.T) {
-	agents := detectAIAgents()
+	agents := detectAIAgents(context.Background())
 	// May be empty if no AI agents installed, that's ok
 	t.Logf("Detected AI agents: %v", agents)
 
@@ -99,7 +117,7 @@ func Test_GetAIAgentVersion(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			version := getAIAgentVersion(tt.agent)
+			version := getAIAgentVersion(context.Background(), tt.agent)
 			// Version might be empty if agent not installed
 			t.Logf("Agent %s version: %s", tt.agent, version)
 		})
@@ -120,7 +138,7 @@ func Test_GetVersionManagerVersion(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			version := getVersionManagerVersion(tt.manager)
+			version := getVersionManagerVersion(context.Background(), tt.manager)
 			// Version might be empty if manager not installed
 			t.Logf("Version manager %s version: %s", tt.manager, version)
 		})
@@ -128,7 +146,7 @@ func Test_GetVersionManagerVersion(t *testing.T) {
 }
 
 func Test_GetDetailedCPUInfo(t *testing.T) {
-	cpuDetails := getDetailedCPUInfo()
+	cpuDetails := getDetailedCPUInfo(context.Background())
 
 	// Should always have some basic info
 	if cpuDetails.ModelName == "" || cpuDetails.ModelName == "Unknown" {
@@ -146,7 +164,7 @@ func Test_GetDetailedCPUInfo(t *testing.T) {
 }
 
 func Test_GetDetailedGPUInfo(t *testing.T) {
-	gpus := getDetailedGPUInfo()
+	gpus := getDetailedGPUInfo(context.Background())
 
 	// May be empty on systems without GPU, that's ok
 	t.Logf("Detected %d GPU(s)", len(gpus))
@@ -162,7 +180,7 @@ func Test_GetDetailedGPUInfo(t *testing.T) {
 func Test_GetDetailedGPUInfo_MultipleGPUs(t *testing.T) {
 	// This test verifies that the function can detect multiple GPUs
 	// on systems with both integrated and discrete GPUs (e.g., Intel + NVIDIA)
-	gpus := getDetailedGPUInfo()
+	gpus := getDetailedGPUInfo(context.Background())
 
 	t.Logf("Detected %d GPU(s)", len(gpus))
 
@@ -252,25 +270,7 @@ func Test_PrintCPUInfo(t *testing.T) {
 		BaseClock:      "3.5 GHz",
 	}
 
-	// Redirect stdout to capture output
-	oldStdout := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("Failed to create pipe: %v", err)
-	}
-	os.Stdout = w
-
-	printCPUInfo(details)
-
-	w.Close()
-	os.Stdout = oldStdout
-
-	var sb strings.Builder
-	_, err = io.Copy(&sb, r)
-	if err != nil {
-		t.Fatalf("Failed to read output: %v", err)
-	}
-	output := sb.String()
+	output := captureStatusStdout(t, func() { printCPUInfo(details) })
 
 	// Check for expected fields
 	if !strings.Contains(output, "Test CPU") {
@@ -298,25 +298,7 @@ func Test_PrintGPUInfo(t *testing.T) {
 		},
 	}
 
-	// Redirect stdout to capture output
-	oldStdout := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("Failed to create pipe: %v", err)
-	}
-	os.Stdout = w
-
-	printGPUInfo(gpus)
-
-	w.Close()
-	os.Stdout = oldStdout
-
-	var sb strings.Builder
-	_, err = io.Copy(&sb, r)
-	if err != nil {
-		t.Fatalf("Failed to read output: %v", err)
-	}
-	output := sb.String()
+	output := captureStatusStdout(t, func() { printGPUInfo(gpus) })
 
 	// Check for expected fields
 	if !strings.Contains(output, "Test GPU") {
@@ -331,7 +313,7 @@ func Test_PrintGPUInfo(t *testing.T) {
 }
 
 func Test_DetectBrowsers(t *testing.T) {
-	browsers := detectBrowsers()
+	browsers := detectBrowsers(context.Background())
 
 	// May be empty on systems without browsers, that's ok
 	t.Logf("Detected %d browser(s)", len(browsers))
@@ -345,25 +327,7 @@ func Test_DetectBrowsers(t *testing.T) {
 }
 
 func Test_PrintBrowsers(t *testing.T) {
-	// Test with empty browser list
-	oldStdout := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("Failed to create pipe: %v", err)
-	}
-	os.Stdout = w
-
-	printBrowsers([]BrowserInfo{})
-
-	w.Close()
-	os.Stdout = oldStdout
-
-	var sb strings.Builder
-	_, err = io.Copy(&sb, r)
-	if err != nil {
-		t.Fatalf("Failed to read output: %v", err)
-	}
-	output := sb.String()
+	output := captureStatusStdout(t, func() { printBrowsers([]BrowserInfo{}) })
 
 	// Empty list should not produce output
 	if strings.TrimSpace(output) != "" {
@@ -376,23 +340,7 @@ func Test_PrintBrowsers(t *testing.T) {
 		{Name: "Firefox", Version: "121.0"},
 	}
 
-	r2, w2, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("Failed to create pipe: %v", err)
-	}
-	os.Stdout = w2
-
-	printBrowsers(browsers)
-
-	w2.Close()
-	os.Stdout = oldStdout
-
-	var sb2 strings.Builder
-	_, err = io.Copy(&sb2, r2)
-	if err != nil {
-		t.Fatalf("Failed to read output: %v", err)
-	}
-	output2 := sb2.String()
+	output2 := captureStatusStdout(t, func() { printBrowsers(browsers) })
 
 	if !strings.Contains(output2, "Chrome") {
 		t.Error("Output should contain Chrome")
@@ -492,28 +440,12 @@ func Test_ExtractPackageManagerVersion_VBoxManage(t *testing.T) {
 }
 
 func Test_DetectTerminal(t *testing.T) {
-	// Save original environment
-	originalEnv := make(map[string]string)
 	envVars := []string{
 		"TERM_PROGRAM", "TERM", "WT_SESSION", "PSModulePath",
 		"POWERSHELL_DISTRIBUTION_CHANNEL", "MSYSTEM", "ConEmuPID",
-		"COMSPEC", "KITTY_WINDOW_ID", "ALACRITTY_SOCKET",
+		"COMSPEC", "KITTY_WINDOW_ID", "ALACRITTY_SOCKET", "ALACRITTY_LOG",
 		"KONSOLE_VERSION", "GNOME_TERMINAL_SERVICE",
 	}
-	for _, v := range envVars {
-		originalEnv[v] = os.Getenv(v)
-	}
-
-	// Cleanup function to restore environment
-	defer func() {
-		for k, v := range originalEnv {
-			if v == "" {
-				os.Unsetenv(k)
-			} else {
-				os.Setenv(k, v)
-			}
-		}
-	}()
 
 	tests := []struct {
 		name     string
@@ -630,14 +562,16 @@ func Test_DetectTerminal(t *testing.T) {
 				t.Skipf("Skipping test on %s", runtime.GOOS)
 			}
 
-			// Clear all terminal-related env vars first
+			// Clear all terminal-related env vars first; detectTerminal
+			// treats an empty variable like an unset one. t.Setenv restores
+			// the original environment when the subtest ends.
 			for _, v := range envVars {
-				os.Unsetenv(v)
+				t.Setenv(v, "")
 			}
 
 			// Set test-specific environment
 			for k, v := range tt.setEnv {
-				os.Setenv(k, v)
+				t.Setenv(k, v)
 			}
 
 			got := detectTerminal()
