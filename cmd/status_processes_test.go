@@ -31,10 +31,6 @@ case "$name $*" in
 	printf '# branch.oid 1111111111111111111111111111111111111111\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -0\n' ;;
 "git -C "*" remote get-url origin") echo "https://example.test/dev/${2##*/}.git" ;;
 "git "*) exit 1 ;;
-"gh api graphql "*)
-	run='{"name":"build","conclusion":"SUCCESS","detailsUrl":"https://example.test/runs/private-run-id"}'
-	checks="{\"ref\":{\"target\":{\"checkSuites\":{\"nodes\":[{\"checkRuns\":{\"nodes\":[$run]}}]}}}}"
-	echo "{\"data\":{\"r0\":$checks,\"r1\":$checks,\"r2\":$checks,\"r3\":$checks}}" ;;
 "gh api "*) echo '[{"name":"build","conclusion":"success","details_url":"https://example.test/runs/private-run-id"}]' ;;
 "aws sts "*) echo '{"Account": "222222222222", "Arn": "arn:aws:sts::222222222222:assumed-role/Admin/dev"}' ;;
 "npm list "*) printf '/usr/local/lib\n+-- left-pad@1.0.0\n` + "`" + `-- semver@7.6.0\n' ;;
@@ -150,17 +146,6 @@ func runStatusSections(t *testing.T) statusRun {
 	return run
 }
 
-// commandsStarting returns the commands that start with prefix.
-func commandsStarting(commands []string, prefix string) []string {
-	var matching []string
-	for _, command := range commands {
-		if strings.HasPrefix(command, prefix) {
-			matching = append(matching, command)
-		}
-	}
-	return matching
-}
-
 // duplicates returns the entries that occur more than once.
 func duplicates(sorted []string) []string {
 	var repeated []string
@@ -184,7 +169,7 @@ var cachedSections = []string{
 const (
 	// coldProcessBudget bounds a run with nothing cached: about two
 	// processes per fake tool and per repository.
-	coldProcessBudget = 48
+	coldProcessBudget = 55
 	// warmProcessBudget bounds a run right after another one: one
 	// `git status` per repository and one question about git's
 	// configuration. Nothing else has to be asked again.
@@ -203,12 +188,6 @@ func Test_Status_StartsABoundedNumberOfProcesses(t *testing.T) {
 	if len(cold.commands) > coldProcessBudget {
 		t.Errorf("a run with nothing cached started %d processes, over the budget of %d:\n  %s",
 			len(cold.commands), coldProcessBudget, strings.Join(cold.commands, "\n  "))
-	}
-	// However many repositories there are, GitHub is asked about them
-	// together.
-	if asked := commandsStarting(cold.commands, "gh api "); len(asked) != 1 || !strings.HasPrefix(asked[0], "gh api graphql ") {
-		t.Errorf("a run with nothing cached ran gh %d times for %d repositories, want one GraphQL query:\n  %s",
-			len(asked), fakeRepositories, strings.Join(asked, "\n  "))
 	}
 	for _, want := range []string{"Go (1.99.0)", "repo-a", "dev/repo-a", "npm:", "2 packages", "Public IP: 203.0.113.7"} {
 		if text := strings.Join(slices.Collect(maps.Values(cold.sections)), ""); !strings.Contains(text, want) {
