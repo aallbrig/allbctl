@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-
-	"github.com/aallbrig/allbctl/pkg/proc"
 )
 
 // Runtime categories, used to group detected runtimes for display.
@@ -146,7 +144,7 @@ func checkRuntime(ctx context.Context, cmdArgs []string) string {
 		return ""
 	}
 
-	output, err := proc.CombinedOutput(ctx, cmdArgs[0], cmdArgs[1:]...)
+	output, err := cachedVersionOutput(ctx, cmdArgs[0], cmdArgs[1:]...)
 	if err != nil {
 		return ""
 	}

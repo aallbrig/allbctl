@@ -366,7 +366,7 @@ func getCloudCLIVersion(ctx context.Context, name string) string {
 		if cli.name != name {
 			continue
 		}
-		output, err := proc.CombinedOutput(ctx, cli.name, cli.versionArgs...)
+		output, err := cachedVersionOutput(ctx, cli.name, cli.versionArgs...)
 		if err != nil {
 			return ""
 		}

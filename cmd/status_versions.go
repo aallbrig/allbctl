@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-
-	"github.com/aallbrig/allbctl/pkg/proc"
 )
 
 const (
@@ -167,7 +165,7 @@ func versionInLine(rules []versionRule, line string) (string, bool) {
 // toolVersionOutput runs a tool's version command and returns its trimmed
 // stdout and stderr, or "" when the command fails.
 func toolVersionOutput(ctx context.Context, name string, args ...string) string {
-	out, err := proc.CombinedOutput(ctx, name, args...)
+	out, err := cachedVersionOutput(ctx, name, args...)
 	if err != nil {
 		return ""
 	}

@@ -196,6 +196,8 @@ func printSystemInfo(ctx context.Context) {
 // streamSystemInfo prints the sections of the report as they become ready
 // and returns what was detected along the way.
 func streamSystemInfo(ctx context.Context) (statusDetected, error) {
+	// The sections share the answers of the commands they have in common.
+	ctx = withRunMemo(ctx)
 	facts := newStatusFacts(ctx)
 	if err := streamSections(ctx, os.Stdout, statusSections(facts)); err != nil {
 		return statusDetected{}, err

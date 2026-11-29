@@ -16,6 +16,8 @@ import (
 func gatherStatusData(ctx context.Context) (output.StatusData, statusDetected) {
 	var data output.StatusData
 	var detected statusDetected
+	// The sections share the answers of the commands they have in common.
+	ctx = withRunMemo(ctx)
 
 	// Each function fills fields no other one touches.
 	sections := []func(){

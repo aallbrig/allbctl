@@ -255,7 +255,7 @@ func binaryVersion(ctx context.Context, binary string, versionArgs []string) str
 	if len(versionArgs) == 0 {
 		return ""
 	}
-	output, err := proc.CombinedOutput(ctx, binary, versionArgs...)
+	output, err := cachedVersionOutput(ctx, binary, versionArgs...)
 	if err != nil {
 		return ""
 	}
