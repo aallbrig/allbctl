@@ -40,10 +40,14 @@ INSTALL_LINUX_ALLBCTL = <<-'SHELL'.strip
 SHELL
 
 Vagrant.configure("2") do |config|
-  # Ubuntu LTS Development Environment
+  # Ubuntu 24.04 LTS test environment
   # Prerequisites: run `task build-all` first to produce allbctl_linux_<arch>
+  #
+  # The box is Bento's: Canonical publishes no Vagrant box for 24.04 (there
+  # is no ubuntu/noble64; ubuntu/jammy64, 22.04, was its last), and Bento's
+  # is built for VirtualBox on both amd64 and arm64 hosts.
   config.vm.define "ubuntu" do |ubuntu|
-    ubuntu.vm.box = "ubuntu/jammy64"  # Ubuntu 22.04 LTS (noble64 not available yet)
+    ubuntu.vm.box = "bento/ubuntu-24.04"
     ubuntu.vm.hostname = "allbctl-ubuntu-test"
     
     ubuntu.vm.provider "virtualbox" do |vb|
@@ -74,9 +78,16 @@ Vagrant.configure("2") do |config|
       echo ""
       echo "To test allbctl:"
       echo "  vagrant ssh ubuntu"
+      echo "  allbctl status"
       echo "  allbctl bootstrap status"
+      echo ""
+      echo "This VM is disposable, so it is also the place to try the command"
+      echo "that changes the machine it runs on (creates directories, installs"
+      echo "tools, sets up dotfiles):"
       echo "  allbctl bootstrap install"
       echo "  allbctl bootstrap status"
+      echo "Run it here, in the guest - not on a machine you care about -"
+      echo "and start over with: vagrant destroy -f ubuntu && vagrant up ubuntu"
       echo ""
     SHELL
   end
@@ -115,9 +126,16 @@ Vagrant.configure("2") do |config|
       echo ""
       echo "To test allbctl:"
       echo "  vagrant ssh arch"
+      echo "  allbctl status"
       echo "  allbctl bootstrap status"
+      echo ""
+      echo "This VM is disposable, so it is also the place to try the command"
+      echo "that changes the machine it runs on (creates directories, installs"
+      echo "tools, sets up dotfiles):"
       echo "  allbctl bootstrap install"
       echo "  allbctl bootstrap status"
+      echo "Run it here, in the guest - not on a machine you care about -"
+      echo "and start over with: vagrant destroy -f arch && vagrant up arch"
       echo ""
     SHELL
   end
