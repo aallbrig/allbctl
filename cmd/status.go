@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/user"
 	"strings"
 	"sync"
 
@@ -115,7 +116,7 @@ type systemSummary struct {
 // gatherSystemSummary collects the one-line system facts.
 func gatherSystemSummary(ctx context.Context) systemSummary {
 	summary := systemSummary{
-		User:     firstNonEmpty(os.Getenv("USER"), os.Getenv("USERNAME")),
+		User:     currentUserName(os.Getenv, user.Current),
 		Hostname: statusUnknown,
 		OS:       statusUnknown,
 		Shell:    firstNonEmpty(os.Getenv("SHELL"), os.Getenv("COMSPEC"), statusUnknown),
@@ -174,9 +175,27 @@ func formatMemoryTotal(totalBytes uint64) string {
 	return fmt.Sprintf("%.1f GiB", bytesToGiB(totalBytes))
 }
 
-// formatStatusHeader renders the user@host banner and the allbctl version line.
-func formatStatusHeader(user, hostname, version, commit string) string {
-	return fmt.Sprintf("%s@%s\nallbctl %s (commit %s)\n\n", user, hostname, version, commit)
+// currentUserName names the user running allbctl: from the environment,
+// or from the account database when the environment does not say (cron,
+// `env -i`, some containers). It is "" when neither knows.
+func currentUserName(getenv func(string) string, lookup func() (*user.User, error)) string {
+	if name := firstNonEmpty(getenv("USER"), getenv("USERNAME")); name != "" {
+		return name
+	}
+	if account, err := lookup(); err == nil {
+		return account.Username
+	}
+	return ""
+}
+
+// formatStatusHeader renders the user@host banner and the allbctl version
+// line. An unknown user is left out rather than shown as "@host".
+func formatStatusHeader(userName, hostname, version, commit string) string {
+	banner := hostname
+	if userName != "" {
+		banner = userName + "@" + hostname
+	}
+	return fmt.Sprintf("%s\nallbctl %s (commit %s)\n\n", banner, version, commit)
 }
 
 // countRuntimes counts the entries of the comma-separated runtimes line.

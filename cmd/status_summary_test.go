@@ -1,6 +1,10 @@
 package cmd
 
-import "testing"
+import (
+	"errors"
+	"os/user"
+	"testing"
+)
 
 func Test_HardwareLabel(t *testing.T) {
 	tests := []struct {
@@ -88,4 +92,37 @@ func Test_GatherSystemSummary(t *testing.T) {
 	if summary.Hostname == "" || summary.OS == "" || summary.Memory == "" || summary.Hardware == "" || summary.Terminal == "" {
 		t.Errorf("summary has empty fields: %+v", summary)
 	}
+}
+
+// With neither USER nor USERNAME in the environment (cron, `env -i`, some
+// containers) the account database still knows who is running allbctl.
+func TestCurrentUserNameFallsBackToTheAccountDatabase(t *testing.T) {
+	account := func() (*user.User, error) { return &user.User{Username: "dev"}, nil }
+	unknown := func() (*user.User, error) { return nil, errors.New("no such user") }
+
+	tests := []struct {
+		name   string
+		env    map[string]string
+		lookup func() (*user.User, error)
+		want   string
+	}{
+		{"USER wins", map[string]string{"USER": "env-user", "USERNAME": "other"}, account, "env-user"},
+		{"USERNAME is next", map[string]string{"USERNAME": "win-user"}, account, "win-user"},
+		{"empty environment", nil, account, "dev"},
+		{"nothing knows", nil, unknown, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := currentUserName(fakeEnv(tt.env), tt.lookup); got != tt.want {
+				t.Errorf("currentUserName() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFormatStatusHeaderWithoutAUser(t *testing.T) {
+	assertText(t, formatStatusHeader("dev", "dev-laptop", "1.2.3", "abc1234"),
+		"dev@dev-laptop\nallbctl 1.2.3 (commit abc1234)\n\n")
+	assertText(t, formatStatusHeader("", "dev-laptop", "1.2.3", "abc1234"),
+		"dev-laptop\nallbctl 1.2.3 (commit abc1234)\n\n")
 }
