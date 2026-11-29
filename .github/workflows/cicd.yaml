@@ -155,3 +155,27 @@ jobs:
         run: go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
       - name: Build Docker image
         run: task docker-build
+
+  # Release packaging is only exercised by release.yml on a tag push, so a
+  # broken package definition used to surface after the release was already
+  # public. Build the Chocolatey package (never push it) on every change.
+  package-chocolatey:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate package definition with placeholder checksums
+        run: |
+          zeros=$(printf '0%.0s' {1..64})
+          python3 scripts/generate-chocolatey-package.py \
+            "0.0.0" "https://example.test/releases/download/v0.0.0" "$zeros" "$zeros"
+      - name: choco pack
+        shell: powershell
+        run: |
+          choco pack chocolatey/allbctl.nuspec --output-directory chocolatey
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nupkg = Get-ChildItem chocolatey/*.nupkg
+          if (-not $nupkg) { Write-Error "choco pack produced no .nupkg"; exit 1 }
+          Write-Host "built $($nupkg.Name)"

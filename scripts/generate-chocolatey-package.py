@@ -20,7 +20,7 @@ tools_dir = os.path.join(out_dir, "tools")
 os.makedirs(tools_dir, exist_ok=True)
 
 nuspec = f"""<?xml version="1.0" encoding="utf-8"?>
-<package xmlns="http://schemas.chocolatey.org/packaging/2015/06/nuspec.xsd">
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>allbctl</id>
     <version>{version}</version>

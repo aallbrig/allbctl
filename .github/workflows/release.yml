@@ -106,9 +106,54 @@ jobs:
           draft: false
           prerelease: false
 
+  # Publishing to the package managers needs long-lived tokens that expire
+  # independently of this repo. Check them up front so an expired token shows
+  # up as a skipped job with a warning that names the secret to rotate,
+  # instead of a red release run that looks like a broken build.
+  credentials:
+    name: Check publishing credentials
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      apt: ${{ steps.check.outputs.apt }}
+      homebrew: ${{ steps.check.outputs.homebrew }}
+      chocolatey: ${{ steps.check.outputs.chocolatey }}
+    steps:
+      - name: Validate tokens
+        id: check
+        env:
+          APT_REPO_TOKEN: ${{ secrets.APT_REPO_TOKEN }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: |
+          # A token is usable if it can read the repository it must push to.
+          check_repo_token() {
+            local name="$1" secret="$2" token="$3" repo="$4"
+            if [ -n "$token" ] && curl -fsS -o /dev/null \
+              -H "Authorization: Bearer ${token}" \
+              "https://api.github.com/repos/${repo}"; then
+              echo "${name}=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "${name}=false" >> "$GITHUB_OUTPUT"
+              echo "::warning title=${name} publish skipped::${secret} is missing, expired or cannot access ${repo}. Rotate it, then re-run the release workflow for this tag."
+            fi
+          }
+          check_repo_token apt APT_REPO_TOKEN "$APT_REPO_TOKEN" aallbrig/apt-repo
+          check_repo_token homebrew HOMEBREW_TAP_TOKEN "$HOMEBREW_TAP_TOKEN" aallbrig/homebrew-tap
+
+          # Chocolatey has no token-introspection endpoint; presence is all
+          # that can be checked before the push itself.
+          if [ -n "$CHOCOLATEY_API_KEY" ]; then
+            echo "chocolatey=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "chocolatey=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=chocolatey publish skipped::CHOCOLATEY_API_KEY is not set."
+          fi
+
   publish-chocolatey:
     name: Publish Chocolatey Package
-    needs: release
+    needs: [release, credentials]
+    if: needs.credentials.outputs.chocolatey == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout code
@@ -134,12 +179,15 @@ jobs:
           CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
         run: |
           choco pack chocolatey/allbctl.nuspec --output-directory chocolatey
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $nupkg = Get-ChildItem chocolatey/*.nupkg | Select-Object -First 1
+          if (-not $nupkg) { Write-Error "choco pack produced no .nupkg"; exit 1 }
           choco push $nupkg.FullName --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
 
   publish-apt:
     name: Publish APT Package
-    needs: release
+    needs: [release, credentials]
+    if: needs.credentials.outputs.apt == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout allbctl (for scripts)
@@ -195,7 +243,8 @@ jobs:
 
   update-homebrew:
     name: Update Homebrew Formula
-    needs: release
+    needs: [release, credentials]
+    if: needs.credentials.outputs.homebrew == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout allbctl (for updater script)
