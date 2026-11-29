@@ -17,6 +17,10 @@ import (
 	"github.com/aallbrig/allbctl/pkg/telemetry"
 )
 
+// tracerName is the OpenTelemetry instrumentation scope for every span
+// allbctl starts.
+const tracerName = "github.com/aallbrig/allbctl"
+
 var cfgFile string
 var debugMode bool
 
@@ -52,24 +56,31 @@ $ allbctl update                       # Update all detected package managers
 $ allbctl update --dry-run             # Preview updates without executing
 $ allbctl update --managers apt,npm    # Only update apt and npm
 `,
-	Version: Version,
-	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		return initTelemetry(cmd, args)
-	},
-	PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
-		return postRunTelemetry(cmd, args)
-	},
-	Run: func(cmd *cobra.Command, args []string) {
-		_ = cmd.Help() //nolint:errcheck // Help errors are not critical
+	Version:            Version,
+	PersistentPreRunE:  initTelemetry,
+	PersistentPostRunE: postRunTelemetry,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		return cmd.Help()
 	},
 }
 
-// Execute comment for execute
+// Execute runs the root command and exits non-zero when it fails.
+//
+// cobra has already reported the error on stderr by the time Execute
+// returns, so it is not printed again here.
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
-		fmt.Println(err)
 		os.Exit(1)
 	}
+}
+
+// commandContext returns the context a command was executed with, or a
+// background context for a command invoked without one (as tests do).
+func commandContext(cmd *cobra.Command) context.Context {
+	if ctx := cmd.Context(); ctx != nil {
+		return ctx
+	}
+	return context.Background()
 }
 
 func init() {
@@ -100,7 +111,7 @@ func init() {
 // initTelemetry is called by PersistentPreRunE on every command. It sets up
 // the OTel providers and starts a root span for the command invocation.
 func initTelemetry(cmd *cobra.Command, args []string) error {
-	ctx := context.Background()
+	ctx := commandContext(cmd)
 
 	shutdown, err := telemetry.Setup(ctx, debugMode)
 	if err != nil {
@@ -114,7 +125,7 @@ func initTelemetry(cmd *cobra.Command, args []string) error {
 
 	// Start a root span that covers the entire command execution.
 	// The span is stored in ctx and ended in postRunTelemetry.
-	ctx, _ = otel.Tracer("github.com/aallbrig/allbctl").Start(
+	ctx, _ = otel.Tracer(tracerName).Start(
 		ctx, cmd.CommandPath(),
 		trace.WithAttributes(
 			attribute.String("command", cmd.CommandPath()),
@@ -136,10 +147,7 @@ func initTelemetry(cmd *cobra.Command, args []string) error {
 
 // postRunTelemetry ends the command span, records metrics, and flushes providers.
 func postRunTelemetry(cmd *cobra.Command, _ []string) error {
-	ctx := cmd.Context()
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx := commandContext(cmd)
 
 	duration := time.Since(commandStartTime)
 
@@ -169,7 +177,7 @@ func initConfig() {
 	} else {
 		home, err := homedir.Dir()
 		if err != nil {
-			fmt.Println(err)
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 
@@ -180,6 +188,7 @@ func initConfig() {
 	viper.AutomaticEnv()
 
 	if err := viper.ReadInConfig(); err == nil {
-		fmt.Println("Using config file:", viper.ConfigFileUsed())
+		// Diagnostics go to stderr so they never end up in piped command output.
+		fmt.Fprintln(os.Stderr, "Using config file:", viper.ConfigFileUsed())
 	}
 }

@@ -1,3 +1,5 @@
+// Package cmd implements the allbctl command-line interface: the root
+// command and every subcommand under it.
 package cmd
 
 import (
@@ -19,6 +21,7 @@ var (
 	registerSSHKeys bool
 )
 
+// BootstrapCmd represents the bootstrap command and its subcommands.
 var BootstrapCmd = &cobra.Command{
 	Use: "bootstrap",
 	Aliases: []string{
@@ -31,8 +34,8 @@ Available subcommands:
   status - Check current bootstrap status
   install - Apply bootstrap configuration to setup this machine
   reset - Reset bootstrap configuration`,
-	Run: func(cmd *cobra.Command, args []string) {
-		_ = cmd.Help() //nolint:errcheck // Help errors are not critical
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		return cmd.Help()
 	},
 }
 
@@ -40,12 +43,8 @@ var bootstrapStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Check workstation bootstrap status",
 	Long:  `Check the status of workstation bootstrap configuration including directories, tools, SSH keys, and dotfiles.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		ctx := cmd.Context()
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		printBootstrapStatus(ctx)
+	Run: func(cmd *cobra.Command, _ []string) {
+		printBootstrapStatus(commandContext(cmd))
 	},
 }
 
@@ -56,11 +55,8 @@ var bootstrapInstallCmd = &cobra.Command{
 
 By default, SSH key generation and GitHub registration are SKIPPED.
 Use --register-ssh-keys flag to enable SSH key generation and GitHub registration.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		ctx := cmd.Context()
-		if ctx == nil {
-			ctx = context.Background()
-		}
+	Run: func(cmd *cobra.Command, _ []string) {
+		ctx := commandContext(cmd)
 
 		os := osagnostic.NewOperatingSystem()
 		identifier := computerSetup.MachineIdentifier{}
@@ -97,11 +93,8 @@ var bootstrapResetCmd = &cobra.Command{
 	Use:   "reset",
 	Short: "Reset workstation bootstrap configuration",
 	Long:  `Reset workstation bootstrap configuration, removing directories, tools, SSH keys, and dotfiles.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		ctx := cmd.Context()
-		if ctx == nil {
-			ctx = context.Background()
-		}
+	Run: func(cmd *cobra.Command, _ []string) {
+		ctx := commandContext(cmd)
 
 		out := bytes.NewBufferString("")
 		out.WriteString("System Info\n")
@@ -166,5 +159,6 @@ func init() {
 	BootstrapCmd.AddCommand(bootstrapResetCmd)
 
 	// Add flags to install command
-	bootstrapInstallCmd.Flags().BoolVar(&registerSSHKeys, "register-ssh-keys", false, "Generate SSH keys and register with GitHub (requires gh CLI)")
+	bootstrapInstallCmd.Flags().BoolVar(&registerSSHKeys, "register-ssh-keys", false,
+		"Generate SSH keys and register with GitHub (requires gh CLI)")
 }

@@ -3,52 +3,66 @@ package cmd
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aallbrig/allbctl/pkg/languages"
+	"github.com/aallbrig/allbctl/pkg/proc"
 )
+
+// runGit runs a git command inside dir with a throwaway identity, skipping
+// the test when git is not installed.
+func runGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if !proc.Exists("git") {
+		t.Skip("git not available")
+	}
+	full := append([]string{
+		"-C", dir,
+		"-c", "user.email=test@example.test",
+		"-c", "user.name=Test",
+		"-c", "commit.gpgsign=false",
+	}, args...)
+	if out, err := proc.CombinedOutput(t.Context(), "git", full...); err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+func mustMkdirAll(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o750); err != nil {
+		t.Fatalf("creating %s: %v", path, err)
+	}
+}
 
 func TestFindGitRepos(t *testing.T) {
 	// Create temp directory structure
-	tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	tmpDir := t.TempDir()
 
 	// Create mock git repos
 	repo1 := filepath.Join(tmpDir, "repo1", ".git")
 	repo2 := filepath.Join(tmpDir, "repo2", ".git")
 	nestedRepo := filepath.Join(tmpDir, "parent", "nested-repo", ".git")
 
-	//nolint:errcheck // Test setup errors are not critical
-	_ = os.MkdirAll(repo1, 0755)
-	//nolint:errcheck // Test setup
-	_ = os.MkdirAll(repo2, 0755)
-	//nolint:errcheck // Test setup
-	_ = os.MkdirAll(nestedRepo, 0755)
+	mustMkdirAll(t, repo1)
+	mustMkdirAll(t, repo2)
+	mustMkdirAll(t, nestedRepo)
 
 	// Create non-repo directory
-	_ = os.MkdirAll(filepath.Join(tmpDir, "not-a-repo"), 0755) //nolint:errcheck // Test setup
+	mustMkdirAll(t, filepath.Join(tmpDir, "not-a-repo"))
 
-	repos := findGitRepos(tmpDir)
+	repos := findGitRepos(t.Context(), tmpDir)
 	if len(repos) != 3 {
 		t.Errorf("Expected 3 repos, got %d", len(repos))
 	}
 }
 
 func TestIsGitRepoDirty(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	tmpDir := t.TempDir()
 
-	dirty := isGitRepoDirty(tmpDir)
+	dirty := isGitRepoDirty(t.Context(), tmpDir)
 	if dirty {
 		t.Error("Non-git directory should not be dirty")
 	}
@@ -78,55 +92,39 @@ func TestDirtyReasonString(t *testing.T) {
 
 func TestGetDirtyReasons(t *testing.T) {
 	t.Run("non-git directory has no reasons", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		reasons := getDirtyReasons(tmpDir)
+		reasons := getDirtyReasons(t.Context(), tmpDir)
 		if reasons != 0 {
 			t.Errorf("Expected no dirty reasons for non-git dir, got %s", reasons)
 		}
 	})
 
 	t.Run("uncommitted changes detected", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		if err := exec.Command("git", "-C", tmpDir, "init").Run(); err != nil {
-			t.Skip("git not available")
-		}
+		runGit(t, tmpDir, "init")
 		if err := os.WriteFile(filepath.Join(tmpDir, "test.txt"), []byte("test"), 0644); err != nil {
 			t.Fatalf("Failed to create test file: %v", err)
 		}
 
-		reasons := getDirtyReasons(tmpDir)
+		reasons := getDirtyReasons(t.Context(), tmpDir)
 		if reasons&DirtyUncommittedChanges == 0 {
 			t.Errorf("Expected DirtyUncommittedChanges, got %s", reasons)
 		}
 	})
 
 	t.Run("no upstream detected after first commit", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		if err := exec.Command("git", "-C", tmpDir, "init").Run(); err != nil {
-			t.Skip("git not available")
-		}
+		runGit(t, tmpDir, "init")
 		if err := os.WriteFile(filepath.Join(tmpDir, "readme.txt"), []byte("hi"), 0644); err != nil {
 			t.Fatalf("Failed to create file: %v", err)
 		}
-		_ = exec.Command("git", "-C", tmpDir, "add", ".").Run()                                                                       //nolint:errcheck
-		_ = exec.Command("git", "-C", tmpDir, "-c", "user.email=test@test.com", "-c", "user.name=Test", "commit", "-m", "init").Run() //nolint:errcheck
+		runGit(t, tmpDir, "add", ".")
+		runGit(t, tmpDir, "commit", "-m", "init")
 
-		reasons := getDirtyReasons(tmpDir)
+		reasons := getDirtyReasons(t.Context(), tmpDir)
 		if reasons&DirtyNoUpstream == 0 {
 			t.Errorf("Expected DirtyNoUpstream for local-only repo, got %s", reasons)
 		}
@@ -134,41 +132,29 @@ func TestGetDirtyReasons(t *testing.T) {
 
 	t.Run("unpushed commits detected", func(t *testing.T) {
 		// Set up a bare "remote" and a local clone, then make a local commit
-		remoteDir, err := os.MkdirTemp("", "allbctl-remote-")
-		if err != nil {
-			t.Fatalf("Failed to create remote dir: %v", err)
-		}
-		defer os.RemoveAll(remoteDir)
+		remoteDir := t.TempDir()
 
-		localDir, err := os.MkdirTemp("", "allbctl-local-")
-		if err != nil {
-			t.Fatalf("Failed to create local dir: %v", err)
-		}
-		defer os.RemoveAll(localDir)
+		localDir := t.TempDir()
 
-		if err := exec.Command("git", "init", "--bare", remoteDir).Run(); err != nil {
-			t.Skip("git not available")
-		}
-		if err := exec.Command("git", "clone", remoteDir, localDir).Run(); err != nil {
-			t.Skipf("git clone failed: %v", err)
-		}
+		runGit(t, remoteDir, "init", "--bare")
+		runGit(t, localDir, "clone", remoteDir, ".")
 
 		// Make an initial commit and push so the clone has an upstream
 		if err := os.WriteFile(filepath.Join(localDir, "file.txt"), []byte("hello"), 0644); err != nil {
 			t.Fatalf("Failed to create file: %v", err)
 		}
-		_ = exec.Command("git", "-C", localDir, "add", ".").Run()                                                                          //nolint:errcheck
-		_ = exec.Command("git", "-C", localDir, "-c", "user.email=test@test.com", "-c", "user.name=Test", "commit", "-m", "initial").Run() //nolint:errcheck
-		_ = exec.Command("git", "-C", localDir, "push", "-u", "origin", "HEAD").Run()                                                      //nolint:errcheck
+		runGit(t, localDir, "add", ".")
+		runGit(t, localDir, "commit", "-m", "initial")
+		runGit(t, localDir, "push", "-u", "origin", "HEAD")
 
 		// Now make a local commit that isn't pushed
 		if err := os.WriteFile(filepath.Join(localDir, "file.txt"), []byte("world"), 0644); err != nil {
 			t.Fatalf("Failed to update file: %v", err)
 		}
-		_ = exec.Command("git", "-C", localDir, "add", ".").Run()                                                                           //nolint:errcheck
-		_ = exec.Command("git", "-C", localDir, "-c", "user.email=test@test.com", "-c", "user.name=Test", "commit", "-m", "unpushed").Run() //nolint:errcheck
+		runGit(t, localDir, "add", ".")
+		runGit(t, localDir, "commit", "-m", "unpushed")
 
-		reasons := getDirtyReasons(localDir)
+		reasons := getDirtyReasons(t.Context(), localDir)
 		if reasons&DirtyUnpushedCommits == 0 {
 			t.Errorf("Expected DirtyUnpushedCommits, got %s", reasons)
 		}
@@ -179,25 +165,21 @@ func TestGetDirtyReasons(t *testing.T) {
 }
 
 func TestGetReposByModTime(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	tmpDir := t.TempDir()
 
 	// Create directories with different mod times
 	repo1 := filepath.Join(tmpDir, "repo1")
 	repo2 := filepath.Join(tmpDir, "repo2")
 	repo3 := filepath.Join(tmpDir, "repo3")
 
-	_ = os.MkdirAll(repo1, 0755) //nolint:errcheck // Test setup
+	mustMkdirAll(t, repo1)
 	time.Sleep(10 * time.Millisecond)
-	_ = os.MkdirAll(repo2, 0755) //nolint:errcheck // Test setup
+	mustMkdirAll(t, repo2)
 	time.Sleep(10 * time.Millisecond)
-	_ = os.MkdirAll(repo3, 0755) //nolint:errcheck // Test setup
+	mustMkdirAll(t, repo3)
 
 	repos := []string{repo1, repo2, repo3}
-	sorted := getReposByModTime(repos)
+	sorted := getReposByModTime(t.Context(), repos)
 
 	if len(sorted) != 3 {
 		t.Errorf("Expected 3 repos, got %d", len(sorted))
@@ -242,7 +224,11 @@ func TestFilterStatusLines(t *testing.T) {
 		},
 		{
 			"removes git restore hint line",
-			[]string{"Changes not staged for commit:", `  (use "git restore <file>..." to discard changes in working directory)`, "\tmodified:   foo.go"},
+			[]string{
+				"Changes not staged for commit:",
+				`  (use "git restore <file>..." to discard changes in working directory)`,
+				"\tmodified:   foo.go",
+			},
 			[]string{"Changes not staged for commit:", "\tmodified:   foo.go"},
 		},
 		{
@@ -252,8 +238,14 @@ func TestFilterStatusLines(t *testing.T) {
 		},
 		{
 			"removes blank line before Changes not staged for commit",
-			[]string{"On branch main", "Your branch is up to date with 'origin/main'.", "", "Changes not staged for commit:", "\tmodified:   foo.go"},
-			[]string{"On branch main", "Your branch is up to date with 'origin/main'.", "Changes not staged for commit:", "\tmodified:   foo.go"},
+			[]string{
+				"On branch main", "Your branch is up to date with 'origin/main'.", "",
+				"Changes not staged for commit:", "\tmodified:   foo.go",
+			},
+			[]string{
+				"On branch main", "Your branch is up to date with 'origin/main'.",
+				"Changes not staged for commit:", "\tmodified:   foo.go",
+			},
 		},
 		{
 			"preserves non-blank non-noise lines",
@@ -400,34 +392,24 @@ func TestShowFilesFlag(t *testing.T) {
 
 func TestGetGitStatusOutput(t *testing.T) {
 	t.Run("non-git directory returns empty string", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		out := getGitStatusOutput(tmpDir)
+		out := getGitStatusOutput(t.Context(), tmpDir)
 		if out != "" {
 			t.Errorf("Expected empty string for non-git directory, got %q", out)
 		}
 	})
 
 	t.Run("dirty repo returns non-empty status output", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		if err := exec.Command("git", "-C", tmpDir, "init").Run(); err != nil {
-			t.Skip("git not available")
-		}
+		runGit(t, tmpDir, "init")
 
 		if err := os.WriteFile(filepath.Join(tmpDir, "test.txt"), []byte("test"), 0644); err != nil {
 			t.Fatalf("Failed to create test file: %v", err)
 		}
 
-		out := getGitStatusOutput(tmpDir)
+		out := getGitStatusOutput(t.Context(), tmpDir)
 		if out == "" {
 			t.Error("Expected non-empty status output for dirty repo")
 		}
@@ -437,18 +419,12 @@ func TestGetGitStatusOutput(t *testing.T) {
 	})
 
 	t.Run("clean repo returns non-empty status output", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		if err := exec.Command("git", "-C", tmpDir, "init").Run(); err != nil {
-			t.Skip("git not available")
-		}
+		runGit(t, tmpDir, "init")
 
 		// Clean repos still produce "nothing to commit" output
-		out := getGitStatusOutput(tmpDir)
+		out := getGitStatusOutput(t.Context(), tmpDir)
 		if out == "" {
 			t.Error("Expected non-empty status output even for clean repo")
 		}
@@ -493,39 +469,29 @@ func TestCountTotalStatusFiles(t *testing.T) {
 
 func TestCountPorcelainFiles(t *testing.T) {
 	t.Run("non-git directory returns zeros", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		uncommitted, untracked := countPorcelainFiles(tmpDir)
+		uncommitted, untracked := countPorcelainFiles(t.Context(), tmpDir)
 		if uncommitted != 0 || untracked != 0 {
 			t.Errorf("Expected (0, 0), got (%d, %d)", uncommitted, untracked)
 		}
 	})
 
 	t.Run("staged file counted as uncommitted, untracked file counted separately", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		if err := exec.Command("git", "-C", tmpDir, "init").Run(); err != nil {
-			t.Skip("git not available")
-		}
+		runGit(t, tmpDir, "init")
 
 		if err := os.WriteFile(filepath.Join(tmpDir, "staged.txt"), []byte("staged"), 0644); err != nil {
 			t.Fatalf("Failed to create staged file: %v", err)
 		}
-		_ = exec.Command("git", "-C", tmpDir, "add", "staged.txt").Run() //nolint:errcheck
+		runGit(t, tmpDir, "add", "staged.txt")
 
 		if err := os.WriteFile(filepath.Join(tmpDir, "untracked.txt"), []byte("untracked"), 0644); err != nil {
 			t.Fatalf("Failed to create untracked file: %v", err)
 		}
 
-		uncommitted, untracked := countPorcelainFiles(tmpDir)
+		uncommitted, untracked := countPorcelainFiles(t.Context(), tmpDir)
 		if uncommitted != 1 {
 			t.Errorf("Expected 1 uncommitted file, got %d", uncommitted)
 		}
@@ -537,29 +503,19 @@ func TestCountPorcelainFiles(t *testing.T) {
 
 func TestCountUnpushedCommits(t *testing.T) {
 	t.Run("non-git directory returns zero", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		if countUnpushedCommits(tmpDir) != 0 {
+		if countUnpushedCommits(t.Context(), tmpDir) != 0 {
 			t.Error("Expected 0 for non-git dir")
 		}
 	})
 
 	t.Run("repo with no upstream returns zero", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-test-")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		if err := exec.Command("git", "-C", tmpDir, "init").Run(); err != nil {
-			t.Skip("git not available")
-		}
+		runGit(t, tmpDir, "init")
 
-		if countUnpushedCommits(tmpDir) != 0 {
+		if countUnpushedCommits(t.Context(), tmpDir) != 0 {
 			t.Error("Expected 0 for repo with no upstream")
 		}
 	})
@@ -683,15 +639,9 @@ func TestParseCICheckRuns(t *testing.T) {
 
 func TestGetRepoLanguages(t *testing.T) {
 	t.Run("returns languages for a valid git repo", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-lang-test-")
-		if err != nil {
-			t.Fatalf("Failed to create temp dir: %v", err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		if err := exec.Command("git", "-C", tmpDir, "init").Run(); err != nil {
-			t.Skip("git not available")
-		}
+		runGit(t, tmpDir, "init")
 
 		if err := os.WriteFile(filepath.Join(tmpDir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0644); err != nil {
 			t.Fatal(err)
@@ -703,10 +653,10 @@ func TestGetRepoLanguages(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_ = exec.Command("git", "-C", tmpDir, "add", ".").Run()                                                                       //nolint:errcheck
-		_ = exec.Command("git", "-C", tmpDir, "-c", "user.email=test@test.com", "-c", "user.name=Test", "commit", "-m", "init").Run() //nolint:errcheck
+		runGit(t, tmpDir, "add", ".")
+		runGit(t, tmpDir, "commit", "-m", "init")
 
-		langs := getRepoLanguages(tmpDir)
+		langs := getRepoLanguages(t.Context(), tmpDir)
 		if len(langs) == 0 {
 			t.Fatal("Expected at least one language, got none")
 		}
@@ -724,36 +674,26 @@ func TestGetRepoLanguages(t *testing.T) {
 	})
 
 	t.Run("returns nil for non-git directory", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-lang-test-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		langs := getRepoLanguages(tmpDir)
+		langs := getRepoLanguages(t.Context(), tmpDir)
 		if langs != nil {
 			t.Errorf("Expected nil for non-git dir, got %v", langs)
 		}
 	})
 
 	t.Run("caches and returns same result", func(t *testing.T) {
-		tmpDir, err := os.MkdirTemp("", "allbctl-lang-cache-test-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.RemoveAll(tmpDir)
+		tmpDir := t.TempDir()
 
-		if err := exec.Command("git", "-C", tmpDir, "init").Run(); err != nil {
-			t.Skip("git not available")
-		}
+		runGit(t, tmpDir, "init")
 		if err := os.WriteFile(filepath.Join(tmpDir, "main.go"), []byte("package main\n"), 0644); err != nil {
 			t.Fatal(err)
 		}
-		_ = exec.Command("git", "-C", tmpDir, "add", ".").Run()                                                                       //nolint:errcheck
-		_ = exec.Command("git", "-C", tmpDir, "-c", "user.email=test@test.com", "-c", "user.name=Test", "commit", "-m", "init").Run() //nolint:errcheck
+		runGit(t, tmpDir, "add", ".")
+		runGit(t, tmpDir, "commit", "-m", "init")
 
-		langs1 := getRepoLanguages(tmpDir)
-		langs2 := getRepoLanguages(tmpDir)
+		langs1 := getRepoLanguages(t.Context(), tmpDir)
+		langs2 := getRepoLanguages(t.Context(), tmpDir)
 
 		if len(langs1) != len(langs2) {
 			t.Errorf("Expected same result from cache, got %d vs %d", len(langs1), len(langs2))

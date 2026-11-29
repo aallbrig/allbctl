@@ -12,11 +12,11 @@ Show package count summary from all detected package managers
 Show package count summary from all detected package managers.
 
 By default, shows the same summary as the 'Packages:' section in 'allbctl status'.
-	
-For system package managers (apt, yum, brew, chocolatey, etc.), only explicitly 
+
+For system package managers (apt, yum, brew, chocolatey, etc.), only explicitly
 installed packages are counted, not their dependencies.
 
-For programming runtime package managers (npm, pip, gem, etc.), only globally 
+For programming runtime package managers (npm, pip, gem, etc.), only globally
 installed packages are counted.
 
 If a package manager is not detected on the system, it will not be displayed.

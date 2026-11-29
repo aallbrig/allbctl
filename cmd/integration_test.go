@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -171,25 +170,7 @@ func contains(slice []string, item string) bool {
 
 // TestStatusCommandSections verifies status command output has documented sections
 func TestStatusCommandSections(t *testing.T) {
-	// Capture output
-	oldStdout := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("Failed to create pipe: %v", err)
-	}
-	os.Stdout = w
-
-	printSystemInfo(context.Background())
-
-	w.Close()
-	os.Stdout = oldStdout
-
-	var sb strings.Builder
-	_, err = io.Copy(&sb, r)
-	if err != nil {
-		t.Fatalf("Failed to read output: %v", err)
-	}
-	output := sb.String()
+	output := captureOutput(func() { printSystemInfo(context.Background()) })
 
 	// Verify documented sections exist
 	expectedSections := []string{

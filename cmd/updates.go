@@ -3,639 +3,231 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/aallbrig/allbctl/pkg/proc"
 )
 
-// UpdateInfo holds information about available updates
-type UpdateInfo struct {
-	Current   string
-	Available string
-	IsLTS     bool
-}
+const (
+	// slowUpdateCheckTimeout bounds update checks that refresh remote
+	// metadata before answering (dnf, brew, winget, ...).
+	slowUpdateCheckTimeout = 30 * time.Second
 
-// Version comparison and update checking cache
-var versionCache = make(map[string]*UpdateInfo)
+	// osUpdateCheckTimeout bounds the operating system's own update scan,
+	// which contacts the vendor's update service.
+	osUpdateCheckTimeout = 60 * time.Second
+
+	// updatesAvailableExitCode is what `dnf check-update` and
+	// `yum check-update` exit with when updates are pending.
+	updatesAvailableExitCode = 100
+)
+
+// updateCheck counts the pending updates of one package manager.
+type updateCheck func(ctx context.Context) (int, error)
+
+// packageUpdateChecks maps a package manager to its pending-update check.
+// Managers without an entry (pipx, cargo, go, ...) have no cheap way to
+// report outdated packages and are treated as up to date.
+var packageUpdateChecks = map[string]updateCheck{
+	// `apt list` reads the existing cache; refreshing it would need sudo.
+	mgrApt:     commandUpdateCheck(proc.DefaultTimeout, countLinesAfterHeader, "apt", "list", "--upgradable"),
+	mgrFlatpak: commandUpdateCheck(proc.DefaultTimeout, countOutputLines, "flatpak", "remote-ls", "--updates", "--app"),
+	mgrSnap:    commandUpdateCheck(proc.DefaultTimeout, countLinesAfterHeader, "snap", "refresh", "--list"),
+	mgrDnf:     commandUpdateCheck(slowUpdateCheckTimeout, countOutputLines, "dnf", "check-update", "-q"),
+	mgrYum:     commandUpdateCheck(slowUpdateCheckTimeout, countOutputLines, "yum", "check-update", "-q"),
+	mgrPacman:  commandUpdateCheck(slowUpdateCheckTimeout, countOutputLines, "checkupdates"),
+	mgrBrew:    commandUpdateCheck(slowUpdateCheckTimeout, countOutputLines, "brew", "outdated"),
+	mgrChoco:   commandUpdateCheck(slowUpdateCheckTimeout, countOutputLines, "choco", "outdated", "-r"),
+	mgrWinget: commandUpdateCheck(slowUpdateCheckTimeout, countWingetUpgrades,
+		"winget", "upgrade", "--accept-source-agreements"),
+	mgrNpm: checkNpmUpdates,
+	mgrPip: checkPipUpdates,
+}
 
 // checkPackageUpdates checks if packages have available updates for a given package manager
-func checkPackageUpdates(manager string) (int, error) {
-	switch manager {
-	case "apt":
-		return checkAptUpdates()
-	case "flatpak":
-		return checkFlatpakUpdates()
-	case "snap":
-		return checkSnapUpdates()
-	case "dnf":
-		return checkDnfUpdates()
-	case "yum":
-		return checkYumUpdates()
-	case "pacman":
-		return checkPacmanUpdates()
-	case "brew":
-		return checkBrewUpdates()
-	case "choco":
-		return checkChocoUpdates()
-	case "winget":
-		return checkWingetUpdates()
-	case "npm":
-		return checkNpmUpdates()
-	case "pip":
-		return checkPipUpdates()
-	case "pipx":
-		return checkPipxUpdates()
-	default:
+func checkPackageUpdates(ctx context.Context, manager string) (int, error) {
+	check, ok := packageUpdateChecks[manager]
+	if !ok {
 		return 0, nil
 	}
+	return check(ctx)
 }
 
-func checkAptUpdates() (int, error) {
-	// Don't run apt-get update as it requires sudo
-	// Instead, check the existing cache
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "apt", "list", "--upgradable")
-	output, err := cmd.Output()
-	if err != nil {
-		return 0, nil // Silently fail if can't check
-	}
+// commandUpdateCheck builds an updateCheck that runs a command and counts
+// the pending updates in its standard output.
+func commandUpdateCheck(timeout time.Duration, count func(output string) int, name string, args ...string) updateCheck {
+	return func(ctx context.Context) (int, error) {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
 
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	// First line is "Listing...", so subtract 1
-	count := max(len(lines)-1, 0)
-	return count, nil
+		output, err := proc.Output(ctx, name, args...)
+		if err != nil && !exitedWithUpdatesAvailable(err) {
+			return 0, fmt.Errorf("checking %s updates: %w", name, err)
+		}
+		return count(string(output)), nil
+	}
 }
 
-func checkFlatpakUpdates() (int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "flatpak", "remote-ls", "--updates", "--app")
-	output, err := cmd.Output()
-	if err != nil {
-		return 0, nil // Silently fail if flatpak not installed
-	}
-
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(lines) == 1 && lines[0] == "" {
-		return 0, nil
-	}
-	return len(lines), nil
+// exitedWithUpdatesAvailable reports whether err is a command exiting with
+// updatesAvailableExitCode, which is an answer rather than a failure.
+func exitedWithUpdatesAvailable(err error) bool {
+	var exitErr *exec.ExitError
+	return errors.As(err, &exitErr) && exitErr.ExitCode() == updatesAvailableExitCode
 }
 
-func checkSnapUpdates() (int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "snap", "refresh", "--list")
-	output, err := cmd.Output()
-	if err != nil {
-		return 0, err
-	}
-
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	// Skip header line
-	count := max(len(lines)-1, 0)
-	return count, nil
+// countOutputLines counts one pending update per non-empty line.
+func countOutputLines(output string) int {
+	return countNonEmptyLines(strings.Split(output, "\n"))
 }
 
-func checkDnfUpdates() (int, error) {
-	cmd := exec.Command("dnf", "check-update", "-q")
-	output, err := cmd.Output()
-	// dnf returns exit code 100 if updates are available
-	if err != nil && !strings.Contains(err.Error(), "exit status 100") {
-		return 0, err
-	}
-
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	return len(lines), nil
+// countLinesAfterHeader counts non-empty lines after a one-line header such
+// as apt's "Listing..." or snap's column titles.
+func countLinesAfterHeader(output string) int {
+	return max(countOutputLines(output)-1, 0)
 }
 
-func checkYumUpdates() (int, error) {
-	cmd := exec.Command("yum", "check-update", "-q")
-	output, err := cmd.Output()
-	// yum returns exit code 100 if updates are available
-	if err != nil && !strings.Contains(err.Error(), "exit status 100") {
-		return 0, err
-	}
+var (
+	wingetSeparatorRe = regexp.MustCompile(`^-{3,}$`)
+	wingetFooterRe    = regexp.MustCompile(`^\d+ upgrades? available`)
+)
 
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	return len(lines), nil
-}
-
-func checkPacmanUpdates() (int, error) {
-	cmd := exec.Command("checkupdates")
-	output, err := cmd.Output()
-	if err != nil {
-		return 0, err
-	}
-
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(lines) == 1 && lines[0] == "" {
-		return 0, nil
-	}
-	return len(lines), nil
-}
-
-func checkBrewUpdates() (int, error) {
-	cmd := exec.Command("brew", "outdated")
-	output, err := cmd.Output()
-	if err != nil {
-		return 0, err
-	}
-
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(lines) == 1 && lines[0] == "" {
-		return 0, nil
-	}
-	return len(lines), nil
-}
-
-func checkChocoUpdates() (int, error) {
-	cmd := exec.Command("choco", "outdated", "-r")
-	output, err := cmd.Output()
-	if err != nil {
-		return 0, err
-	}
-
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(lines) == 1 && lines[0] == "" {
-		return 0, nil
-	}
-	return len(lines), nil
-}
-
-func checkWingetUpdates() (int, error) {
-	cmd := exec.Command("winget", "upgrade", "--accept-source-agreements")
-	output, err := cmd.Output()
-	if err != nil {
-		return 0, err
-	}
-
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+// countWingetUpgrades counts the rows of the first table `winget upgrade`
+// prints: the lines between the dashed separator and the
+// "N upgrades available." footer.
+func countWingetUpgrades(output string) int {
 	count := 0
-	for _, line := range lines {
-		if strings.Contains(line, "Available") {
+	inTable := false
+	for line := range strings.SplitSeq(output, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case !inTable:
+			inTable = wingetSeparatorRe.MatchString(line)
+		case line == "" || wingetFooterRe.MatchString(line):
+			return count
+		default:
 			count++
 		}
 	}
-	return count, nil
+	return count
 }
 
-func checkNpmUpdates() (int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "npm", "outdated", "-g", "--json")
-	output, err := cmd.Output()
+func checkNpmUpdates(ctx context.Context) (int, error) {
+	// npm exits non-zero when anything is outdated but still prints the
+	// JSON report, so only an empty report is a failure.
+	output, err := proc.Output(ctx, "npm", "outdated", "-g", "--json")
 	if err != nil && len(output) == 0 {
-		return 0, err
+		return 0, fmt.Errorf("checking npm updates: %w", err)
 	}
-
-	var outdated map[string]any
-	if err := json.Unmarshal(output, &outdated); err != nil {
-		return 0, nil
-	}
-
-	return len(outdated), nil
+	return countJSONObjectKeys(output)
 }
 
-func checkPipUpdates() (int, error) {
-	pipCmd := "pip3"
-	if !exists("pip3") {
-		pipCmd = "pip"
+// countJSONObjectKeys counts the top-level keys of a JSON object, which is
+// how `npm outdated --json` lists outdated packages.
+func countJSONObjectKeys(data []byte) (int, error) {
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return 0, fmt.Errorf("parsing outdated report: %w", err)
 	}
+	return len(object), nil
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, pipCmd, "list", "--outdated", "--format=json")
-	output, err := cmd.Output()
+func checkPipUpdates(ctx context.Context) (int, error) {
+	output, err := proc.Output(ctx, getCommandForManager(mgrPip), "list", "--outdated", "--format=json")
 	if err != nil {
-		return 0, nil // Silently fail if pip times out or is unavailable
+		return 0, fmt.Errorf("checking pip updates: %w", err)
 	}
-
-	var outdated []any
-	if err := json.Unmarshal(output, &outdated); err != nil {
-		return 0, nil
-	}
-
-	return len(outdated), nil
+	return countJSONArrayItems(output)
 }
 
-func checkPipxUpdates() (int, error) {
-	// pipx doesn't have a built-in outdated check
-	// We would need to check each package individually
-	return 0, nil
-}
-
-// checkVersionUpdate checks if a newer version is available for a tool
-func checkVersionUpdate(name, current string) *UpdateInfo {
-	// Check cache first
-	cacheKey := strings.ToLower(name) + ":" + current
-	if cached, ok := versionCache[cacheKey]; ok {
-		return cached
+// countJSONArrayItems counts the elements of a JSON array, which is how
+// `pip list --outdated --format=json` lists outdated packages.
+func countJSONArrayItems(data []byte) (int, error) {
+	var items []any
+	if err := json.Unmarshal(data, &items); err != nil {
+		return 0, fmt.Errorf("parsing outdated report: %w", err)
 	}
-
-	var update *UpdateInfo
-
-	switch strings.ToLower(name) {
-	case "node.js", "node":
-		update = checkNodeJSUpdate(current)
-	case "python":
-		update = checkPythonUpdate(current)
-	case "go":
-		update = checkGoUpdate(current)
-	case "java":
-		update = checkJavaUpdate(current)
-	case "ruby":
-		update = checkRubyUpdate(current)
-	case "npm":
-		update = checkNPMUpdate(current)
-	case "pip":
-		update = checkPipVersionUpdate(current)
-	case "copilot":
-		update = checkCopilotUpdate(current)
-	case "ollama":
-		update = checkOllamaUpdate(current)
-	default:
-		// Generic GitHub release checker for other tools
-		update = checkGitHubRelease(name, current)
-	}
-
-	// Cache the result
-	if update != nil {
-		versionCache[cacheKey] = update
-	}
-
-	return update
-}
-
-// checkNodeJSUpdate checks for Node.js LTS updates
-func checkNodeJSUpdate(current string) *UpdateInfo {
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get("https://nodejs.org/dist/index.json")
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil
-	}
-
-	var releases []struct {
-		Version string `json:"version"`
-		LTS     any    `json:"lts"`
-	}
-
-	if err := json.Unmarshal(body, &releases); err != nil {
-		return nil
-	}
-
-	// Find latest LTS version
-	for _, release := range releases {
-		if release.LTS != nil && release.LTS != false {
-			latest := strings.TrimPrefix(release.Version, "v")
-			if compareVersions(latest, current) > 0 {
-				return &UpdateInfo{
-					Current:   current,
-					Available: latest,
-					IsLTS:     true,
-				}
-			}
-			break
-		}
-	}
-
-	return nil
-}
-
-// checkPythonUpdate checks for Python updates
-func checkPythonUpdate(current string) *UpdateInfo {
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get("https://endoflife.date/api/python.json")
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil
-	}
-
-	var releases []struct {
-		Cycle  string `json:"cycle"`
-		Latest string `json:"latest"`
-		LTS    bool   `json:"lts"`
-	}
-
-	if err := json.Unmarshal(body, &releases); err != nil {
-		return nil
-	}
-
-	// Find latest stable version
-	for _, release := range releases {
-		if release.Latest != "" {
-			if compareVersions(release.Latest, current) > 0 {
-				return &UpdateInfo{
-					Current:   current,
-					Available: release.Latest,
-					IsLTS:     release.LTS,
-				}
-			}
-			break
-		}
-	}
-
-	return nil
-}
-
-// checkGoUpdate checks for Go updates
-func checkGoUpdate(current string) *UpdateInfo {
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get("https://go.dev/dl/?mode=json")
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil
-	}
-
-	var releases []struct {
-		Version string `json:"version"`
-		Stable  bool   `json:"stable"`
-	}
-
-	if err := json.Unmarshal(body, &releases); err != nil {
-		return nil
-	}
-
-	// Find latest stable version
-	for _, release := range releases {
-		if release.Stable {
-			latest := strings.TrimPrefix(release.Version, "go")
-			if compareVersions(latest, current) > 0 {
-				return &UpdateInfo{
-					Current:   current,
-					Available: latest,
-					IsLTS:     false,
-				}
-			}
-			break
-		}
-	}
-
-	return nil
-}
-
-// checkJavaUpdate checks for Java LTS updates
-func checkJavaUpdate(current string) *UpdateInfo {
-	// Java LTS versions: 8, 11, 17, 21
-	ltsVersions := []string{"21", "17", "11", "8"}
-
-	currentMajor, _, _ := strings.Cut(current, ".")
-
-	for _, lts := range ltsVersions {
-		if compareVersions(lts, currentMajor) > 0 {
-			return &UpdateInfo{
-				Current:   current,
-				Available: lts,
-				IsLTS:     true,
-			}
-		}
-	}
-
-	return nil
-}
-
-// checkRubyUpdate checks for Ruby updates
-func checkRubyUpdate(current string) *UpdateInfo {
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get("https://endoflife.date/api/ruby.json")
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil
-	}
-
-	var releases []struct {
-		Cycle  string `json:"cycle"`
-		Latest string `json:"latest"`
-	}
-
-	if err := json.Unmarshal(body, &releases); err != nil {
-		return nil
-	}
-
-	// Find latest version
-	for _, release := range releases {
-		if release.Latest != "" {
-			if compareVersions(release.Latest, current) > 0 {
-				return &UpdateInfo{
-					Current:   current,
-					Available: release.Latest,
-					IsLTS:     false,
-				}
-			}
-			break
-		}
-	}
-
-	return nil
-}
-
-// checkNPMUpdate checks for npm updates
-func checkNPMUpdate(current string) *UpdateInfo {
-	return checkGitHubRelease("npm/cli", current)
-}
-
-// checkPipVersionUpdate checks for pip updates
-func checkPipVersionUpdate(current string) *UpdateInfo {
-	return checkGitHubRelease("pypa/pip", current)
-}
-
-// checkCopilotUpdate checks for GitHub Copilot CLI updates
-func checkCopilotUpdate(current string) *UpdateInfo {
-	// GitHub Copilot CLI uses a different versioning scheme
-	// For now, return nil as it auto-updates
-	return nil
-}
-
-// checkOllamaUpdate checks for Ollama updates
-func checkOllamaUpdate(current string) *UpdateInfo {
-	return checkGitHubRelease("ollama/ollama", current)
-}
-
-// checkGitHubRelease checks GitHub releases for a given repo
-func checkGitHubRelease(repo, current string) *UpdateInfo {
-	client := &http.Client{Timeout: 3 * time.Second}
-	url := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", repo)
-
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil
-	}
-
-	// Set User-Agent to avoid rate limiting
-	req.Header.Set("User-Agent", "allbctl")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil
-	}
-
-	var release struct {
-		TagName string `json:"tag_name"`
-	}
-
-	if err := json.Unmarshal(body, &release); err != nil {
-		return nil
-	}
-
-	latest := strings.TrimPrefix(release.TagName, "v")
-	if compareVersions(latest, current) > 0 {
-		return &UpdateInfo{
-			Current:   current,
-			Available: latest,
-			IsLTS:     false,
-		}
-	}
-
-	return nil
-}
-
-// compareVersions compares two semantic version strings
-// Returns: 1 if v1 > v2, -1 if v1 < v2, 0 if equal
-func compareVersions(v1, v2 string) int {
-	v1Parts := strings.Split(v1, ".")
-	v2Parts := strings.Split(v2, ".")
-
-	maxLen := max(len(v2Parts), len(v1Parts))
-
-	for i := 0; i < maxLen; i++ {
-		var v1Part, v2Part int
-
-		if i < len(v1Parts) {
-			v1Part, _ = strconv.Atoi(strings.TrimSpace(v1Parts[i])) //nolint:errcheck
-		}
-
-		if i < len(v2Parts) {
-			v2Part, _ = strconv.Atoi(strings.TrimSpace(v2Parts[i])) //nolint:errcheck
-		}
-
-		if v1Part > v2Part {
-			return 1
-		} else if v1Part < v2Part {
-			return -1
-		}
-	}
-
-	return 0
-}
-
-// formatVersionWithUpdate formats version string with update arrow if available
-func formatVersionWithUpdate(name, current string) string {
-	update := checkVersionUpdate(name, current)
-	if update != nil && update.Available != "" && update.Available != current {
-		if update.IsLTS {
-			return fmt.Sprintf("%s → %s (LTS)", current, update.Available)
-		}
-		return fmt.Sprintf("%s → %s", current, update.Available)
-	}
-	return current
+	return len(items), nil
 }
 
 // checkOSUpdates checks for operating system updates
-func checkOSUpdates() (int, error) {
-	osType := runtime.GOOS
+func checkOSUpdates(ctx context.Context) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, osUpdateCheckTimeout)
+	defer cancel()
 
-	switch osType {
-	case "linux":
-		return checkLinuxUpdates()
-	case "windows":
-		return checkWindowsUpdates()
-	case "darwin":
-		return checkMacOSUpdates()
+	switch runtime.GOOS {
+	case osLinux:
+		return checkLinuxUpdates(ctx)
+	case osWindows:
+		return checkWindowsUpdates(ctx)
+	case osDarwin:
+		return checkMacOSUpdates(ctx)
 	default:
 		return 0, nil
 	}
 }
 
-func checkLinuxUpdates() (int, error) {
-	// Try to detect the distribution
-	cmd := exec.Command("lsb_release", "-is")
-	distOutput, err := cmd.Output()
-	if err != nil {
+func checkLinuxUpdates(ctx context.Context) (int, error) {
+	if !exists("lsb_release") {
+		// Without it the distribution, and so its package manager, is unknown.
 		return 0, nil
 	}
+	distro, err := proc.OutputString(ctx, "lsb_release", "-is")
+	if err != nil {
+		return 0, fmt.Errorf("detecting linux distribution: %w", err)
+	}
+	return checkPackageUpdates(ctx, linuxDistroPackageManager(distro))
+}
 
-	distro := strings.ToLower(strings.TrimSpace(string(distOutput)))
-
+// linuxDistroPackageManager maps an `lsb_release -is` distributor ID to the
+// package manager that carries its system updates, or "" when unknown.
+func linuxDistroPackageManager(distro string) string {
+	distro = strings.ToLower(strings.TrimSpace(distro))
 	switch {
 	case strings.Contains(distro, "ubuntu"), strings.Contains(distro, "mint"):
-		return checkAptUpdates()
+		return mgrApt
 	case strings.Contains(distro, "fedora"):
-		return checkDnfUpdates()
+		return mgrDnf
 	case strings.Contains(distro, "arch"):
-		return checkPacmanUpdates()
+		return mgrPacman
 	default:
-		return 0, nil
+		return ""
 	}
 }
 
-func checkWindowsUpdates() (int, error) {
-	// Use PowerShell to check for Windows updates
-	cmd := exec.Command("powershell", "-Command",
+func checkWindowsUpdates(ctx context.Context) (int, error) {
+	// Get-WindowsUpdate comes from the PSWindowsUpdate module.
+	output, err := proc.OutputString(ctx, "powershell", "-Command",
 		"Get-WindowsUpdate -AcceptAll -IgnoreReboot | Measure-Object | Select-Object -ExpandProperty Count")
-	output, err := cmd.Output()
 	if err != nil {
-		return 0, nil
+		return 0, fmt.Errorf("checking windows updates: %w", err)
 	}
 
-	count, err := strconv.Atoi(strings.TrimSpace(string(output)))
+	count, err := strconv.Atoi(output)
 	if err != nil {
-		return 0, nil
+		return 0, fmt.Errorf("parsing windows update count: %w", err)
 	}
-
 	return count, nil
 }
 
-func checkMacOSUpdates() (int, error) {
-	cmd := exec.Command("softwareupdate", "-l")
-	output, err := cmd.Output()
+func checkMacOSUpdates(ctx context.Context) (int, error) {
+	output, err := proc.Output(ctx, "softwareupdate", "-l")
 	if err != nil {
-		return 0, nil
+		return 0, fmt.Errorf("checking macOS updates: %w", err)
 	}
+	return countSoftwareUpdateLabels(string(output)), nil
+}
 
-	lines := strings.Split(string(output), "\n")
-	count := 0
-	for _, line := range lines {
-		if strings.Contains(line, "* Label:") || strings.Contains(line, "* Title:") {
-			count++
-		}
-	}
-
-	return count, nil
+// countSoftwareUpdateLabels counts the "* Label:" (or, on older macOS,
+// "* Title:") entries of `softwareupdate -l`.
+func countSoftwareUpdateLabels(output string) int {
+	return countLines(strings.Split(output, "\n"), func(line string) bool {
+		return strings.Contains(line, "* Label:") || strings.Contains(line, "* Title:")
+	})
 }
