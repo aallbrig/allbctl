@@ -276,6 +276,15 @@ windows:
               --watch .ci-watch/cicd.trigger
               --restart
               -- scripts/watch-ci-job.sh
+        - choco-pack:
+            - printf '\033]2;choco-pack\033\\'
+            - >
+              WORKFLOW=cicd.yaml JOB="package-chocolatey"
+              watchexec
+              --clear=clear
+              --watch .ci-watch/cicd.trigger
+              --restart
+              -- scripts/watch-ci-job.sh
 
   # ── Window 4: release ────────────────────────────────────────────────────────
   # Reactive panes for the release.yml + deploy-docs.yml jobs, one per job.
