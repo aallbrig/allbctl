@@ -10,13 +10,13 @@ Display git repositories found in the `~/src` directory.
 ## Usage
 
 ```bash
-# Show all repositories (default)
+# List every repository (default)
 allbctl status projects
 
 # Limit the number of repositories shown
 allbctl status projects --limit 5
 
-# Show all repositories explicitly
+# List every repository with detailed totals
 allbctl status projects --all
 
 # Show only dirty repos
@@ -34,7 +34,7 @@ negative; either is a usage error (exit code 2).
 | Flag | Description |
 |------|-------------|
 | `--limit int` | Limit the number of projects shown (0 = no limit, show all) |
-| `--all` | Show all detected git repos |
+| `--all` | List every repo, as the default does, with detailed totals (unpushed commits, changed files, CI) |
 | `--dirty` | Show only dirty repos |
 | `--clean` | Show only clean repos |
 | `-v, --verbose` | Show detailed information including changed files, CI status, and language breakdown |
@@ -86,6 +86,9 @@ allbctl status projects -v
 ```
 
 ```
+Projects: 12 total (7 dirty, 20 files)
+
+Recently touched (12):
   ~/src/allbctl*  dev/allbctl  2026-03-29 11:09 EDT -0400  [uncommitted changes]  ✓
       Languages: Go: 330.8 KB (74%) | Markdown: 83.7 KB (18%) | YAML: 8.4 KB (1%) | Shell: 7.8 KB (1%)
       ✓ test (ubuntu-latest)
@@ -134,11 +137,11 @@ Projects: 12 total (7 dirty)
 
 ### All (`--all`)
 
-The same repositories under a line of totals (a total that is zero is left
-out):
+The same repositories as the default, under the same header followed by
+detailed totals (a total that is zero is left out):
 
 ```
-Total projects: 12  Total dirty: 7  Total clean: 5  Total unpushed commits: 3  Total modified files: 14  Total untracked files: 6  Total CI failed: 1
+Projects: 12 total (7 dirty)  Total unpushed commits: 3  Total modified files: 14  Total untracked files: 6  Total CI failed: 1
 
   ~/src/allbctl*   dev/allbctl        2026-03-07 16:19 EST -0500  [uncommitted changes]
   ~/src/dotfiles   dev/dotfiles       2026-03-07 11:40 EST -0500  ✓

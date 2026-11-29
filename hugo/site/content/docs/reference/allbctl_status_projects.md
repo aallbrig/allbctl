@@ -9,14 +9,17 @@ Display git repositories in ~/src
 
 ### Synopsis
 
-Display a summary of git repositories found in ~/src directory.
+Display the git repositories found in the ~/src directory.
 
-By default, shows the same summary as the 'Projects:' section in 'allbctl status'.
+By default it lists every repository, most recently touched first, under the
+'Projects:' totals line that 'allbctl status' also prints ('allbctl status'
+itself only lists the five most recently touched). Use --limit to list fewer.
 Dirty repos are marked with an asterisk (*).
 
 Examples:
-  allbctl status projects                        # Show summary (default, same as status)
-  allbctl status projects --all                  # Show all repos
+  allbctl status projects                        # List every repo
+  allbctl status projects --limit 5              # The five most recently touched, as in 'allbctl status'
+  allbctl status projects --all                  # List every repo with detailed totals
   allbctl status projects --dirty                # Show only dirty repos
   allbctl status projects --clean                # Show only clean repos
   allbctl status projects --dirty -v             # Show dirty repos with their changed files
@@ -33,7 +36,7 @@ allbctl status projects [flags]
 ### Options
 
 ```
-      --all         Explicitly show all detected git repos (same as default, useful for clarity in scripts)
+      --all         List every repo, as the default does, with detailed totals (unpushed commits, changed files, CI)
       --clean       Show only clean repos
       --dirty       Show only dirty repos
   -h, --help        help for projects

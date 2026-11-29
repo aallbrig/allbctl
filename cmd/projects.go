@@ -103,14 +103,17 @@ func (r DirtyReason) String() string {
 var ProjectsCmd = &cobra.Command{
 	Use:   "projects",
 	Short: "Display git repositories in ~/src",
-	Long: `Display a summary of git repositories found in ~/src directory.
+	Long: `Display the git repositories found in the ~/src directory.
 
-By default, shows the same summary as the 'Projects:' section in 'allbctl status'.
+By default it lists every repository, most recently touched first, under the
+'Projects:' totals line that 'allbctl status' also prints ('allbctl status'
+itself only lists the five most recently touched). Use --limit to list fewer.
 Dirty repos are marked with an asterisk (*).
 
 Examples:
-  allbctl status projects                        # Show summary (default, same as status)
-  allbctl status projects --all                  # Show all repos
+  allbctl status projects                        # List every repo
+  allbctl status projects --limit 5              # The five most recently touched, as in 'allbctl status'
+  allbctl status projects --all                  # List every repo with detailed totals
   allbctl status projects --dirty                # Show only dirty repos
   allbctl status projects --clean                # Show only clean repos
   allbctl status projects --dirty -v             # Show dirty repos with their changed files
@@ -191,7 +194,7 @@ func limitRepos(repos []RepoInfo, limit int) []RepoInfo {
 
 func init() {
 	ProjectsCmd.Flags().BoolVar(&allFlag, "all", false,
-		"Explicitly show all detected git repos (same as default, useful for clarity in scripts)")
+		"List every repo, as the default does, with detailed totals (unpushed commits, changed files, CI)")
 	ProjectsCmd.Flags().BoolVar(&dirtyFlag, "dirty", false, "Show only dirty repos")
 	ProjectsCmd.Flags().BoolVar(&cleanFlag, "clean", false, "Show only clean repos")
 	ProjectsCmd.Flags().IntVar(&limitFlag, "limit", 0, "Limit the number of projects shown (0 = no limit, show all)")
@@ -279,11 +282,9 @@ func printProjectsSummary(ctx context.Context) {
 	if displayMode == projectsModeSummary {
 		fmt.Println(buildTotalsLine(len(repos), repoInfos, verboseFlag))
 
-		recent := limitRepos(filtered, defaultRecentProjects)
-		if limitFlag > 0 {
-			recent = limitRepos(filtered, limitFlag)
-		}
-		fmt.Printf("\nLast %d recently touched:\n", len(recent))
+		// As in the default view, --limit 0 lists every repository.
+		recent := limitRepos(filtered, limitFlag)
+		fmt.Printf("\n%s\n", recentHeading(len(recent), limitFlag))
 		printRepoTable(recent, "  ", showDetails, true)
 		return
 	}
@@ -305,18 +306,32 @@ func countDirtyRepos(repos []RepoInfo) int {
 	return count
 }
 
-// buildTotalsLine renders "Total repos: 4", "Total repos: 4 (2 dirty)" or,
-// with withFiles, "Total repos: 4 (2 dirty, 7 files)".
+// projectsHeader is the totals line every listing of all repositories
+// leads with: "Projects: 4 total" or "Projects: 4 total (2 dirty)".
+func projectsHeader(total, dirty int) string {
+	if dirty == 0 {
+		return fmt.Sprintf("Projects: %d total", total)
+	}
+	return fmt.Sprintf("Projects: %d total (%d dirty)", total, dirty)
+}
+
+// recentHeading names the list of repositories under the totals: all of
+// them when limit is 0, otherwise the shown most recently touched.
+func recentHeading(shown, limit int) string {
+	if limit > 0 {
+		return fmt.Sprintf("Last %d recently touched:", shown)
+	}
+	return fmt.Sprintf("Recently touched (%d):", shown)
+}
+
+// buildTotalsLine renders the projects header and, with withFiles, adds
+// the number of changed files: "Projects: 4 total (2 dirty, 7 files)".
 func buildTotalsLine(total int, repos []RepoInfo, withFiles bool) string {
 	dirtyCount := countDirtyRepos(repos)
-	switch {
-	case dirtyCount == 0:
-		return fmt.Sprintf("Total repos: %d", total)
-	case withFiles:
-		return fmt.Sprintf("Total repos: %d (%d dirty, %d files)", total, dirtyCount, countTotalStatusFiles(repos))
-	default:
-		return fmt.Sprintf("Total repos: %d (%d dirty)", total, dirtyCount)
+	if dirtyCount > 0 && withFiles {
+		return fmt.Sprintf("Projects: %d total (%d dirty, %d files)", total, dirtyCount, countTotalStatusFiles(repos))
 	}
+	return projectsHeader(total, dirtyCount)
 }
 
 // repoTotals aggregates the figures reported on a summary line.
@@ -366,10 +381,8 @@ func buildSummaryLine(repos []RepoInfo, displayMode string) string {
 	case projectsModeClean:
 		// Clean repos have nothing further to report.
 		return fmt.Sprintf("Total clean: %d", len(repos))
-	default: // "all"
-		parts = []string{fmt.Sprintf("Total projects: %d", len(repos))}
-		parts = appendTotal(parts, "Total dirty", totals.dirty)
-		parts = appendTotal(parts, "Total clean", len(repos)-totals.dirty)
+	default: // "all": the header of the default view, then the details
+		parts = []string{projectsHeader(len(repos), totals.dirty)}
 	}
 
 	parts = appendTotal(parts, "Total unpushed commits", totals.unpushedCommits)
@@ -410,20 +423,10 @@ func formatProjectsInline(overview projectsOverview, limit int) string {
 	}
 
 	var b strings.Builder
-	// Format: "Projects: 4 total (2 dirty)"
-	if dirtyCount := countDirtyRepos(overview.Repos); dirtyCount > 0 {
-		fmt.Fprintf(&b, "Projects: %d total (%d dirty)\n", overview.Total, dirtyCount)
-	} else {
-		fmt.Fprintf(&b, "Projects: %d total\n", overview.Total)
-	}
+	b.WriteString(projectsHeader(overview.Total, countDirtyRepos(overview.Repos)) + "\n")
 
-	shown := overview.Repos
-	if limit > 0 {
-		shown = limitRepos(shown, limit)
-		fmt.Fprintf(&b, "  Last %d recently touched:\n", len(shown))
-	} else {
-		fmt.Fprintf(&b, "  Recently touched (%d):\n", len(shown))
-	}
+	shown := limitRepos(overview.Repos, limit)
+	fmt.Fprintf(&b, "  %s\n", recentHeading(len(shown), limit))
 	pathWidth, remoteWidth := repoColumnWidths(shown)
 	for _, repo := range shown {
 		b.WriteString("    " + formatRepoRow(repo, pathWidth, remoteWidth, true) + "\n")
