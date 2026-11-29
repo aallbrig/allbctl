@@ -48,7 +48,7 @@ The same `task` targets back every layer, so they cannot drift apart:
 | GitHub workflows | `task lint-actions` |
 | JSON Schema validation of config files | `task schema-check` |
 | Unit tests, race detector | `task test` |
-| Coverage threshold | `task test:cover` |
+| Coverage threshold (80% of statements) | `task test:cover` |
 | End-to-end CLI acceptance tests | `task test:acceptance` |
 | Benchmarks | `task test:bench` |
 | Known vulnerabilities | `task vuln` |
