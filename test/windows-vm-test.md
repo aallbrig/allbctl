@@ -30,21 +30,23 @@ The first `vagrant up` downloads the Windows 10 box (about 10 GB) and runs
 - creates an empty git repository under `C:\Users\vagrant\src` so that
   `status projects` has something to list
 
-The smoke test runs these and fails if any of them exits non-zero:
+The smoke test only runs read-only commands and checks each against the
+[exit-code contract](../README.md#exit-codes): the exit code must be one the
+contract allows for that command, and the output must be on the right
+stream.
 
-```
-allbctl version
-allbctl --help
-allbctl status
-allbctl status projects
-allbctl status runtimes
-allbctl bootstrap status
-```
+| Commands | Must exit | Must print on |
+|---|---|---|
+| `version`, `--help`, `schema`, `status` and every `status` subcommand | 0 | stdout |
+| `version`, `status`, `status ports` with `--output json` | 0 | stdout, one JSON document of the right `kind` |
+| `bootstrap status` (text and `--output json`) | 0 or 1 | stdout |
+| an unknown command, an unknown flag, `--output yaml` | 2 | stderr only |
 
 `bootstrap status` is a check: it exits 1 until the machine is fully
-configured. On a VM where `bootstrap install` (below) has not been run, that
-test therefore reports `FAIL` and lists what is missing; the other five are
-expected to pass.
+configured, which a VM where `bootstrap install` (below) has not been run is
+not. Both answers pass; any other exit code, or an empty report, fails.
+
+Every test is expected to pass; the script exits 1 if any does not.
 
 ## Trying bootstrap by hand
 

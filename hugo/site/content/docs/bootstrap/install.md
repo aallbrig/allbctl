@@ -136,6 +136,9 @@ lines depend on the machine; the messages you will see include:
 | `✅ Successfully installed gh` | the tool was installed |
 | `❌ Failed to install gh` | the package manager failed |
 | `⚠️  Needs root privileges; nothing was installed. ...` | Linux, not root, and sudo would prompt: a manual step |
+| `⚠️  Homebrew not found; nothing was installed. ...` | macOS without Homebrew: a manual step |
+| `⚠️  No supported package manager found for <OS>; nothing was installed. ...` | none of the package managers allbctl drives is on PATH: a manual step |
+| `⚠️  No package configured for gh; nothing was installed. ...` | allbctl does not know the tool's package for the package manager present: a manual step |
 | `Cloning <url> to <path>...` / `✅ Dotfiles cloned successfully` | the dotfiles were cloned |
 | `Running install script: ./fresh.sh` / `✅ Install script completed` | the dotfiles script ran |
 | `Generating SSH key...` / `✅ SSH key generated` | with `--register-ssh-keys` |
@@ -156,8 +159,9 @@ Error: bootstrap install failed for:
   that works without a password and otherwise lists the command to run
 
 ### macOS
-- Requires Homebrew; without it the tool steps fail with
-  `❌ Homebrew not found. Please install Homebrew first: https://brew.sh/`
+- Tools are installed with Homebrew. Without it nothing is attempted and
+  each tool is listed as a manual step:
+  `install Homebrew (https://brew.sh/), then run: brew install gh`
 
 ### Windows
 - Tries winget, then choco, then scoop
@@ -172,8 +176,9 @@ Error: bootstrap install failed for:
 
 - Check that the package manager works on its own
 - Install manually: https://cli.github.com/manual/installation
-- On Linux, `❌ No supported package manager found for Linux` means none of
-  apt, dnf, yum, pacman, zypper or apk is present
+- `⚠️  No supported package manager found for Linux` is not a failure but
+  a manual step: none of apt, dnf, yum, pacman, zypper or apk is present,
+  so allbctl attempted nothing
 
 ### The dotfiles script fails
 ```

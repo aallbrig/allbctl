@@ -18,6 +18,8 @@ var versionExtractors = []versionExtractor{
 	extractPerlVersion,
 	extractPHPVersion,
 	extractJavaVersion,
+	extractSwiftVersion,
+	extractScalaVersion,
 	extractBareVersion,
 	extractDottedVersion,
 }
@@ -157,6 +159,37 @@ func extractJavaVersion(output string) (string, bool) {
 	}
 	return secondField(output)
 }
+
+// versionAfter returns the field that follows marker in output.
+func versionAfter(output, marker string) (string, bool) {
+	_, after, found := strings.Cut(output, marker)
+	if !found {
+		return "", false
+	}
+	fields := strings.Fields(after)
+	if len(fields) == 0 {
+		return "", false
+	}
+	return fields[0], true
+}
+
+// extractSwiftVersion handles "Apple Swift version 6.0.3 (...)", which
+// recent toolchains prefix with "swift-driver version: 1.115.1": the
+// driver's version is not the language's.
+func extractSwiftVersion(output string) (string, bool) {
+	return versionAfter(output, "Swift version ")
+}
+
+// extractScalaVersion handles the Scala 3 launcher, which prints its own
+// version ("Scala code runner version: 1.5.4") before the language's
+// ("Scala version (default): 3.6.2").
+func extractScalaVersion(output string) (string, bool) {
+	return versionAfter(output, scalaVersionMarker)
+}
+
+// scalaVersionMarker precedes the language version in the Scala 3
+// launcher's output.
+const scalaVersionMarker = "Scala version (default): "
 
 // extractBareVersion handles output that is nothing but a version number,
 // such as dotnet's "6.0.100".

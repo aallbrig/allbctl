@@ -65,7 +65,9 @@ On macOS and Windows there is no kernel keyring, so that block is left out.
   there are no keys, and gpg would create files, which a read-only status
   command must not do
 - When the keyring is kept by `keyboxd` (`use-keyboxd`) and that daemon is
-  not running, the keys cannot be listed and the block shows the "none" line
+  not running, gpg fails and the block says
+  `gpg: failed, so its answer is unknown` rather than claiming there are no
+  keys
 
 ### Kernel Keyring
 - Count of keys in the user's kernel keyring
@@ -75,13 +77,20 @@ On macOS and Windows there is no kernel keyring, so that block is left out.
 ## Notes
 
 - SSH keys are only shown if `ssh-agent` is running and has keys loaded
-- A tool that is not installed, or that fails, contributes nothing: its block
-  shows the "none" line
+- A tool that is not installed, or that has nothing to ask (no SSH agent, no
+  GnuPG keyring), contributes nothing: its block shows the "none" line
 - The tools are asked at the same time and each gets 2 seconds. One that does
   not answer is stopped and its block says so instead of "none", for example
   `gpg: timed out after 2s`. A common cause is a stale lock file left in the
   GnuPG home by a process that no longer exists
   (`~/.gnupg/public-keys.d/pubring.db.lock`)
+- A tool that runs and fails is reported the same way
+  (`gpg: failed, so its answer is unknown`): "none" would be a guess. An
+  agent that answers "no identities" is not a failure
+- With `--output json` each block carries a `status` that says the same
+  thing: `ok`, `notInstalled`, `notConfigured`, `timedOut` or `error` (and
+  `unsupported` for the keyring outside Linux). An empty `keys` list means
+  "no keys" only when `status` is `ok` or `notConfigured`
 - Only public key material is ever read; no private key is opened
 
 ## Integration

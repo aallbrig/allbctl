@@ -3,6 +3,7 @@ package osagnostic
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -78,9 +79,18 @@ func (s *ShellConfigTools) Validate(_ context.Context) (*bytes.Buffer, error) {
 	}
 
 	if missingCount > 0 {
-		return out, fmt.Errorf("%d tool(s) referenced in shell config are not available", missingCount)
+		return out, errors.New(missingToolsMessage(missingCount))
 	}
 	return out, nil
+}
+
+// missingToolsMessage says how many tools the shell configuration refers
+// to that are not installed.
+func missingToolsMessage(count int) string {
+	if count == 1 {
+		return "1 tool referenced in shell config is not available"
+	}
+	return fmt.Sprintf("%d tools referenced in shell config are not available", count)
 }
 
 // displayPath abbreviates the user's home directory to $HOME.

@@ -173,51 +173,71 @@ func TestInstallableCommand_Install_ChoosesThePackageManager(t *testing.T) {
 	}
 }
 
-func TestInstallableCommand_Install_ReportsWhenNothingCanInstall(t *testing.T) {
+// TestInstallableCommand_Install_WithoutAWayToInstallIsAManualStep is the
+// regression test for `bootstrap install` exiting 1 on a machine without
+// Homebrew (or any supported package manager): allbctl attempted nothing,
+// so nothing failed; the user is told what to install.
+func TestInstallableCommand_Install_WithoutAWayToInstallIsAManualStep(t *testing.T) {
 	testCases := []struct {
 		name      string
 		goos      string
 		installed []string
 		configure func(*InstallableCommand)
 		wantOut   string
+		wantStep  string
 	}{
 		{
 			name:      "linux without a package manager",
 			goos:      goosLinux,
 			configure: func(ic *InstallableCommand) { ic.SetLinuxPackage("generic", "tool") },
 			wantOut:   "No supported package manager found for Linux",
+			wantStep:  "install tool yourself: none of apt, dnf, yum, pacman, zypper, apk is on PATH",
 		},
 		{
 			name:      "linux manager present but no package configured",
 			goos:      goosLinux,
 			installed: []string{"apt"},
 			configure: func(*InstallableCommand) {},
-			wantOut:   "No supported package manager found for Linux",
+			wantOut:   "No package configured for tool",
+			wantStep:  "install tool yourself: allbctl does not know its Linux package",
+		},
+		{
+			name:      "linux package configured only for a manager that is absent",
+			goos:      goosLinux,
+			installed: []string{"apt"},
+			configure: func(ic *InstallableCommand) { ic.SetLinuxPackage("pacman", "tool") },
+			wantOut:   "No package configured for tool",
+			wantStep:  "install tool yourself: allbctl does not know its Linux package",
 		},
 		{
 			name:      "macOS without a configured package",
 			goos:      goosDarwin,
 			installed: []string{"brew"},
 			configure: func(*InstallableCommand) {},
-			wantOut:   "No macOS package configured",
+			wantOut:   "No package configured for tool",
+			wantStep:  "install tool yourself: allbctl does not know its Homebrew package",
 		},
 		{
 			name:      "macOS without Homebrew",
 			goos:      goosDarwin,
 			configure: func(ic *InstallableCommand) { ic.SetMacOSPackage("tool") },
 			wantOut:   "Homebrew not found",
+			wantStep:  "install Homebrew (https://brew.sh/), then run: brew install tool",
 		},
 		{
 			name:      "windows without a package manager",
 			goos:      goosWindows,
 			configure: func(ic *InstallableCommand) { ic.SetWindowsPackage("winget", "Vendor.Tool") },
 			wantOut:   "No supported package manager found for Windows",
+			wantStep:  "install tool yourself: none of winget, choco, scoop is on PATH",
 		},
 		{
-			name:      "unsupported operating system",
-			goos:      "plan9",
-			configure: func(*InstallableCommand) {},
-			wantOut:   "Unsupported OS: plan9",
+			name:      "windows manager present but no package configured",
+			goos:      goosWindows,
+			installed: []string{"scoop"},
+			configure: func(ic *InstallableCommand) { ic.SetWindowsPackage("winget", "Vendor.Tool") },
+			wantOut:   "No package configured for tool",
+			wantStep:  "install tool yourself: allbctl does not know its Windows package",
 		},
 	}
 
@@ -228,16 +248,43 @@ func TestInstallableCommand_Install_ReportsWhenNothingCanInstall(t *testing.T) {
 			tc.configure(ic)
 
 			out, err := ic.Install(t.Context())
-			if err == nil {
-				t.Fatal("Install() should fail when nothing can install the command")
+
+			instruction, ok := model.ManualInstruction(err)
+			if !ok {
+				t.Fatalf("Install() error = %v, want a manual step", err)
+			}
+			if instruction != tc.wantStep {
+				t.Errorf("instruction = %q, want %q", instruction, tc.wantStep)
 			}
 			if len(fake.commands) != 0 {
 				t.Errorf("ran %v; nothing should run", fake.commands)
 			}
-			if !strings.Contains(out.String(), tc.wantOut) {
-				t.Errorf("output = %q, want it to contain %q", out, tc.wantOut)
+			text := out.String()
+			if !strings.Contains(text, tc.wantOut) || !strings.Contains(text, tc.wantStep) {
+				t.Errorf("output = %q, want it to contain %q and the instruction", text, tc.wantOut)
+			}
+			if strings.Contains(text, "❌") || strings.Contains(text, "Failed to install") {
+				t.Errorf("output = %q, want no failure mark: nothing was attempted", text)
 			}
 		})
+	}
+}
+
+// An operating system allbctl has no installer for is a real failure: no
+// instruction would help.
+func TestInstallableCommand_Install_UnsupportedOSFails(t *testing.T) {
+	fake := &fakeHost{goos: "plan9"}
+
+	out, err := commandOn(fake).Install(t.Context())
+
+	if err == nil || model.IsManualStep(err) {
+		t.Fatalf("Install() error = %v, want a failure that is not a manual step", err)
+	}
+	if len(fake.commands) != 0 {
+		t.Errorf("ran %v; nothing should run", fake.commands)
+	}
+	if !strings.Contains(out.String(), "Unsupported OS: plan9") {
+		t.Errorf("output = %q, want the unsupported OS named", out)
 	}
 }
 

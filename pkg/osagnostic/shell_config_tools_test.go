@@ -115,6 +115,17 @@ func TestShellConfigTools_NoConfigFiles(t *testing.T) {
 	}
 }
 
+func TestMissingToolsMessage(t *testing.T) {
+	for count, want := range map[int]string{
+		1: "1 tool referenced in shell config is not available",
+		2: "2 tools referenced in shell config are not available",
+	} {
+		if got := missingToolsMessage(count); got != want {
+			t.Errorf("missingToolsMessage(%d) = %q, want %q", count, got, want)
+		}
+	}
+}
+
 func TestShellConfigTools_Validate_GroupsByFileAndCountsMissing(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -124,7 +135,7 @@ func TestShellConfigTools_Validate_GroupsByFileAndCountsMissing(t *testing.T) {
 
 	out, err := tools.Validate(t.Context())
 
-	if err == nil || !strings.Contains(err.Error(), "2 tool(s) referenced in shell config are not available") {
+	if err == nil || !strings.Contains(err.Error(), "2 tools referenced in shell config are not available") {
 		t.Errorf("Validate() error = %v, want it to count 2 missing tools", err)
 	}
 	// Files are sorted by path and shown relative to $HOME; tools are sorted

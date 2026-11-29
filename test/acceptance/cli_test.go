@@ -58,8 +58,17 @@ func binary(t *testing.T) string {
 // the developer's real configuration, caches or source trees.
 func run(t *testing.T, extraEnv []string, args ...string) result {
 	t.Helper()
+	return runIn(t, throwawayHome(t), extraEnv, args...)
+}
 
-	home := throwawayHome(t)
+// runIn executes allbctl with home as its HOME. The key tools are kept away
+// from the developer's own state: GNUPGHOME is pinned inside home (GnuPG
+// would otherwise follow an inherited GNUPGHOME, or %APPDATA% on Windows)
+// and there is no SSH agent socket, so neither gpg nor ssh-add has anything
+// to ask unless a test provides it through extraEnv.
+func runIn(t *testing.T, home string, extraEnv []string, args ...string) result {
+	t.Helper()
+
 	ctx, cancel := context.WithTimeout(t.Context(), commandBudget)
 	defer cancel()
 
@@ -71,6 +80,8 @@ func run(t *testing.T, extraEnv []string, args ...string) result {
 		"USERPROFILE="+home,
 		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
 		"XDG_CACHE_HOME="+filepath.Join(home, ".cache"),
+		"GNUPGHOME="+filepath.Join(home, ".gnupg"),
+		"SSH_AUTH_SOCK=",
 		"NO_COLOR=1",
 		"OTEL_SDK_DISABLED=true",
 	)
@@ -99,14 +110,16 @@ func run(t *testing.T, extraEnv []string, args ...string) result {
 	return res
 }
 
-// throwawayHome creates an isolated home directory. Removal is best-effort
-// rather than t.TempDir's fail-on-error: tools allbctl probes can leave a
-// background daemon holding files there (gpg starts keyboxd on Windows),
-// which must not fail an otherwise passing test.
+// throwawayHome creates an isolated home directory under suiteRoot, so
+// that TestMain can tell whether anything started against one is still
+// running once the suite is over. Removal is best-effort rather than
+// t.TempDir's fail-on-error: a tool allbctl probes may still hold a file
+// there on Windows, and that is reported by the leftover-process check
+// rather than by whichever test happened to create the directory.
 func throwawayHome(t *testing.T) string {
 	t.Helper()
 
-	home, err := os.MkdirTemp("", "allbctl-acceptance-")
+	home, err := os.MkdirTemp(suiteRoot, "home-")
 	if err != nil {
 		t.Fatalf("creating throwaway home: %v", err)
 	}

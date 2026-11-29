@@ -136,7 +136,7 @@ const lsofCommandField, lsofPIDField, lsofNameField, lsofMinFields = 0, 1, 8, 9
 // output. proto is the protocol lsof was asked for.
 func (p *PortInfo) addLsofListeners(output, proto string) {
 	for _, fields := range dataRows(output, lsofHeaders) {
-		if len(fields) < lsofMinFields {
+		if len(fields) < lsofMinFields || !isLsofListener(fields[lsofNameField]) {
 			continue
 		}
 		p.count(proto)
@@ -146,6 +146,19 @@ func (p *PortInfo) addLsofListeners(output, proto string) {
 			Proto: proto, Local: fields[lsofNameField], Owner: command, PID: pid,
 		})
 	}
+}
+
+// isLsofListener reports whether lsof's NAME column describes a socket that
+// can receive from anyone: bound to a local port and not connected to a
+// peer. `lsof -iUDP` has no listening filter, so it also prints connected
+// sockets ("192.0.2.10:57438->198.51.100.7:443") and sockets not bound to
+// any port ("*:*").
+func isLsofListener(name string) bool {
+	if strings.Contains(name, "->") {
+		return false
+	}
+	colon := strings.LastIndex(name, ":")
+	return colon >= 0 && name[colon+1:] != "" && name[colon+1:] != "*"
 }
 
 // lsofEscape matches the \xNN form lsof gives a byte it will not print as
@@ -211,17 +224,22 @@ func parsePsCommandNames(output string) map[string]string {
 }
 
 // addWindowsNetstat records the listeners in Windows `netstat -ano`
-// output: TCP rows in the LISTENING state and every UDP row.
+// output: TCP rows in the LISTENING state and UDP rows without a peer.
 func (p *PortInfo) addWindowsNetstat(output string) {
 	// Proto  Local Address  Foreign Address  State  PID   (UDP has no State)
-	const protoField, localField, stateField, minFields = 0, 1, 3, 4
+	const protoField, localField, peerField, stateField, minFields = 0, 1, 2, 3, 4
 
 	for _, fields := range dataRows(output, windowsNetstatHeaders) {
 		if len(fields) < minFields {
 			continue
 		}
 		proto := fields[protoField]
-		if fields[stateField] != "LISTENING" && proto != "UDP" {
+		// netstat prints "*:*" as the peer of an unconnected UDP socket.
+		listening := fields[stateField] == "LISTENING"
+		if proto == "UDP" {
+			listening = fields[peerField] == "*:*"
+		}
+		if !listening {
 			continue
 		}
 		p.count(proto)

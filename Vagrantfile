@@ -32,7 +32,7 @@ Vagrant.configure("2") do |config|
         echo "✓ Copied allbctl binary to /usr/local/bin/"
       else
         echo "⚠ Warning: allbctl binary not found at /vagrant/bin/allbctl"
-        echo "  Build with 'make build' before running vagrant up"
+        echo "  Build with 'task build' before running vagrant up"
       fi
       
       echo ""
@@ -79,7 +79,7 @@ Vagrant.configure("2") do |config|
         echo "✓ Copied allbctl binary to /usr/local/bin/"
       else
         echo "⚠ Warning: allbctl binary not found at /vagrant/bin/allbctl"
-        echo "  Build with 'make build' before running vagrant up"
+        echo "  Build with 'task build' before running vagrant up"
       fi
       
       echo ""

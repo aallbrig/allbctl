@@ -56,6 +56,7 @@
           "description": "Identities loaded in the SSH agent.",
           "required": [
             "installed",
+            "status",
             "keys"
           ],
           "additionalProperties": false,
@@ -64,9 +65,20 @@
               "type": "boolean",
               "description": "Whether ssh-add was found on this machine."
             },
+            "status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "notInstalled",
+                "notConfigured",
+                "timedOut",
+                "error"
+              ],
+              "description": "How asking ssh-add went. ok: the agent answered and keys is complete (possibly empty). notInstalled: ssh-add was not found. notConfigured: no SSH agent is reachable, so there is nothing to list. timedOut: ssh-add was stopped for not answering in time. error: ssh-add failed. After timedOut or error, keys is empty because the keys are unknown, not because there are none."
+            },
             "keys": {
               "type": "array",
-              "description": "Identities loaded in the agent.",
+              "description": "Identities loaded in the agent. Empty when status is not ok.",
               "items": {
                 "type": "object",
                 "description": "One SSH identity.",
@@ -111,6 +123,7 @@
           "description": "GPG public keys.",
           "required": [
             "installed",
+            "status",
             "keys"
           ],
           "additionalProperties": false,
@@ -119,9 +132,20 @@
               "type": "boolean",
               "description": "Whether gpg was found on this machine."
             },
+            "status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "notInstalled",
+                "notConfigured",
+                "timedOut",
+                "error"
+              ],
+              "description": "How asking gpg went. ok: gpg answered and keys is complete (possibly empty). notInstalled: gpg was not found. notConfigured: the user has no GnuPG public keyring, so gpg was not run. timedOut: gpg was stopped for not answering in time. error: gpg failed. After timedOut or error, keys is empty because the keys are unknown, not because there are none."
+            },
             "keys": {
               "type": "array",
-              "description": "Public keys in the GnuPG keyring. Empty when the user has no GnuPG home directory.",
+              "description": "Public keys in the GnuPG keyring. Empty when the user has no GnuPG keyring, and when status is not ok.",
               "items": {
                 "type": "object",
                 "description": "One GPG public key.",
@@ -158,6 +182,7 @@
           "description": "The Linux kernel user keyring.",
           "required": [
             "supported",
+            "status",
             "keyCount"
           ],
           "additionalProperties": false,
@@ -166,10 +191,21 @@
               "type": "boolean",
               "description": "Whether the kernel keyring exists on this operating system (Linux only)."
             },
+            "status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "notInstalled",
+                "timedOut",
+                "error",
+                "unsupported"
+              ],
+              "description": "How asking keyctl went. ok: keyCount is the answer. unsupported: this operating system has no kernel keyring. notInstalled: keyctl was not found. timedOut: keyctl was stopped for not answering in time. error: keyctl failed. Unless ok, keyCount is 0 because the count is unknown or does not apply."
+            },
             "keyCount": {
               "type": "integer",
               "minimum": 0,
-              "description": "Number of keys in the user keyring; 0 when unsupported or unreadable."
+              "description": "Number of keys in the user keyring; 0 when status is not ok."
             }
           }
         }

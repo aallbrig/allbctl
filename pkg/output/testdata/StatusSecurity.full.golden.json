@@ -10,6 +10,7 @@
   "data": {
     "sshAgent": {
       "installed": true,
+      "status": "ok",
       "keys": [
         {
           "bits": 256,
@@ -27,6 +28,7 @@
     },
     "gpg": {
       "installed": true,
+      "status": "ok",
       "keys": [
         {
           "algorithm": "rsa4096",
@@ -42,6 +44,7 @@
     },
     "keyring": {
       "supported": true,
+      "status": "ok",
       "keyCount": 3
     }
   }

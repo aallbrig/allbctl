@@ -8,5 +8,5 @@ title: "CLI Reference"
 
 Auto-generated reference documentation for all allbctl commands and flags.
 
-> This section is generated from the source code via `make gen-docs`.
+> This section is generated from the source code via `task gen-docs`.
 > Do not edit these files manually.

@@ -595,8 +595,11 @@ func TestSecurityData(t *testing.T) {
 		SSHAgentKeys:  parseSSHAgentKeys(sshAdd),
 		GPGPublicKeys: parseGPGPublicKeys(gpg),
 		KeyringKeys:   3,
+		SSHStatus:     output.ProbeOK,
+		GPGStatus:     output.ProbeOK,
+		KeyringStatus: output.ProbeOK,
 	}
-	data := securityData(info, securityTools{SSHAdd: true, GPG: true}, true)
+	data := securityData(info)
 	document := mustMatchSchema(t, outputschema.KindStatusSecurity, &data)
 
 	if strings.Contains(document, "EXAMPLEexampleEXAMPLEexampleEXAMPLE") {
@@ -623,9 +626,55 @@ func TestSecurityData(t *testing.T) {
 	if !data.Keyring.Supported || data.Keyring.KeyCount != 3 {
 		t.Errorf("keyring = %+v", data.Keyring)
 	}
+	if !data.SSHAgent.Installed || data.SSHAgent.Status != output.ProbeOK || data.GPG.Status != output.ProbeOK {
+		t.Errorf("statuses = %+v, %+v; want installed and ok", data.SSHAgent, data.GPG)
+	}
+}
 
-	empty := securityData(&SecurityInfo{}, securityTools{}, false)
-	mustMatchSchema(t, outputschema.KindStatusSecurity, &empty)
+// A probe that did not complete must not read as "there are no keys": the
+// document says which tools answered.
+func TestSecurityDataSaysWhichProbesDidNotComplete(t *testing.T) {
+	tools := &fakeSecurityTools{
+		outputs: map[string]string{sshAddBinary: sampleSSHAddList},
+		hang:    map[string]bool{gpgBinary: true},
+	}
+	host := fakeSecurityHost(goosDarwin, tools)
+	host.timeout = 20 * time.Millisecond
+
+	data := securityData(host.gather(t.Context()))
+	mustMatchSchema(t, outputschema.KindStatusSecurity, &data)
+
+	if data.SSHAgent.Status != output.ProbeOK || len(data.SSHAgent.Keys) != 2 {
+		t.Errorf("sshAgent = %+v, want ok with the 2 sample keys", data.SSHAgent)
+	}
+	if !data.GPG.Installed || data.GPG.Status != output.ProbeTimedOut || len(data.GPG.Keys) != 0 {
+		t.Errorf("gpg = %+v, want installed, timedOut and no keys", data.GPG)
+	}
+	if data.Keyring.Supported || data.Keyring.Status != output.ProbeUnsupported {
+		t.Errorf("keyring = %+v, want unsupported on macOS", data.Keyring)
+	}
+}
+
+func TestSecurityDataOfAMachineWithoutTheTools(t *testing.T) {
+	host := fakeSecurityHost(goosLinux, &fakeSecurityTools{})
+	host.installed = func(string) bool { return false }
+
+	data := securityData(host.gather(t.Context()))
+	mustMatchSchema(t, outputschema.KindStatusSecurity, &data)
+
+	if data.SSHAgent.Installed || data.GPG.Installed {
+		t.Errorf("installed = %v, %v; want false", data.SSHAgent.Installed, data.GPG.Installed)
+	}
+	for name, status := range map[string]string{
+		"sshAgent": data.SSHAgent.Status, "gpg": data.GPG.Status, "keyring": data.Keyring.Status,
+	} {
+		if status != output.ProbeNotInstalled {
+			t.Errorf("%s status = %q, want %q", name, status, output.ProbeNotInstalled)
+		}
+	}
+	if !data.Keyring.Supported {
+		t.Error("keyring.supported = false on Linux")
+	}
 }
 
 // The structured parsers and the display lines must describe the same keys.

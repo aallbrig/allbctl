@@ -34,7 +34,7 @@ func fixtures() []fixture {
 		{outputschema.KindStatusContainers, "full", new(fullContainers())},
 		{outputschema.KindStatusContainers, "empty", new(emptyContainers())},
 		{outputschema.KindStatusSecurity, "full", new(fullSecurity())},
-		{outputschema.KindStatusSecurity, "empty", &output.SecurityData{}},
+		{outputschema.KindStatusSecurity, "empty", new(emptySecurity())},
 		{outputschema.KindStatusSystemctl, "full", &output.SystemctlData{
 			Available: true,
 			System:    output.ServiceCounts{Running: 42, Failed: 1},
@@ -225,17 +225,27 @@ func emptyContainers() output.ContainersData {
 	return output.ContainersData{Runtimes: []output.ContainerRuntime{{Name: "docker"}, {Name: "podman"}}}
 }
 
+// emptySecurity is a machine with none of the tools, plus a gpg that was
+// stopped for not answering.
+func emptySecurity() output.SecurityData {
+	return output.SecurityData{
+		SSHAgent: output.SSHAgent{Status: output.ProbeNotInstalled},
+		GPG:      output.GPG{Installed: true, Status: output.ProbeTimedOut},
+		Keyring:  output.Keyring{Status: output.ProbeUnsupported},
+	}
+}
+
 func fullSecurity() output.SecurityData {
 	return output.SecurityData{
-		SSHAgent: output.SSHAgent{Installed: true, Keys: []output.SSHKey{
+		SSHAgent: output.SSHAgent{Installed: true, Status: output.ProbeOK, Keys: []output.SSHKey{
 			{Bits: new(256), Fingerprint: "SHA256:EXAMPLEexample...", Comment: "dev@dev-laptop", Type: new("ED25519")},
 			{Fingerprint: "SHA256:OTHERexample0...", Comment: "/home/dev/.ssh/id_example"},
 		}},
-		GPG: output.GPG{Installed: true, Keys: []output.GPGKey{
+		GPG: output.GPG{Installed: true, Status: output.ProbeOK, Keys: []output.GPGKey{
 			{Algorithm: new("rsa4096"), KeyID: "0A1B2C3D", UserID: "Dev Example <dev@example.test>"},
 			{KeyID: "4E5F6A7B", UserID: "Other Example <other@example.test>"},
 		}},
-		Keyring: output.Keyring{Supported: true, KeyCount: 3},
+		Keyring: output.Keyring{Supported: true, Status: output.ProbeOK, KeyCount: 3},
 	}
 }
 
