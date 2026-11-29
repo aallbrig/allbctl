@@ -101,7 +101,7 @@ type Invocation struct {
 // observer is told about every command once it has finished.
 var observer atomic.Pointer[func(Invocation)]
 
-// Observe registers fn to be told about every command run through this
+// Observe registers fn to be told about every command started through this
 // package, after it finished, and returns a function that restores the
 // previous observer. fn is called from whichever goroutine ran the command,
 // so it must be safe for concurrent use. It exists so that the number of
@@ -113,7 +113,8 @@ func Observe(fn func(Invocation)) (restore func()) {
 
 func observe(start time.Time, cmd *exec.Cmd) {
 	fn := observer.Load()
-	if fn == nil {
+	if fn == nil || cmd.Process == nil {
+		// Not observed, or never started (the program was not found).
 		return
 	}
 	(*fn)(Invocation{Argv: append([]string(nil), cmd.Args...), Duration: time.Since(start)})
